@@ -71,4 +71,45 @@ struct PlayerRuntimeMetricDispatchPolicyTests {
             ))
         }
     }
+
+    @MainActor @Test func metricRequestCannotUseSuccessorCredentialAcross160Rotations() {
+        let url = URL(string: "https://example.invalid/v1/telemetry/social-event")!
+        let anonymous = BackendConfig.sessionFingerprint(token: nil)
+        var request = URLRequest(url: url)
+        #expect(BackendConfig.metricCredentialMatches(expected: anonymous, request: request, current: anonymous))
+        for cycle in 0..<160 {
+            let originalToken = "test-original-\(cycle)"
+            let successorToken = "test-successor-\(cycle)"
+            let original = BackendConfig.sessionFingerprint(token: originalToken)
+            let successor = BackendConfig.sessionFingerprint(token: successorToken)
+            request.setValue("Bearer " + originalToken, forHTTPHeaderField: "Authorization")
+            #expect(BackendConfig.metricCredentialMatches(expected: original, request: request, current: original))
+            #expect(!BackendConfig.metricCredentialMatches(expected: original, request: request, current: successor))
+            request.setValue("Bearer " + successorToken, forHTTPHeaderField: "Authorization")
+            #expect(!BackendConfig.metricCredentialMatches(expected: original, request: request, current: original))
+            #expect(!BackendConfig.metricCredentialMatches(expected: original, request: request, current: successor))
+            #expect(!BackendConfig.metricCredentialMatches(expected: anonymous, request: request, current: anonymous))
+            request.setValue(nil, forHTTPHeaderField: "Authorization")
+            #expect(!BackendConfig.metricCredentialMatches(expected: original, request: request, current: original))
+            request.setValue("Basic invalid", forHTTPHeaderField: "Authorization")
+            #expect(!BackendConfig.metricCredentialMatches(expected: anonymous, request: request, current: anonymous))
+        }
+    }
+
+    @MainActor @Test func metricCredentialRejectsAmbiguousHeaderAndLegacyIdentity() {
+        let url = URL(string: "https://example.invalid/v1/telemetry/social-event")!
+        for token in ["a b", "a,b", "a;b", "a:b", "a=b", "=", "a/b+c_-.~=="] {
+            let digest = BackendConfig.sessionFingerprint(token: token)
+            var request = URLRequest(url: url)
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            #expect(BackendConfig.metricCredentialMatches(expected: digest, request: request, current: digest) == (token == "a/b+c_-.~=="))
+        }
+        let anonymous = BackendConfig.sessionFingerprint(token: nil)
+        var legacy = URLRequest(url: url)
+        legacy.setValue("fixture", forHTTPHeaderField: "X-User-ID")
+        #expect(!BackendConfig.metricCredentialMatches(expected: anonymous, request: legacy, current: anonymous))
+        let bearer = BackendConfig.sessionFingerprint(token: "fixture-token")
+        legacy.setValue("Bearer fixture-token", forHTTPHeaderField: "Authorization")
+        #expect(!BackendConfig.metricCredentialMatches(expected: bearer, request: legacy, current: bearer))
+    }
 }

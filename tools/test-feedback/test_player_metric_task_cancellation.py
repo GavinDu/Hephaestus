@@ -55,6 +55,25 @@ class PlayerNativeMetricTaskSourceTest(unittest.TestCase):
         self.assertIn("metricRegistry: context.coordinator.metricTelemetryTasks", src)
         self.assertIn("private weak var registry: PlayerNativeMetricTaskRegistry?", src)
 
+    def test_metric_request_binds_actual_header_and_current_keychain_to_pool_snapshot(self):
+        player = PLAYER.read_text()
+        backend = BACKEND.read_text()
+        config = (ROOT / "Hephaestus/BackendConfig.swift").read_text()
+        self.assertEqual(player.count("expectedMetricCredentialFingerprint: admission.credential"), 2)
+        self.assertEqual(player.count("let credential = PlayerWebViewPool.currentMetricCredentialFingerprint("), 2)
+        self.assertIn("expectedMetricCredentialFingerprint: String? = nil", backend)
+        method = backend.split("func trackSocialEvent(gameID: String", 1)[1].split(
+            "func fetchCreatorProfile(", 1
+        )[0]
+        self.assertLess(method.index("let req = try? makeRequest("), method.index("BackendConfig.metricCredentialMatches("))
+        self.assertLess(method.index("BackendConfig.metricCredentialMatches("), method.index("await session.data(for: req)"))
+        self.assertIn('request.value(forHTTPHeaderField: "Authorization")', config)
+        self.assertIn('request.value(forHTTPHeaderField: "X-User-ID") == nil', config)
+        self.assertIn("body.allSatisfy", config)
+        self.assertIn("value.utf8.dropFirst(body.count).allSatisfy", config)
+        self.assertIn("expected == current && expected == sessionFingerprint(token: token)", config)
+        self.assertIn("current: BackendConfig.currentSessionFingerprint()", method)
+
     def test_backend_aborts_cooperative_cancel_before_post(self):
         src = BACKEND.read_text()
         method = src.split("func trackSocialEvent(gameID: String", 1)[1].split(
