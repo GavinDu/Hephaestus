@@ -358,32 +358,52 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertTrue(openDirectory.waitForExistence(timeout: 15) &&
                       openDirectory.isHittable,
                       "Discover must offer the real Creator Directory entry even when feed is unavailable.")
-        openDirectory.tap()
-        let directory = app.navigationBars["Creators"].firstMatch
-        XCTAssertTrue(directory.waitForExistence(timeout: 10),
-                      "The actual native Creator Directory must open.")
-        let done = directory.buttons["Done"].firstMatch
-        XCTAssertTrue(done.exists && done.isHittable)
-        done.tap()
-        // waitForExistence succeeds while the exit animation is still visible.
-        // Explicitly wait for the real native sheet to disappear instead.
-        let sheetGone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: directory
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [sheetGone], timeout: 8), .completed,
-                       "Normal Done must fully dismiss the Directory sheet.")
-        XCTAssertTrue(openDirectory.waitForExistence(timeout: 8) &&
-                      openDirectory.isHittable,
-                      "Closing Directory normally must return to Discover, not Profile.")
-        XCTAssertFalse(app.buttons["Sign in with Apple"].firstMatch.exists,
-                       "Normal Directory Done cannot trigger a guest sign-in route.")
-        let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        evidence.name = UIDevice.current.userInterfaceIdiom == .pad
-            ? "arcade-pulse-ipad-creator-normal-done-returns-feed"
-            : "arcade-pulse-iphone-creator-normal-done-returns-feed"
-        evidence.lifetime = .keepAlways
-        add(evidence)
+        func capture(_ stage: String) {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            let name = "arcade-pulse-creator-normal-done-" + stage
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = name + "-ax"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+
+        for attempt in 1...2 {
+            openDirectory.tap()
+            let directory = app.navigationBars["Creators"].firstMatch
+            guard directory.waitForExistence(timeout: 10) else {
+                capture("missing-directory-\(attempt)")
+                XCTFail("The actual native Creator Directory must open.")
+                return
+            }
+            let done = directory.buttons["creator.discovery.done"].firstMatch
+            guard done.exists && done.isHittable else {
+                capture("missing-done-\(attempt)")
+                XCTFail("Normal Done must be a hittable native toolbar action.")
+                return
+            }
+            XCTAssertGreaterThanOrEqual(done.frame.width + 0.000001, 44)
+            XCTAssertGreaterThanOrEqual(done.frame.height + 0.000001, 44)
+            capture("before-\(attempt)")
+            done.tap()
+            let sheetGone = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"),
+                object: directory
+            )
+            let result = XCTWaiter.wait(for: [sheetGone], timeout: 8)
+            capture("after-\(attempt)")
+            guard result == .completed else {
+                XCTFail("Normal Done must fully dismiss the Directory sheet.")
+                return
+            }
+            XCTAssertTrue(openDirectory.waitForExistence(timeout: 8) &&
+                          openDirectory.isHittable,
+                          "Closing Directory normally must return to Discover, not Profile.")
+            XCTAssertFalse(app.buttons["Sign in with Apple"].firstMatch.exists,
+                           "Normal Directory Done cannot trigger a guest sign-in route.")
+        }
     }
 
     /// Prove the actual Create screen, not a marketing concept, exposes

@@ -233,6 +233,10 @@ struct CreatorNestedGuestSignInGate {
         return true
     }
 
+    mutating func cancelForNormalDone() {
+        isAwaitingDirectoryDismiss = false
+    }
+
     mutating func consumeAfterDirectoryDismiss() -> Bool {
         guard isAwaitingDirectoryDismiss else { return false }
         isAwaitingDirectoryDismiss = false
@@ -1208,10 +1212,16 @@ struct DiscoverView: View {
                 }
             }) {
                 CreatorDiscoverySheet(
+                    onDone: {
+                        guard isCreatorDiscoveryPresented else { return }
+                        nestedGuestSignInGate.cancelForNormalDone()
+                        isCreatorDiscoveryPresented = false
+                    },
                     onRequestSignIn: onOpenProfile == nil ? nil : {
                         // Only after inner Creator onDismiss may the outer
                         // directory begin dismissing. No arbitrary delay.
-                        if nestedGuestSignInGate.requestAfterInnerCreatorDismiss() {
+                        if isCreatorDiscoveryPresented,
+                           nestedGuestSignInGate.requestAfterInnerCreatorDismiss() {
                             isCreatorDiscoveryPresented = false
                         }
                     }
@@ -3327,8 +3337,8 @@ enum CreatorDiscoveryErrorPresentation {
 }
 
 private struct CreatorDiscoverySheet: View {
+    let onDone: () -> Void
     let onRequestSignIn: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var topicText = ""
     @State private var creators: [CreatorDiscoveryEntry] = []
@@ -3490,7 +3500,12 @@ private struct CreatorDiscoverySheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(action: onDone) {
+                        Text("Done")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("creator.discovery.done")
                 }
             }
             .refreshable { await load(reset: true) }
