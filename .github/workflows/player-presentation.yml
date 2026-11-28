@@ -231,6 +231,13 @@ jobs:
           if [[ -d /tmp/player-presentation-smoke.xcresult ]]; then
             ditto -c -k --keepParent /tmp/player-presentation-smoke.xcresult /tmp/player-presentation-smoke.xcresult.zip
           fi
+      - name: Upload compact iphone first-scene evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-iphone-first-scene-evidence
+          path: /tmp/player-presentation-iphone-first-scene.json
+          if-no-files-found: ignore
       - name: Upload player smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -326,6 +333,13 @@ jobs:
           if [[ -d /tmp/player-presentation-ipad.xcresult ]]; then
             ditto -c -k --keepParent /tmp/player-presentation-ipad.xcresult /tmp/player-presentation-ipad.xcresult.zip
           fi
+      - name: Upload compact ipad first-scene evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-ipad-first-scene-evidence
+          path: /tmp/player-presentation-ipad-first-scene.json
+          if-no-files-found: ignore
       - name: Upload iPad smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4
