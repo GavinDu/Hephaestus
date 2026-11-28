@@ -17,16 +17,14 @@ class NativeHoldPosterURLPolicySourceTests(unittest.TestCase):
         self.assertIn("PlayerHoldPosterURLPolicy.admittedURL(", sheet)
         self.assertIn("holdPosterURL, backendOrigin: BackendConfig.baseURL", sheet)
         self.assertIn("if let holdURL = admittedHoldPosterURL {", sheet)
-        # The live sheet has two guarded display paths: a backdrop and a
-        # progress overlay. Check both rather than relying on an obsolete
-        # pre-handoff third guard that no longer exists in production.
-        self.assertEqual(sheet.count("if admittedHoldPosterURL != nil, holdVisible {"), 2)
-        self.assertIn("if admittedHoldPosterURL != nil, holdVisible {\n                    holdBackdrop", sheet)
-        self.assertIn(
-            "if isLoading && loadError == nil, !prewarmHit {\n"
-            "                    if admittedHoldPosterURL != nil, holdVisible {\n"
-            "                        holdLoadingOverlay", sheet
-        )
+        # Backdrop and waiting overlay both require admitted artwork.
+        # The latter is deliberately independent of navigation completion,
+        # prewarm success and optional poster decode.
+        self.assertRegex(sheet, r"if admittedHoldPosterURL != nil, holdVisible\s*\{\s*holdBackdrop")
+        self.assertRegex(sheet, r"if firstSceneReadiness == \.waiting,\s*admittedHoldPosterURL != nil, holdVisible\s*\{\s*holdLoadingOverlay")
+        self.assertRegex(sheet, r"if firstSceneReadiness == \.waiting,\s*admittedHoldPosterURL == nil \|\| !holdVisible\s*\{\s*PlayerStateCard")
+        self.assertEqual(len(re.findall(r"if\s+(?:firstSceneReadiness == \.waiting,\s*)?admittedHoldPosterURL != nil, holdVisible\s*\{", sheet)), 2)
+        self.assertEqual(sheet.count("AsyncImage(url: holdURL)"), 1)
         self.assertNotIn("URL(string: holdPosterURL)", sheet)
         self.assertNotIn("if holdPosterURL != nil, holdVisible {", sheet)
 
