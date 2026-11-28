@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -50,21 +50,46 @@ class FirstSceneCaptureTests(unittest.TestCase):
     def test_real_command_fixed_scope_and_errors_do_not_escape(self):
         udid = "12345678-1234-1234-1234-123456789ABC"
         start = "2026-11-28 10:00:00"
-        with patch.object(trace.subprocess, "run") as run:
+        with patch.object(trace, "capture_command") as capture:
             self.assertEqual(trace.collect("invalid", start)["capture_status"], "unavailable")
-            run.assert_not_called()
-            run.return_value = subprocess.CompletedProcess([], 0, stdout=entry("prepared"))
+            capture.assert_not_called()
+            capture.return_value = ("ok", entry("prepared"))
             self.assertEqual(trace.collect(udid, start)["stages"], ["prepared"])
-            cmd = run.call_args.args[0]
+            cmd = capture.call_args.args[0]
             self.assertEqual(cmd[:6], ["xcrun", "simctl", "spawn", udid, "log", "show"])
             self.assertIn(start, cmd)
             self.assertIn("--info", cmd)
             self.assertIn("ndjson", cmd)
-            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
-            run.return_value = subprocess.CompletedProcess([], 1, stdout=b"private-secret")
+            capture.return_value = ("unavailable", b"private-secret")
             self.assertEqual(trace.collect(udid, start), trace.report("unavailable"))
-            run.side_effect = subprocess.TimeoutExpired("private-command", 30)
-            self.assertEqual(trace.collect(udid, start), trace.report("unavailable"))
+            capture.return_value = ("capture_limit", b"private-secret")
+            self.assertEqual(trace.collect(udid, start), trace.report("capture_limit"))
+
+    def test_live_child_capture_exact_limit_and_one_byte_over(self):
+        for count, expected in ((4096, "ok"), (4097, "capture_limit")):
+            status, raw = trace.capture_command(
+                [sys.executable, "-c", f"import os; os.write(1, b'x' * {count})"],
+                limit=4096, timeout=5,
+            )
+            self.assertEqual(status, expected)
+            self.assertEqual(len(raw), count if expected == "ok" else 0)
+
+    def test_live_child_continuous_output_stops_at_limit(self):
+        status, raw = trace.capture_command(
+            [sys.executable, "-c", "import os\nwhile True: os.write(1, b'x' * 4096)"],
+            limit=8192, timeout=5,
+        )
+        self.assertEqual((status, raw), ("capture_limit", b""))
+
+    def test_live_child_timeout_and_nonzero_discard_partial_output(self):
+        for program, timeout in (
+            ("import os,time; os.write(1,b'private'); time.sleep(30)", 0.5),
+            ("import os,sys; os.write(1,b'private'); sys.exit(2)", 5),
+        ):
+            status, raw = trace.capture_command(
+                [sys.executable, "-c", program], limit=4096, timeout=timeout,
+            )
+            self.assertEqual((status, raw), ("unavailable", b""))
 
     def test_both_native_smoke_jobs_capture_and_upload_without_relaxing_test(self):
         root = Path(__file__).resolve().parents[2]

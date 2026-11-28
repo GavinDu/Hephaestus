@@ -5,9 +5,12 @@ GPU frame. Do not publish raw unified logs, metadata, or command errors.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
+import selectors
 import subprocess
+import time
 from collections import deque
 
 SUBSYSTEM = "com.hephaestus.player"
@@ -71,24 +74,49 @@ def parse_capture(raw):
     return report("captured" if events else "empty", events)
 
 
+def capture_command(command, *, limit=MAX_CAPTURE_BYTES, timeout=30):
+    """Read no more than limit+1 bytes, including while the child is active."""
+    deadline = time.monotonic() + timeout
+    raw = bytearray()
+    try:
+        with subprocess.Popen(command, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, bufsize=0) as process:
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0 or not selector.select(remaining):
+                            return "unavailable", b""
+                        chunk = os.read(process.stdout.fileno(),
+                                        min(64 * 1024, limit + 1 - len(raw)))
+                        if not chunk:
+                            break
+                        raw.extend(chunk)
+                        if len(raw) > limit:
+                            return "capture_limit", b""
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or process.wait(timeout=remaining) != 0:
+                    return "unavailable", b""
+                return "ok", raw
+            finally:
+                # Stop the direct child on timeout, overflow, or read failure;
+                # Popen closes the pipe and reaps the process on context exit.
+                if process.poll() is None:
+                    process.kill()
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable", b""
+
+
 def collect(udid, start):
     if not UDID.fullmatch(udid) or not START.fullmatch(start):
         return report("unavailable")
     predicate = 'subsystem == "com.hephaestus.player" AND category == "first-scene"'
-    # The queried process is read-only. Bounded time and a narrow native
-    # subsystem/category predicate limit raw capture; only labels are exported.
-    try:
-        result = subprocess.run(
-            ["xcrun", "simctl", "spawn", udid, "log", "show", "--start", start,
-             "--info", "--style", "ndjson", "--predicate", predicate],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return report("unavailable")
-    if result.returncode != 0:
-        return report("unavailable")
-    return parse_capture(result.stdout)
+    status, raw = capture_command(
+        ["xcrun", "simctl", "spawn", udid, "log", "show", "--start", start,
+         "--info", "--style", "ndjson", "--predicate", predicate]
+    )
+    return parse_capture(raw) if status == "ok" else report(status)
 
 
 def main():
