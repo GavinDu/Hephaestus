@@ -5,16 +5,22 @@ struct CreatorDirectoryNormalDonePolicyTests {
     @Test func ordinaryDoneDoesNotNavigateToProfile() {
         var gate = CreatorNestedGuestSignInGate()
         gate.cancelForNormalDone()
-        #expect(!gate.consumeAfterDirectoryDismiss())
+        let shouldNavigate = gate.consumeAfterDirectoryDismiss()
+        #expect(!shouldNavigate)
     }
 
     @Test func normalDoneRetiresPendingGuestNavigation() {
         var gate = CreatorNestedGuestSignInGate()
-        #expect(gate.requestAfterInnerCreatorDismiss())
+        let firstRequest = gate.requestAfterInnerCreatorDismiss()
+        #expect(firstRequest)
         gate.cancelForNormalDone()
-        #expect(!gate.consumeAfterDirectoryDismiss())
-        #expect(gate.requestAfterInnerCreatorDismiss())
-        #expect(gate.consumeAfterDirectoryDismiss())
-        #expect(!gate.consumeAfterDirectoryDismiss())
+        let cancelledNavigation = gate.consumeAfterDirectoryDismiss()
+        #expect(!cancelledNavigation)
+        let nextRequest = gate.requestAfterInnerCreatorDismiss()
+        #expect(nextRequest)
+        let nextNavigation = gate.consumeAfterDirectoryDismiss()
+        #expect(nextNavigation)
+        let repeatedNavigation = gate.consumeAfterDirectoryDismiss()
+        #expect(!repeatedNavigation)
     }
 }
