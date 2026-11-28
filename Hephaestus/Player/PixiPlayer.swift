@@ -2120,6 +2120,11 @@ enum PlayerWebViewPool {
         return ownsActiveAttachment(webView, lease: lease)
     }
 
+    static func currentMetricCredentialFingerprint(_ webView: WKWebView, lease: UInt64) -> String? {
+        guard ownsCurrentMetricAttachment(webView, lease: lease) else { return nil }
+        return sessionFingerprint
+    }
+
     static func recycle(_ webView: WKWebView, lease: UInt64) {
         guard ownsActiveAttachment(webView, lease: lease) else { return }
         metricAttachment.retire()
@@ -2145,8 +2150,7 @@ enum PlayerWebViewPool {
     /// tokens. Checking at take/prewarm also closes the race between a
     /// synchronous Keychain update and asynchronous notification delivery.
     private static func credentialFingerprint() -> String {
-        let scope = BackendConfig.loadSessionToken().map { "bearer:" + $0 } ?? "anonymous"
-        return Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
+        BackendConfig.currentSessionFingerprint()
     }
 
     private static func ensureCurrentCredentialScope() {
@@ -3786,20 +3790,24 @@ private struct PlayerWebView: UIViewRepresentable {
                         defer { registry?.complete(taskID: taskID, epoch: epoch) }
                         // Snapshot only a native-vetted, currently attached ID.
                         // Never retain the old Coordinator over URLSession await.
-                        let validGameID: String? = {
+                        let admission: (gameID: String, credential: String)? = {
                             guard let self, PlayerRuntimeMetricDispatchPolicy.mayStart(
                                 ownsCurrentAttachment: self.ownsCurrentMetricAttachment,
                                 permitsRuntimeEvents: self.launchLifecycle.permitsRuntimeEvents,
                                 taskCancelled: Task<Never, Never>.isCancelled,
                                 expectedSessionID: runtimeSessionID,
                                 currentSessionID: self.runtimeSessionID
-                            ) else { return nil }
-                            return self.expectedGameID
+                            ), let view = self.attachedWebView,
+                                  let credential = PlayerWebViewPool.currentMetricCredentialFingerprint(
+                                    view, lease: self.attachmentLease
+                                  ) else { return nil }
+                            return (self.expectedGameID, credential)
                         }()
-                        guard let validGameID, !Task<Never, Never>.isCancelled else { return }
+                        guard let admission, !Task<Never, Never>.isCancelled else { return }
                         await BackendAPI.shared.trackSocialEvent(
-                            gameID: validGameID, kind: "player_first_input",
-                            timeToFirstInputMS: ms, eventID: "ios-metric:\(metricID)"
+                            gameID: admission.gameID, kind: "player_first_input",
+                            timeToFirstInputMS: ms, eventID: "ios-metric:\(metricID)",
+                            expectedMetricCredentialFingerprint: admission.credential
                         )
                     }
                 }
@@ -3808,21 +3816,25 @@ private struct PlayerWebView: UIViewRepresentable {
                 registry.submit { [weak self, weak registry] taskID, epoch in
                     Task { @MainActor [weak self, weak registry] in
                         defer { registry?.complete(taskID: taskID, epoch: epoch) }
-                        let validGameID: String? = {
+                        let admission: (gameID: String, credential: String)? = {
                             guard let self, PlayerRuntimeMetricDispatchPolicy.mayStart(
                                 ownsCurrentAttachment: self.ownsCurrentMetricAttachment,
                                 permitsRuntimeEvents: self.launchLifecycle.permitsRuntimeEvents,
                                 taskCancelled: Task<Never, Never>.isCancelled,
                                 expectedSessionID: runtimeSessionID,
                                 currentSessionID: self.runtimeSessionID
-                            ) else { return nil }
-                            return self.expectedGameID
+                            ), let view = self.attachedWebView,
+                                  let credential = PlayerWebViewPool.currentMetricCredentialFingerprint(
+                                    view, lease: self.attachmentLease
+                                  ) else { return nil }
+                            return (self.expectedGameID, credential)
                         }()
-                        guard let validGameID, !Task<Never, Never>.isCancelled else { return }
+                        guard let admission, !Task<Never, Never>.isCancelled else { return }
                         await BackendAPI.shared.trackSocialEvent(
-                            gameID: validGameID, kind: "player_perf_window",
+                            gameID: admission.gameID, kind: "player_perf_window",
                             frameTimeP95MS: p95, frameTimeAvgMS: avg,
-                            frameCount: count, eventID: "ios-metric:\(metricID)"
+                            frameCount: count, eventID: "ios-metric:\(metricID)",
+                            expectedMetricCredentialFingerprint: admission.credential
                         )
                     }
                 }
