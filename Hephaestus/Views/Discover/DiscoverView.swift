@@ -3498,15 +3498,25 @@ private struct CreatorDiscoverySheet: View {
             .onSubmit(of: .search) {
                 submitCreatorQueryFromUI()
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+            // The native navigation toolbar compresses the actual button
+            // to 36pt on iOS 26 even when its label requests 44pt. Give
+            // Done its own safe-area row, outside toolbar size negotiation.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
                     Button(action: onDone) {
                         Text("Done")
-                            .frame(minWidth: 44, minHeight: 44)
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 48, minHeight: 48)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ArcadePulseTheme.textPrimary)
                     .accessibilityIdentifier("creator.discovery.done")
                 }
+                .padding(.horizontal, 16)
+                .background(.regularMaterial)
             }
             .refreshable { await load(reset: true) }
             .task { await load(reset: true) }

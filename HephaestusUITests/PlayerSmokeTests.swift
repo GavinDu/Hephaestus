@@ -371,6 +371,12 @@ final class PlayerSmokeTests: XCTestCase {
         }
 
         for attempt in 1...2 {
+            guard openDirectory.exists && openDirectory.isHittable else {
+                capture("missing-entry-\(attempt)")
+                XCTFail("Real Creator entry must be reachable before each single tap.")
+                return
+            }
+            capture("entry-before-\(attempt)")
             openDirectory.tap()
             let directory = app.navigationBars["Creators"].firstMatch
             guard directory.waitForExistence(timeout: 10) else {
@@ -378,11 +384,19 @@ final class PlayerSmokeTests: XCTestCase {
                 XCTFail("The actual native Creator Directory must open.")
                 return
             }
-            let done = directory.buttons["creator.discovery.done"].firstMatch
-            guard done.exists && done.isHittable else {
+            let doneMatches = app.buttons.matching(identifier: "creator.discovery.done")
+            let done = doneMatches.firstMatch
+            guard done.waitForExistence(timeout: 5) && done.isHittable else {
                 capture("missing-done-\(attempt)")
-                XCTFail("Normal Done must be a hittable native toolbar action.")
+                XCTFail("Normal Done must be a hittable native sheet action.")
                 return
+            }
+            XCTAssertEqual(doneMatches.count, 1, "Directory must have one Done owner.")
+            XCTAssertTrue(app.windows.firstMatch.frame.insetBy(dx: -0.001, dy: -0.001).contains(done.frame))
+            let search = app.searchFields.firstMatch
+            if search.exists && search.isHittable {
+                XCTAssertFalse(done.frame.intersects(search.frame),
+                               "Done must not overlap the native creator search.")
             }
             XCTAssertGreaterThanOrEqual(done.frame.width + 0.000001, 44)
             XCTAssertGreaterThanOrEqual(done.frame.height + 0.000001, 44)
