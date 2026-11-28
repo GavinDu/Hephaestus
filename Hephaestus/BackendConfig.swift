@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Security
 
 extension Notification.Name {
@@ -110,6 +111,43 @@ enum BackendConfig {
         if hadSession && (result == errSecSuccess || result == errSecItemNotFound) {
             NotificationCenter.default.post(name: .hephaestusBackendSessionDidChange, object: nil)
         }
+    }
+
+    /// The same privacy-local digest used by the native WebView pool.
+    /// Never log, persist or send this fingerprint as telemetry.
+    static func sessionFingerprint(token: String?) -> String {
+        let scope = token.map { "bearer:" + $0 } ?? "anonymous"
+        return Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
+    }
+
+    static func currentSessionFingerprint() -> String {
+        sessionFingerprint(token: loadSessionToken())
+    }
+
+    /// Compare the request actually constructed, not a second token used
+    /// to build a different header. Reject malformed Authorization values.
+    static func metricCredentialMatches(
+        expected: String, request: URLRequest, current: String
+    ) -> Bool {
+        // Reject a second identity channel in this native metric path.
+        // Development identity is intentionally not supported for bound metrics.
+        guard request.value(forHTTPHeaderField: "X-User-ID") == nil else { return false }
+        let token: String?
+        if let header = request.value(forHTTPHeaderField: "Authorization") {
+            guard header.hasPrefix("Bearer ") else { return false }
+            let value = String(header.dropFirst(7))
+            // RFC 6750 bearer token alphabet. Reject combined headers,
+            // whitespace and control characters before digest comparison.
+            let body = value.utf8.prefix(while: { $0 != 61 })
+            guard !body.isEmpty, body.allSatisfy({ byte in
+                (65...90).contains(byte) || (97...122).contains(byte) ||
+                (48...57).contains(byte) || [45, 46, 95, 126, 43, 47].contains(byte)
+            }), value.utf8.dropFirst(body.count).allSatisfy({ $0 == 61 }) else { return false }
+            token = value
+        } else {
+            token = nil
+        }
+        return expected == current && expected == sessionFingerprint(token: token)
     }
 
     /// Attach a verified bearer session; the legacy identity header is

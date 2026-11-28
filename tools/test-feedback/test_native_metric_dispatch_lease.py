@@ -71,8 +71,10 @@ class NativeMetricDispatchLeaseTests(unittest.TestCase):
             self.assertLess(task, complete)
             self.assertLess(complete, guard)
             self.assertLess(guard, call)
-            self.assertIn("guard let validGameID, !Task<Never, Never>.isCancelled", case)
-            self.assertIn("gameID: validGameID", case)
+            self.assertIn("guard let admission, !Task<Never, Never>.isCancelled", case)
+            self.assertIn("gameID: admission.gameID", case)
+            self.assertIn("expectedMetricCredentialFingerprint: admission.credential", case)
+            self.assertLess(case.index("PlayerWebViewPool.currentMetricCredentialFingerprint("), call)
             self.assertNotIn("Task.detached", case)
 
 
