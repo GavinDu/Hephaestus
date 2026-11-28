@@ -17,6 +17,8 @@ on:
       - "tools/test-feedback/test_observe_public_package_failure.py"
       - "tools/test-feedback/check_creator_discovery_contract.py"
       - "tools/test-feedback/test_check_creator_discovery_contract.py"
+      - "tools/test-feedback/collect_first_scene_trace.py"
+      - "tools/test-feedback/test_collect_first_scene_trace.py"
   push:
     branches: [main]
     paths:
@@ -32,6 +34,8 @@ on:
       - "tools/test-feedback/test_observe_public_package_failure.py"
       - "tools/test-feedback/check_creator_discovery_contract.py"
       - "tools/test-feedback/test_check_creator_discovery_contract.py"
+      - "tools/test-feedback/collect_first_scene_trace.py"
+      - "tools/test-feedback/test_collect_first_scene_trace.py"
 
 permissions:
   contents: read
@@ -173,6 +177,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          date '+%Y-%m-%d %H:%M:%S' > /tmp/first-scene-iphone-start
           xcodebuild test \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -188,6 +193,14 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Capture iPhone first-scene trace evidence
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/test-feedback/collect_first_scene_trace.py \
+            --udid "${{ steps.iphone.outputs.udid }}" \
+            --start-file /tmp/first-scene-iphone-start \
+            --out /tmp/player-presentation-iphone-first-scene.json
       - name: Capture iPhone Comments presenter signals
         if: always()
         shell: bash
@@ -228,6 +241,7 @@ jobs:
             /tmp/player-presentation-smoke.xcresult.zip
             /tmp/player-presentation-iphone-screenshots
             /tmp/player-presentation-iphone-comments-presenter.log
+            /tmp/player-presentation-iphone-first-scene.json
           if-no-files-found: ignore
 
   ios-ipad-smoke:
@@ -261,6 +275,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          date '+%Y-%m-%d %H:%M:%S' > /tmp/first-scene-ipad-start
           xcodebuild test \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -276,6 +291,14 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Capture iPad first-scene trace evidence
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/test-feedback/collect_first_scene_trace.py \
+            --udid "${{ steps.ipad.outputs.udid }}" \
+            --start-file /tmp/first-scene-ipad-start \
+            --out /tmp/player-presentation-ipad-first-scene.json
       - name: Capture iPad Comments presenter signals
         if: always()
         shell: bash
@@ -313,6 +336,7 @@ jobs:
             /tmp/player-presentation-ipad.xcresult.zip
             /tmp/player-presentation-ipad-screenshots
             /tmp/player-presentation-ipad-comments-presenter.log
+            /tmp/player-presentation-ipad-first-scene.json
           if-no-files-found: ignore
 
   backend-play-contract:
