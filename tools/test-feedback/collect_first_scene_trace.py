@@ -119,6 +119,33 @@ def collect(udid, start):
     return parse_capture(raw) if status == "ok" else report(status)
 
 
+CAPTURE_STATUSES = frozenset(("captured", "empty", "partial", "truncated",
+                              "unavailable", "capture_limit"))
+
+
+def publication_report(result):
+    """Fail closed if a future collector accidentally returns raw metadata."""
+    if not isinstance(result, dict):
+        return report("unavailable")
+    status = result.get("capture_status")
+    stages = result.get("stages")
+    if (not isinstance(status, str) or status not in CAPTURE_STATUSES
+            or not isinstance(stages, list) or len(stages) > MAX_EVENTS
+            or any(not isinstance(stage, str) or stage not in STAGES for stage in stages)):
+        return report("unavailable")
+    if ((status == "captured" and not stages)
+            or (status in ("empty", "unavailable", "capture_limit") and stages)
+            or (status == "truncated" and len(stages) != MAX_EVENTS)):
+        return report("unavailable")
+    return report(status, stages)
+
+
+def publication_line(result):
+    # One bounded single line; no raw metadata, simulator ID or attempt claims.
+    return "first_scene_evidence=" + json.dumps(
+        publication_report(result), separators=(",", ":"), ensure_ascii=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--udid", required=True)
@@ -129,12 +156,13 @@ def main():
         start = args.start_file.read_text(encoding="ascii").strip()
     except (OSError, UnicodeError):
         start = ""
-    result = collect(args.udid, start)
+    result = publication_report(collect(args.udid, start))
     args.out.write_text(json.dumps(result, separators=(",", ":")) + "\n",
                         encoding="ascii")
     # A missing capture never masks an existing XCTest failure or creates
     # synthetic success. The output status is advisory evidence only.
     print("first_scene_capture=" + result["capture_status"])
+    print(publication_line(result))
 
 
 if __name__ == "__main__":
