@@ -2337,21 +2337,11 @@ private struct ForYouGamePage: View {
                         onSelectStorefrontGame(item.id)
                     } label: {
                         HStack(spacing: 10) {
-                            Group {
-                                if let raw = item.previewPosterURL, let url = URL(string: raw) {
-                                    AsyncImage(url: url) { phase in
-                                        if let image = phase.image {
-                                            image.resizable().scaledToFit()
-                                        } else {
-                                            Image(systemName: "gamecontroller")
-                                                .foregroundStyle(ArcadePulseTheme.textSecondary)
-                                        }
-                                    }
-                                } else {
-                                    Image(systemName: "gamecontroller")
-                                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                                }
-                            }
+                            // Until #822 provides an admitted, bounded, cancellable
+                            // image transport, a decorative controller is honest.
+                            // Do not start a remote request from this secondary row.
+                            Image(systemName: "gamecontroller")
+                                .foregroundStyle(ArcadePulseTheme.textSecondary)
                             .frame(width: 48, height: 48)
                             .background(ArcadePulseImmersiveFeedStyle.navy,
                                         in: RoundedRectangle(cornerRadius: 8))
