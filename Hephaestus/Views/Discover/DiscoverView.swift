@@ -15,6 +15,10 @@ import UIKit
 private let arcadePulseCommentsDiagnostics = Logger(
     subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments"
 )
+/// Fixed lifecycle markers only; no creator, viewer, query or game data.
+private let arcadePulseCreatorDiagnostics = Logger(
+    subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseCreator"
+)
 #endif
 
 /// The compact landscape More menu's third item was inaccessible at A5
@@ -515,6 +519,9 @@ struct DiscoverView: View {
         case .preferences:
             isFeedPreferencesPresented = true
         case .creators:
+            #if DEBUG
+            arcadePulseCreatorDiagnostics.notice("UI_CREATOR_COMPACT_REQUEST")
+            #endif
             isCreatorDiscoveryPresented = true
         case .refresh:
             Task { await load() }
@@ -997,6 +1004,9 @@ struct DiscoverView: View {
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
+                        #if DEBUG
+                        arcadePulseCreatorDiagnostics.notice("UI_CREATOR_TOOLBAR_TAP_DELIVERED")
+                        #endif
                         isCreatorDiscoveryPresented = true
                     } label: {
                         Image(systemName: "person.2")
@@ -1236,7 +1246,15 @@ struct DiscoverView: View {
                         profileRequest = nil
                     })
             }
+            .onChange(of: isCreatorDiscoveryPresented) { _, presented in
+                #if DEBUG
+                arcadePulseCreatorDiagnostics.notice("UI_CREATOR_HOST_PRESENTED=\(presented, privacy: .public)")
+                #endif
+            }
             .sheet(isPresented: $isCreatorDiscoveryPresented, onDismiss: {
+                #if DEBUG
+                arcadePulseCreatorDiagnostics.notice("UI_CREATOR_SHEET_DISMISSED")
+                #endif
                 // Host Profile is a root destination, never presented under
                 // an active nested Creator or Directory sheet.
                 if nestedGuestSignInGate.consumeAfterDirectoryDismiss() {
@@ -1258,6 +1276,11 @@ struct DiscoverView: View {
                         }
                     }
                 )
+                .onAppear {
+                    #if DEBUG
+                    arcadePulseCreatorDiagnostics.notice("UI_CREATOR_SHEET_MOUNTED")
+                    #endif
+                }
             }
             .sheet(isPresented: $isFeedPreferencesPresented) {
                 FeedPreferencesSheet(
