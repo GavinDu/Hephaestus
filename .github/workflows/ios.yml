@@ -226,7 +226,7 @@ jobs:
           : > /tmp/ipad-comments-presenter-stream.log
           xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log stream \
             --level info --style compact \
-            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND category == "ArcadePulseComments"' \
+            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar")' \
             > /tmp/ipad-comments-presenter-stream.log 2>&1 &
           comments_stream_pid=$!
           stop_comments_stream() {
@@ -285,9 +285,9 @@ jobs:
         run: |
           xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log show \
             --last 45m --style compact \
-            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND category == "ArcadePulseComments"' \
+            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar")' \
             > /tmp/ipad-comments-presenter.log 2>&1 || true
-          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_' /tmp/ipad-comments-presenter.log | tail -n 30 || true
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_' /tmp/ipad-comments-presenter.log | tail -n 30 || true
       # Export native screenshots to a reviewable artifact directory rather
       # than burying them inside the binary .xcresult. Always run, including
       # on UI test failure, so the failed frame remains available for triage.

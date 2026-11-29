@@ -5,6 +5,9 @@
 
 import Combine
 import SwiftUI
+#if DEBUG
+import OSLog
+#endif
 
 /// A destination shared by compact tabs and the expanded iPad sidebar.
 private enum AppSection: String, CaseIterable, Identifiable, Hashable {
@@ -70,6 +73,9 @@ enum ArcadePulseSidebarWidthPolicy {
 /// One navigation model with compact and expanded presentations. Width size class
 /// is used rather than device identity so Split View and resizable windows adapt too.
 struct ContentView: View {
+    #if DEBUG
+    private static let sidebarDiagnostics = Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseSidebar")
+    #endif
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // UI-only simulator entry for capturing the actual Create screen on iPad.
@@ -156,6 +162,11 @@ struct ContentView: View {
                 // old internal path on a genuine section transition.
                 .id(selection ?? .discover)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #if DEBUG
+                .onAppear { [section = selection ?? .discover] in
+                    Self.sidebarDiagnostics.notice("UI_SIDEBAR_DETAIL_APPEAR section=\(section.rawValue, privacy: .public)")
+                }
+                #endif
         }
         .navigationSplitViewStyle(.balanced)
         .tint(ArcadePulseTheme.electricViolet)
@@ -163,7 +174,14 @@ struct ContentView: View {
     }
 
     private func navigate(to section: AppSection, fromSidebar: Bool = false) {
+        #if DEBUG
+        let before = selection ?? .discover
+        Self.sidebarDiagnostics.notice("UI_SIDEBAR_ROUTE origin=\(fromSidebar ? "sidebar" : "detail", privacy: .public) before=\(before.rawValue, privacy: .public) requested=\(section.rawValue, privacy: .public)")
+        #endif
         selection = section
+        #if DEBUG
+        Self.sidebarDiagnostics.notice("UI_SIDEBAR_SELECTION after=\((selection ?? .discover).rawValue, privacy: .public)")
+        #endif
         // Focus routes initiated in Discover/Studio/Library. A deliberately
         // opened sidebar remains open when navigating through its own rows.
         if !fromSidebar { sidebarVisibility = .detailOnly }
