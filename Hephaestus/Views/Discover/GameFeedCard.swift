@@ -433,6 +433,7 @@ struct GameFeedCard: View {
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
                 }
+                if !dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
                         Text("COMMUNITY GAME")
@@ -470,9 +471,36 @@ struct GameFeedCard: View {
                     }
                 }
                 .padding(18)
+                }
             }
-            .frame(height: coverHeight)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? 160 : coverHeight)
             .clipped()
+
+            // Accessibility text must participate in scroll layout, not be
+            // clipped inside the artwork's fixed-height overlay.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(game.title)
+                        .font(.title2.weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let caption = game.caption, !caption.isEmpty {
+                        Text(caption).font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let orientation = game.orientationLabel {
+                        Text(orientation).font(.caption)
+                    }
+                    if let parentID = game.remixParentID, !parentID.isEmpty {
+                        Label("Remix of another game", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    if let topics = GameFeedCardTopicPolicy.visualSummary(game.topics) {
+                        Text(topics).font(.caption)
+                            .accessibilityLabel(GameFeedCardTopicPolicy.accessibilitySummary(game.topics) ?? "")
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             // Grid cards can be half an iPhone viewport wide. Keep the
             // authentic creator name on its own line, then wrap every
