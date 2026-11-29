@@ -574,36 +574,53 @@ struct DiscoverView: View {
         .presentationDetents([.large])
     }
 
+    /// Keep the input and both confirmation actions in the sheet content.
+    /// Compact-height navigation bars can compress a 44pt label to a 36pt
+    /// native toolbar target (observed on iPhone Accessibility5, #840).
     private var compactSearchSheet: some View {
-        NavigationStack {
-            Form {
-                TextField("Find a game", text: $compactSearchDraft)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit { applyCompactSearch() }
-                    .accessibilityIdentifier("feed.landscape.searchField")
-            }
-            .navigationTitle("Search games")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        compactSearchPresented = false
-                    } label: {
-                        Text("Cancel")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+        GeometryReader { geometry in
+            ScrollView {
+                // A single row fits above the landscape keyboard. A shared
+                // layout identity preserves the real draft on rotation.
+                let layout = geometry.size.width >= 600
+                    ? AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                layout {
+                    TextField("Find a game", text: $compactSearchDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .onSubmit { applyCompactSearch() }
+                        .frame(minWidth: 120, maxWidth: .infinity, minHeight: 48)
+                        .accessibilityIdentifier("feed.landscape.searchField")
+                    HStack(spacing: 8) {
+                        Button {
+                            compactSearchPresented = false
+                        } label: {
+                            Text("Cancel")
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 44, minHeight: 48)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("feed.landscape.search.cancel")
+                        Button(action: applyCompactSearch) {
+                            Text("Search")
+                                .fontWeight(.semibold)
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 44, minHeight: 48)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("feed.landscape.search.apply")
                     }
-                    .accessibilityIdentifier("feed.landscape.search.cancel")
+                    .controlSize(.large)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: applyCompactSearch) {
-                        Text("Search")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("feed.landscape.search.apply")
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.never)
         }
     }
 
