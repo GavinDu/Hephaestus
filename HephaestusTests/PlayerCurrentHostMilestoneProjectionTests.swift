@@ -86,6 +86,23 @@ struct PlayerCurrentHostMilestoneProjectionTests {
         }
     }
 
+    @Test func deferredSceneDeliveryRejectsUnboundOrRotatedCredentialScope() {
+        for iteration in 0..<160 {
+            let previous = "scope-\(iteration)"
+            let next = "scope-\(iteration + 1)"
+            #expect(PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: previous, currentFingerprint: previous))
+            #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: previous, currentFingerprint: next))
+            #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: nil, currentFingerprint: next))
+            #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: previous, currentFingerprint: ""))
+        }
+        #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+            cachedFingerprint: "", currentFingerprint: ""))
+    }
+
     @Test func deferredSceneDeliveryRechecksExactOwnerAtEffectBoundary() throws {
         let captured = try #require(project(.sceneSubmitted,
             documentNonce: nonce, sessionID: session))

@@ -207,9 +207,9 @@ jobs:
         run: |
           xcrun simctl spawn "${{ steps.iphone.outputs.udid }}" log show \
             --last 45m --style compact \
-            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar")' \
+            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")' \
             > /tmp/player-presentation-iphone-comments-presenter.log 2>&1 || true
-          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_' /tmp/player-presentation-iphone-comments-presenter.log | tail -n 30 || true
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-iphone-comments-presenter.log | tail -n 30 || true
       - name: Export iPhone UI screenshot evidence
         if: always()
         shell: bash
@@ -305,9 +305,9 @@ jobs:
         run: |
           xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log show \
             --last 45m --style compact \
-            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar")' \
+            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")' \
             > /tmp/player-presentation-ipad-comments-presenter.log 2>&1 || true
-          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_' /tmp/player-presentation-ipad-comments-presenter.log | tail -n 30 || true
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-ipad-comments-presenter.log | tail -n 30 || true
       - name: Export iPad UI screenshot evidence
         if: always()
         shell: bash

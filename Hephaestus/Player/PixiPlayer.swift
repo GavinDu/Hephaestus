@@ -1798,6 +1798,15 @@ enum PlayerHostCallbackDeliveryPolicy {
 /// Credential changes are security boundaries. An old speculative
 /// WebKit page cannot be reused after the Keychain bearer session rotates.
 enum PlayerSessionCachePolicy {
+    // Deferred native scene delivery has no right to reuse an unbound or
+    // rotated credential scope while notification-driven teardown is pending.
+    static func permitsDeferredSceneDelivery(
+        cachedFingerprint: String?, currentFingerprint: String
+    ) -> Bool {
+        guard let cachedFingerprint, !cachedFingerprint.isEmpty else { return false }
+        return cachedFingerprint == currentFingerprint
+    }
+
     static func shouldPurge(cachedFingerprint: String?, currentFingerprint: String) -> Bool {
         guard let cachedFingerprint else { return false }
         return cachedFingerprint != currentFingerprint
@@ -2142,6 +2151,16 @@ enum PlayerWebViewPool {
             isAttached: isAttached,
             expectedLease: lease,
             currentLease: attachmentLease
+        )
+    }
+
+    /// Read-only admission at the deferred scene effect boundary. Do not
+    /// mutate the pool or emit credential values; normal teardown owns cleanup.
+    static func ownsCurrentSceneDeliveryAttachment(_ webView: WKWebView, lease: UInt64) -> Bool {
+        guard ownsActiveAttachment(webView, lease: lease) else { return false }
+        return PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+            cachedFingerprint: sessionFingerprint,
+            currentFingerprint: credentialFingerprint()
         )
     }
 
@@ -3790,6 +3809,10 @@ private struct PlayerWebView: UIViewRepresentable {
             Task { @MainActor [weak self] in
                 guard let self, self.acceptsCurrentHostCallbacks,
                       self.runtimeSessionID == runtimeSessionID,
+                      let view = self.attachedWebView,
+                      PlayerWebViewPool.ownsCurrentSceneDeliveryAttachment(
+                        view, lease: self.attachmentLease
+                      ),
                       PlayerCurrentHostMilestoneProjection.permitsDeferredFirstSceneDelivery(
                         captured: milestone, current: self.currentHostMilestone
                       ) else { return }

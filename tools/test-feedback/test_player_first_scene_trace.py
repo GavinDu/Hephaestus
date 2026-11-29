@@ -30,6 +30,20 @@ class FirstSceneTraceTests(unittest.TestCase):
         deferred = delivery.split("Task { @MainActor [weak self] in", 1)[1]
         self.assertIn("self.acceptsCurrentHostCallbacks", deferred)
         self.assertIn("captured: milestone, current: self.currentHostMilestone", deferred)
+        self.assertIn("let view = self.attachedWebView", deferred)
+        self.assertLess(deferred.index("ownsCurrentSceneDeliveryAttachment("),
+                        deferred.index("permitsDeferredFirstSceneDelivery("))
+        scope = src.split("static func ownsCurrentSceneDeliveryAttachment(", 1)[1].split(
+            "static func ownsCurrentMetricAttachment(", 1)[0]
+        self.assertIn("ownsActiveAttachment(webView, lease: lease)", scope)
+        self.assertIn("cachedFingerprint: sessionFingerprint", scope)
+        self.assertIn("currentFingerprint: credentialFingerprint()", scope)
+        self.assertNotIn("DevLog", scope)
+        self.assertNotIn("PlayerTelemetry", scope)
+        scope_policy = src.split("static func permitsDeferredSceneDelivery(", 1)[1].split(
+            "static func shouldPurge(", 1)[0]
+        self.assertIn("guard let cachedFingerprint, !cachedFingerprint.isEmpty", scope_policy)
+        self.assertIn("cachedFingerprint == currentFingerprint", scope_policy)
         self.assertLess(deferred.index("permitsDeferredFirstSceneDelivery("),
                         deferred.index("self.onFirstSceneRenderSubmit(milliseconds)"))
         policy = src.split("static func permitsDeferredFirstSceneDelivery(", 1)[1].split(

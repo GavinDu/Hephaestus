@@ -377,13 +377,16 @@ final class PlayerSmokeTests: XCTestCase {
                 return
             }
             capture("entry-before-\(attempt)")
+            print("UI_CREATOR_XCT_BEFORE_TAP attempt=\(attempt) hittable=\(openDirectory.isHittable) rect=\(openDirectory.frame)")
             openDirectory.tap()
             let directory = app.navigationBars["Creators"].firstMatch
             guard directory.waitForExistence(timeout: 10) else {
+                print("UI_CREATOR_XCT_AFTER_TAP attempt=\(attempt) navigation=false done=\(app.buttons["creator.discovery.done"].firstMatch.exists) entry=\(openDirectory.exists)")
                 capture("missing-directory-\(attempt)")
                 XCTFail("The actual native Creator Directory must open.")
                 return
             }
+            print("UI_CREATOR_XCT_AFTER_TAP attempt=\(attempt) navigation=true")
             let doneMatches = app.buttons.matching(identifier: "creator.discovery.done")
             let done = doneMatches.firstMatch
             guard done.waitForExistence(timeout: 5) && done.isHittable else {
