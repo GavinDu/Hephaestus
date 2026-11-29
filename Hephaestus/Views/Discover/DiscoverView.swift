@@ -586,10 +586,22 @@ struct DiscoverView: View {
             .navigationTitle("Search games")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { compactSearchPresented = false }
+                    Button {
+                        compactSearchPresented = false
+                    } label: {
+                        Text("Cancel")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("feed.landscape.search.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Search") { applyCompactSearch() }
+                    Button(action: applyCompactSearch) {
+                        Text("Search")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("feed.landscape.search.apply")
                 }
             }
         }

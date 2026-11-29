@@ -2726,6 +2726,143 @@ final class PlayerSmokeTests: XCTestCase {
         capture("arcade-pulse-explicit-apply-cleared")
     }
 
+    /// #840: independent real compact-sheet confirmation, not keyboard submit.
+    @MainActor
+    func testArcadePulseIPhoneA5CompactSearchExplicitCommit() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("Compact landscape floating Search sheet is iPhone-only.")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        self.app = app
+        app.launchArguments += [
+            "-UIPreferredContentSizeCategoryName",
+            "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launch()
+        func capture(_ stage: String) {
+            let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            evidence.name = "arcade-pulse-a5-compact-search-" + stage
+            evidence.lifetime = .keepAlways
+            add(evidence)
+            let ax = XCTAttachment(string: app.debugDescription)
+            ax.name = "arcade-pulse-a5-compact-search-" + stage + "-ax"
+            ax.lifetime = .keepAlways
+            add(ax)
+        }
+        let titleElement = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "feed.page.title.")
+        ).firstMatch
+        let retry = app.buttons["Try again"].firstMatch
+        let deadline = Date().addingTimeInterval(90)
+        var lastRetry = Date.distantPast
+        while !titleElement.exists && Date() < deadline {
+            if retry.exists && retry.isHittable &&
+                Date().timeIntervalSince(lastRetry) >= 20 {
+                retry.tap()
+                lastRetry = Date()
+            }
+            _ = titleElement.waitForExistence(timeout: 3)
+        }
+        guard titleElement.exists else {
+            capture("no-real-feed")
+            XCTFail("A genuine published title is required.")
+            return
+        }
+        let title = titleElement.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { XCTFail("Missing genuine title."); return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window = app.windows.firstMatch
+        let rotated = NSPredicate { _, _ in window.frame.width > window.frame.height }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: rotated, object: nil)], timeout: 12), .completed)
+        XCTAssertEqual(titleElement.label.trimmingCharacters(in: .whitespacesAndNewlines), title)
+        let open = app.buttons["feed.landscape.search"].firstMatch
+        guard open.waitForExistence(timeout: 10) && open.isHittable else {
+            capture("missing-entry")
+            XCTFail("Actual compact Search action must be reachable.")
+            return
+        }
+        open.tap()
+        let field = app.textFields["feed.landscape.searchField"].firstMatch
+        let apply = app.buttons["feed.landscape.search.apply"].firstMatch
+        let cancel = app.buttons["feed.landscape.search.cancel"].firstMatch
+        guard field.waitForExistence(timeout: 10) && field.isHittable else {
+            capture("missing-field")
+            XCTFail("Actual compact Search field must be reachable.")
+            return
+        }
+        field.tap()
+        var expected = ""
+        for (index, word) in title.components(separatedBy: " ").enumerated() {
+            let segment = index == 0 ? word : " " + word
+            expected += segment
+            guard field.exists && field.isHittable && app.keyboards.firstMatch.exists else {
+                capture("focus-lost-\(index)")
+                XCTFail("Compact Search lost keyboard ownership.")
+                return
+            }
+            field.typeText(segment)
+            let exact = expected
+            let match = NSPredicate { _, _ in field.value as? String == exact }
+            guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                predicate: match, object: nil)], timeout: 5) == .completed else {
+                capture("draft-diverged-\(index)")
+                XCTFail("Genuine title draft diverged; no replacement input.")
+                return
+            }
+        }
+        capture("before-confirmation")
+        XCTAssertEqual(field.value as? String, title)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        guard apply.exists && apply.isHittable && cancel.exists && cancel.isHittable else {
+            XCTFail("Both compact Search toolbar actions must be reachable with keyboard.")
+            return
+        }
+        for action in [apply, cancel] {
+            XCTAssertGreaterThanOrEqual(action.frame.width + 0.000001, 44)
+            XCTAssertGreaterThanOrEqual(action.frame.height + 0.000001, 44)
+            XCTAssertTrue(window.frame.insetBy(dx: -0.001, dy: -0.001).contains(action.frame))
+        }
+        XCTAssertFalse(apply.frame.intersects(cancel.frame))
+        XCTAssertFalse(apply.frame.intersects(field.frame))
+        apply.tap()
+        let grid = app.scrollViews["feed.grid.scroll"].firstMatch
+        let clear = app.buttons["feed.grid.clearSearch"].firstMatch
+        let committed = NSPredicate { _, _ in
+            !field.exists && !app.keyboards.firstMatch.exists && grid.exists && clear.exists
+        }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: committed, object: nil)], timeout: 12)
+        capture("after-confirmation")
+        guard result == .completed else { XCTFail("Explicit confirmation did not commit."); return }
+        XCTAssertFalse(app.buttons["feed.grid.applySearch"].firstMatch.exists)
+        let matching = grid.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        for _ in 0..<8 {
+            if matching.exists && matching.isHittable { break }
+            grid.swipeUp()
+        }
+        capture("matching-result")
+        XCTAssertTrue(matching.exists && matching.isHittable)
+        for _ in 0..<8 {
+            if clear.exists && clear.isHittable { break }
+            grid.swipeDown()
+        }
+        guard clear.exists && clear.isHittable else {
+            capture("missing-clear")
+            XCTFail("Committed query Clear must remain reachable.")
+            return
+        }
+        XCTAssertGreaterThanOrEqual(clear.frame.width + 0.000001, 44)
+        XCTAssertGreaterThanOrEqual(clear.frame.height + 0.000001, 44)
+        capture("before-clear")
+        clear.tap()
+        XCTAssertTrue(titleElement.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.exists)
+        capture("after-clear")
+    }
+
     @MainActor
     func testArcadePulseGameGridSocialActionsHaveTrue44ptTargets() throws {
         XCUIDevice.shared.orientation = .portrait
