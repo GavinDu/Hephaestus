@@ -233,6 +233,10 @@ struct CreatorNestedGuestSignInGate {
         return true
     }
 
+    mutating func cancelForNormalDone() {
+        isAwaitingDirectoryDismiss = false
+    }
+
     mutating func consumeAfterDirectoryDismiss() -> Bool {
         guard isAwaitingDirectoryDismiss else { return false }
         isAwaitingDirectoryDismiss = false
@@ -1208,10 +1212,16 @@ struct DiscoverView: View {
                 }
             }) {
                 CreatorDiscoverySheet(
+                    onDone: {
+                        guard isCreatorDiscoveryPresented else { return }
+                        nestedGuestSignInGate.cancelForNormalDone()
+                        isCreatorDiscoveryPresented = false
+                    },
                     onRequestSignIn: onOpenProfile == nil ? nil : {
                         // Only after inner Creator onDismiss may the outer
                         // directory begin dismissing. No arbitrary delay.
-                        if nestedGuestSignInGate.requestAfterInnerCreatorDismiss() {
+                        if isCreatorDiscoveryPresented,
+                           nestedGuestSignInGate.requestAfterInnerCreatorDismiss() {
                             isCreatorDiscoveryPresented = false
                         }
                     }
@@ -2327,21 +2337,11 @@ private struct ForYouGamePage: View {
                         onSelectStorefrontGame(item.id)
                     } label: {
                         HStack(spacing: 10) {
-                            Group {
-                                if let raw = item.previewPosterURL, let url = URL(string: raw) {
-                                    AsyncImage(url: url) { phase in
-                                        if let image = phase.image {
-                                            image.resizable().scaledToFit()
-                                        } else {
-                                            Image(systemName: "gamecontroller")
-                                                .foregroundStyle(ArcadePulseTheme.textSecondary)
-                                        }
-                                    }
-                                } else {
-                                    Image(systemName: "gamecontroller")
-                                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                                }
-                            }
+                            // Until #822 provides an admitted, bounded, cancellable
+                            // image transport, a decorative controller is honest.
+                            // Do not start a remote request from this secondary row.
+                            Image(systemName: "gamecontroller")
+                                .foregroundStyle(ArcadePulseTheme.textSecondary)
                             .frame(width: 48, height: 48)
                             .background(ArcadePulseImmersiveFeedStyle.navy,
                                         in: RoundedRectangle(cornerRadius: 8))
@@ -3327,8 +3327,8 @@ enum CreatorDiscoveryErrorPresentation {
 }
 
 private struct CreatorDiscoverySheet: View {
+    let onDone: () -> Void
     let onRequestSignIn: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var topicText = ""
     @State private var creators: [CreatorDiscoveryEntry] = []
@@ -3488,10 +3488,25 @@ private struct CreatorDiscoverySheet: View {
             .onSubmit(of: .search) {
                 submitCreatorQueryFromUI()
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+            // The native navigation toolbar compresses the actual button
+            // to 36pt on iOS 26 even when its label requests 44pt. Give
+            // Done its own safe-area row, outside toolbar size negotiation.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(action: onDone) {
+                        Text("Done")
+                            .font(.body.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 48, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ArcadePulseTheme.textPrimary)
+                    .accessibilityIdentifier("creator.discovery.done")
                 }
+                .padding(.horizontal, 16)
+                .background(.regularMaterial)
             }
             .refreshable { await load(reset: true) }
             .task { await load(reset: true) }
