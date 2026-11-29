@@ -2192,9 +2192,24 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertTrue(profile.exists && profile.isHittable)
         XCTAssertTrue(profile.label.contains("Profile"))
         XCTAssertGreaterThanOrEqual(profile.frame.height, 44)
+        func captureRoute(_ stage: String) {
+            let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screen.name = "arcade-pulse-ipad-sidebar-xxl-route-\(stage)"
+            screen.lifetime = .keepAlways
+            add(screen)
+            let selected = "library_exists=\(library.exists) library_selected=\(library.exists && library.isSelected) profile_exists=\(profile.exists) profile_selected=\(profile.exists && profile.isSelected)"
+            let evidence = XCTAttachment(string: selected)
+            evidence.name = "arcade-pulse-ipad-sidebar-xxl-selection-\(stage)"
+            evidence.lifetime = .keepAlways
+            add(evidence)
+        }
+        captureRoute("before-tap")
         profile.tap()
+        captureRoute("after-tap")
         let signIn = app.buttons["Sign in with Apple"].firstMatch
-        XCTAssertTrue(signIn.waitForExistence(timeout: 15) && signIn.isHittable,
+        let profileArrived = signIn.waitForExistence(timeout: 15) && signIn.isHittable
+        captureRoute(profileArrived ? "profile-arrived" : "profile-not-hittable")
+        XCTAssertTrue(profileArrived,
                       "Sidebar Profile must expose a hittable real Apple authentication action.")
         XCTAssertGreaterThanOrEqual(signIn.frame.height, 64, "Accessibility5 real Apple target requires 64pt.")
         let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
