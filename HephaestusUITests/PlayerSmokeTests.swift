@@ -2817,9 +2817,10 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertEqual(field.value as? String, title)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         guard apply.exists && apply.isHittable && cancel.exists && cancel.isHittable else {
-            XCTFail("Both compact Search toolbar actions must be reachable with keyboard.")
+            XCTFail("Both compact Search sheet actions must be reachable with keyboard.")
             return
         }
+        print("UI_COMPACT_SEARCH_TARGETS apply=\(apply.frame) cancel=\(cancel.frame) field=\(field.frame) keyboard=\(app.keyboards.firstMatch.frame)")
         for action in [apply, cancel] {
             XCTAssertGreaterThanOrEqual(action.frame.width + 0.000001, 44)
             XCTAssertGreaterThanOrEqual(action.frame.height + 0.000001, 44)
@@ -2827,6 +2828,9 @@ final class PlayerSmokeTests: XCTestCase {
         }
         XCTAssertFalse(apply.frame.intersects(cancel.frame))
         XCTAssertFalse(apply.frame.intersects(field.frame))
+        XCTAssertFalse(cancel.frame.intersects(field.frame))
+        XCTAssertFalse(apply.frame.intersects(app.keyboards.firstMatch.frame))
+        XCTAssertFalse(cancel.frame.intersects(app.keyboards.firstMatch.frame))
         apply.tap()
         let grid = app.scrollViews["feed.grid.scroll"].firstMatch
         let clear = app.buttons["feed.grid.clearSearch"].firstMatch
