@@ -1112,6 +1112,25 @@ enum PlayerCurrentHostMilestoneProjection {
         }
     }
 
+    /// Recheck the exact native owner after a deferred callback suspends.
+    /// Forward stage progression within that owner is allowed, but a reused
+    /// runtime session ID cannot authorize a different native document.
+    static func permitsDeferredFirstSceneDelivery(
+        captured: PlayerCurrentHostMilestone, current: PlayerCurrentHostMilestone?
+    ) -> Bool {
+        guard let current,
+              let nonce = captured.nativeDocumentNonce,
+              let session = captured.validatedRuntimeSessionID,
+              captured.attachmentLease > 0,
+              captured.gameID == current.gameID,
+              captured.attachmentLease == current.attachmentLease,
+              nonce == current.nativeDocumentNonce,
+              session == current.validatedRuntimeSessionID else { return false }
+        return (captured.stage == .rendererSubmitted || captured.stage == .firstInputAdmitted) &&
+            (current.stage == .rendererSubmitted || current.stage == .firstInputAdmitted) &&
+            !(captured.stage == .firstInputAdmitted && current.stage == .rendererSubmitted)
+    }
+
     static func project(
         phase: PlayerHostLaunchReducer.Phase,
         gameID: String,
@@ -3770,7 +3789,10 @@ private struct PlayerWebView: UIViewRepresentable {
             )
             Task { @MainActor [weak self] in
                 guard let self, self.acceptsCurrentHostCallbacks,
-                      self.runtimeSessionID == runtimeSessionID else { return }
+                      self.runtimeSessionID == runtimeSessionID,
+                      PlayerCurrentHostMilestoneProjection.permitsDeferredFirstSceneDelivery(
+                        captured: milestone, current: self.currentHostMilestone
+                      ) else { return }
                 self.onFirstSceneRenderSubmit(milliseconds)
                 self.traceAttachedScene(.sheetCallbackInvoked, nonce: traceNonce)
             }

@@ -25,6 +25,20 @@ class FirstSceneTraceTests(unittest.TestCase):
             self.assertIn(marker, emitter)
         self.assertNotIn("PlayerTelemetry", emitter)
         self.assertIn("traceAttachedScene(.sheetCallbackInvoked, nonce: traceNonce)", src)
+        delivery = src.split("private func reportAcceptedFirstSceneSubmission(", 1)[1].split(
+            "private func handleMetric(", 1)[0]
+        deferred = delivery.split("Task { @MainActor [weak self] in", 1)[1]
+        self.assertIn("self.acceptsCurrentHostCallbacks", deferred)
+        self.assertIn("captured: milestone, current: self.currentHostMilestone", deferred)
+        self.assertLess(deferred.index("permitsDeferredFirstSceneDelivery("),
+                        deferred.index("self.onFirstSceneRenderSubmit(milliseconds)"))
+        policy = src.split("static func permitsDeferredFirstSceneDelivery(", 1)[1].split(
+            "static func project(", 1)[0]
+        for proof in ("captured.gameID == current.gameID",
+                      "captured.attachmentLease == current.attachmentLease",
+                      "nonce == current.nativeDocumentNonce",
+                      "session == current.validatedRuntimeSessionID"):
+            self.assertIn(proof, policy)
         self.assertIn("message.webView === view", src)
         self.assertIn("traceAttachedScene(.navigationFinished, nonce: traceNonce)", src)
         self.assertIn("traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)", src)

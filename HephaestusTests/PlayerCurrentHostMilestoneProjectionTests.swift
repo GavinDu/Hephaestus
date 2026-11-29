@@ -86,6 +86,38 @@ struct PlayerCurrentHostMilestoneProjectionTests {
         }
     }
 
+    @Test func deferredSceneDeliveryRechecksExactOwnerAtEffectBoundary() throws {
+        let captured = try #require(project(.sceneSubmitted,
+            documentNonce: nonce, sessionID: session))
+        let policy = PlayerCurrentHostMilestoneProjection.self
+        #expect(policy.permitsDeferredFirstSceneDelivery(captured: captured, current: captured))
+        let advanced = try #require(project(.interactive, documentNonce: nonce, sessionID: session))
+        #expect(policy.permitsDeferredFirstSceneDelivery(captured: captured, current: advanced))
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: advanced, current: captured))
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: captured, current: nil))
+        for iteration in 0..<160 {
+            let rotated = String(repeating: "b", count: 28) + String(iteration + 4096, radix: 16)
+            for current in [
+                project(.sceneSubmitted, documentNonce: rotated, sessionID: session),
+                project(.sceneSubmitted, lease: UInt64(iteration + 10), documentNonce: nonce, sessionID: session),
+                project(.sceneSubmitted, documentNonce: nonce, sessionID: "other-session"),
+                project(.sceneSubmitted, documentNonce: nonce, sessionID: session, ownsLease: false),
+                project(.documentLoaded, documentNonce: nonce, sessionID: session),
+                project(.navigationFailed, documentNonce: nonce, sessionID: session),
+                project(.webProcessTerminated, documentNonce: nonce, sessionID: session),
+                project(.detached, documentNonce: nonce, sessionID: session)
+            ] {
+                #expect(!policy.permitsDeferredFirstSceneDelivery(captured: captured, current: current))
+            }
+        }
+        let otherURL = URL(string: "https://games.example.test/player?game=game-2")!
+        let otherGame = project(.sceneSubmitted, gameID: "game-2", documentNonce: nonce,
+                                sessionID: session, playerURL: otherURL)
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: captured, current: otherGame))
+        let unproven = try #require(project(.documentLoaded))
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: unproven, current: captured))
+    }
+
     @Test func nativeProofRejectsHostileIdentityInvalidEpochAndExpiredAttachment() {
         for iteration in 0..<160 {
             let wrong = "bad/\(iteration)"
