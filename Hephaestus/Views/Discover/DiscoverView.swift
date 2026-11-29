@@ -680,29 +680,10 @@ struct DiscoverView: View {
                 } else {
                     ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    // Keep real loading/error actions reachable at Accessibility XXXL.
-                    // A decorative hero above a failed request previously pushed Retry
-                    // below the iPhone viewport, leaving the feed unusable.
-                    if !games.isEmpty || (!isLoading && errorMessage == nil) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("PLAYABLE STORIES", systemImage: "sparkles")
-                            .font(.caption.weight(.bold))
-                            .tracking(1.2)
-                            .foregroundStyle(.purple)
-                        Text("A little world, made by someone.")
-                            .font(.system(size: 27, weight: .bold, design: .rounded))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Discover tiny games, play a round, and save the ones you want to revisit.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.vertical, 6)
-                        .accessibilityElement(children: .combine)
-                    }
-
-                    // A real title query must survive UIKit's native
-                    // search drawer collapse until explicit user clearing.
+                    // Put the committed-query actions before decorative content.
+                    // A compact A5 grid can exist while the lazy Clear row below
+                    // the oversized hero is not mounted. Keep one real owner.
+                    // Retain the query until explicit user clearing.
                     if !activeSearchQuery.isEmpty {
                         HStack(spacing: 12) {
                             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -728,6 +709,28 @@ struct DiscoverView: View {
                             }
                             .accessibilityIdentifier("feed.grid.clearSearch")
                         }
+                    }
+
+                    // Keep real loading/error actions reachable at Accessibility XXXL.
+                    // A decorative hero above a failed request previously pushed Retry
+                    // below the iPhone viewport, leaving the feed unusable.
+                    if !(verticalSizeClass == .compact && !activeSearchQuery.isEmpty),
+                       !games.isEmpty || (!isLoading && errorMessage == nil) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("PLAYABLE STORIES", systemImage: "sparkles")
+                            .font(.caption.weight(.bold))
+                            .tracking(1.2)
+                            .foregroundStyle(.purple)
+                        Text("A little world, made by someone.")
+                            .font(.system(size: 27, weight: .bold, design: .rounded))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Discover tiny games, play a round, and save the ones you want to revisit.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
                     }
 
                     if isLoading && games.isEmpty {
