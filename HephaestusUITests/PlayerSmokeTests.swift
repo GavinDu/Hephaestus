@@ -2840,6 +2840,7 @@ final class PlayerSmokeTests: XCTestCase {
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
             predicate: committed, object: nil)], timeout: 12)
         capture("after-confirmation")
+        print("UI_COMPACT_SEARCH_RESULT field=\(field.exists) keyboard=\(app.keyboards.firstMatch.exists) grid=\(grid.exists) clear=\(clear.exists)")
         guard result == .completed else { XCTFail("Explicit confirmation did not commit."); return }
         XCTAssertFalse(app.buttons["feed.grid.applySearch"].firstMatch.exists)
         let matching = grid.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch
