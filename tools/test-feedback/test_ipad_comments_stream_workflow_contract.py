@@ -1,4 +1,4 @@
-"""Source-only safety checks for genuine iPad Comments lifecycle logging.
+"""Source-only safety checks for genuine iPad Comments/Creator lifecycle logging.
 
 These checks only inspect the committed GitHub Actions workflow. They never
 inject a game, account, HTTP response, XCTest UI, synthetic OSLog or screenshot.
@@ -36,9 +36,9 @@ class IPadCommentsStreamWorkflowContractTests(unittest.TestCase):
         self.assertIn("CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/ipad-feed-ui.log || {", self.job)
         self.assertIn("exit 1", self.job)
 
-    def test_stream_only_includes_privacy_scoped_comments_and_sidebar_categories(self):
+    def test_stream_only_includes_privacy_scoped_comments_sidebar_and_creator_categories(self):
         # Exact allowlist, not a substring match: no wildcard or extra category.
-        expected = 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar")'
+        expected = 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
         self.assertEqual(self.job.count("--predicate "), 1)
         self.assertEqual(
             self.job.split("--predicate '", 1)[1].split("'", 1)[0],
