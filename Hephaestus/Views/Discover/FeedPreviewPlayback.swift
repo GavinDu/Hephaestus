@@ -88,6 +88,14 @@ enum RecentGames {
 /// handing the URL to AVFoundation. This is NOT creator/moderation approval,
 /// a decoded video frame, or a guarantee about later HTTP redirects.
 enum FeedPreviewTransportPolicy {
+    /// Initial HTTPS syntax does not attest AVFoundation's eventual redirect
+    /// and HLS resource graph. Until a verified transport path is available,
+    /// raw feed clip strings have no authority to start a decoder (#870).
+    /// Keep the genuine poster/unavailable state and game Play independent.
+    static func autoplayEligibleClipURL(from _: String?) -> URL? {
+        nil
+    }
+
     static func allowedClipURL(from raw: String?) -> URL? {
         guard let raw, let url = URL(string: raw),
               url.scheme?.lowercased() == "https",
@@ -215,7 +223,7 @@ final class FeedPreviewPlayback: ObservableObject {
         // preview (for example, Reduce Motion or Low Power Mode changes).
         // Always cancel old work when the new request cannot autoplay, or
         // a stale game's clip can start after the user has moved on.
-        guard let url = FeedPreviewTransportPolicy.allowedClipURL(from: urlString),
+        guard let url = FeedPreviewTransportPolicy.autoplayEligibleClipURL(from: urlString),
               FeedPreviewPolicy.shouldAutoplay(
                 hasClip: true,
                 reduceMotion: reduceMotion,
