@@ -2775,6 +2775,8 @@ final class PlayerSmokeTests: XCTestCase {
         }
         let title = titleElement.label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { XCTFail("Missing genuine title."); return }
+        let gameID = String(titleElement.identifier.dropFirst("feed.page.title.".count))
+        guard !gameID.isEmpty else { XCTFail("Missing genuine game identity."); return }
         XCUIDevice.shared.orientation = .landscapeLeft
         let window = app.windows.firstMatch
         let rotated = NSPredicate { _, _ in window.frame.width > window.frame.height }
@@ -2846,16 +2848,49 @@ final class PlayerSmokeTests: XCTestCase {
         print("UI_COMPACT_SEARCH_RESULT field=\(field.exists) keyboard=\(app.keyboards.firstMatch.exists) grid=\(grid.exists) clear=\(clear.exists)")
         guard result == .completed else { XCTFail("Explicit confirmation did not commit."); return }
         XCTAssertFalse(app.buttons["feed.grid.applySearch"].firstMatch.exists)
-        let matching = grid.staticTexts.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        let matching = grid.staticTexts["grid.game.title." + gameID].firstMatch
+        func dragSearchGrid(_ upward: Bool) -> Bool {
+            let frame = grid.frame
+            let viewport = window.frame
+            let tabs = app.tabBars.firstMatch
+            let top = max(frame.minY + 12, viewport.minY + 42)
+            let bottom = min(frame.maxY - 12,
+                             tabs.exists ? tabs.frame.minY - 18 : viewport.maxY - 24)
+            guard bottom - top > 60 else {
+                capture("no-safe-scroll-area")
+                XCTFail("No usable Search grid scroll area clear of floating tabs.")
+                return false
+            }
+            let center = (top + bottom) / 2
+            let distance = min((bottom - top) / 3, 65)
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            let start = origin.withOffset(CGVector(dx: frame.midX - viewport.minX,
+                                                     dy: center - viewport.minY + (upward ? distance : -distance)))
+            let finish = origin.withOffset(CGVector(dx: frame.midX - viewport.minX,
+                                                      dy: center - viewport.minY + (upward ? -distance : distance)))
+            start.press(forDuration: 0.12, thenDragTo: finish)
+            guard app.tabBars.buttons["Discover"].firstMatch.isSelected && grid.exists else {
+                capture("scroll-left-discover")
+                XCTFail("Search scroll must not activate a different tab.")
+                return false
+            }
+            return true
+        }
         for _ in 0..<8 {
             if matching.exists && matching.isHittable { break }
-            grid.swipeUp()
+            guard dragSearchGrid(true) else { return }
         }
         capture("matching-result")
-        XCTAssertTrue(matching.exists && matching.isHittable)
+        print("UI_COMPACT_SEARCH_TITLE exists=\(matching.exists) hittable=\(matching.isHittable) frame=\(matching.frame) grid=\(grid.frame)")
+        guard matching.exists && matching.isHittable else {
+            XCTFail("The same genuine game title must be reachable in the filtered grid.")
+            return
+        }
+        XCTAssertEqual(matching.label.trimmingCharacters(in: .whitespacesAndNewlines), title)
+        XCTAssertTrue(matching.frame.intersects(window.frame))
         for _ in 0..<8 {
             if clear.exists && clear.isHittable { break }
-            grid.swipeDown()
+            guard dragSearchGrid(false) else { return }
         }
         guard clear.exists && clear.isHittable else {
             capture("missing-clear")
