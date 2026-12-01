@@ -2852,21 +2852,46 @@ final class PlayerSmokeTests: XCTestCase {
         func dragSearchGrid(_ upward: Bool) -> Bool {
             let frame = grid.frame
             let viewport = window.frame
-            let tabs = app.tabBars.firstMatch
-            let top = max(frame.minY + 12, viewport.minY + 42)
-            let bottom = min(frame.maxY - 12,
-                             tabs.exists ? tabs.frame.minY - 18 : viewport.maxY - 24)
-            guard bottom - top > 60 else {
+            // Floating tab bars may report a container spanning the viewport.
+            // Exclude actual interactive controls in both axes, not the container.
+            let visible = frame.intersection(viewport).insetBy(dx: 12, dy: 12)
+            let obstacles = app.tabBars.buttons.allElementsBoundByIndex
+                .filter { $0.exists && $0.isHittable }
+                .map { $0.frame.insetBy(dx: -18, dy: -18) }
+            print("UI_COMPACT_SEARCH_SCROLL grid=\(frame) window=\(viewport) obstacles=\(obstacles)")
+            guard !visible.isNull && visible.width > 0 && visible.height > 60 else {
                 capture("no-safe-scroll-area")
-                XCTFail("No usable Search grid scroll area clear of floating tabs.")
+                XCTFail("No usable visible Search grid scroll area.")
                 return false
             }
-            let center = (top + bottom) / 2
-            let distance = min((bottom - top) / 3, 65)
+            let candidates = [0.5, 0.25, 0.75].map { visible.minX + visible.width * $0 }
+            var corridor: (x: CGFloat, top: CGFloat, bottom: CGFloat)?
+            for x in candidates {
+                var intervals = [(visible.minY, visible.maxY)]
+                for obstacle in obstacles where x >= obstacle.minX && x <= obstacle.maxX {
+                    intervals = intervals.flatMap { interval -> [(CGFloat, CGFloat)] in
+                        if obstacle.maxY <= interval.0 || obstacle.minY >= interval.1 { return [interval] }
+                        return [(interval.0, min(interval.1, obstacle.minY)),
+                                (max(interval.0, obstacle.maxY), interval.1)].filter { $0.1 > $0.0 }
+                    }
+                }
+                for interval in intervals where interval.1 - interval.0 > 60 {
+                    if corridor == nil || interval.1 - interval.0 > corridor!.bottom - corridor!.top {
+                        corridor = (x, interval.0, interval.1)
+                    }
+                }
+            }
+            guard let corridor else {
+                capture("no-safe-scroll-area")
+                XCTFail("No usable Search grid scroll area clear of floating tab controls.")
+                return false
+            }
+            let center = (corridor.top + corridor.bottom) / 2
+            let distance = min((corridor.bottom - corridor.top) / 3, 65)
             let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-            let start = origin.withOffset(CGVector(dx: frame.midX - viewport.minX,
+            let start = origin.withOffset(CGVector(dx: corridor.x - viewport.minX,
                                                      dy: center - viewport.minY + (upward ? distance : -distance)))
-            let finish = origin.withOffset(CGVector(dx: frame.midX - viewport.minX,
+            let finish = origin.withOffset(CGVector(dx: corridor.x - viewport.minX,
                                                       dy: center - viewport.minY + (upward ? -distance : distance)))
             start.press(forDuration: 0.12, thenDragTo: finish)
             guard app.tabBars.buttons["Discover"].firstMatch.isSelected && grid.exists else {
