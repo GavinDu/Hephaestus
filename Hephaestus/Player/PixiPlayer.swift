@@ -2579,9 +2579,11 @@ struct PixiPlayerSheet: View {
     private var holdBackdrop: some View {
         Group {
             if let holdURL = admittedHoldPosterURL {
-                AsyncImage(url: holdURL) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
+                Group {
+                    if scenePhase == .active, !sessionRevoked, loadError == nil,
+                       terminalNoSceneAttempt != attempt {
+                        PlayerBoundedHoldPosterView(url: holdURL, backendOrigin: BackendConfig.baseURL)
+                            .id(PlayerHoldPosterViewIdentity(gameID: gameID, attempt: attempt, url: holdURL))
                     } else {
                         Color.black
                     }
