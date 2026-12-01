@@ -2864,7 +2864,17 @@ final class PlayerSmokeTests: XCTestCase {
                 XCTFail("No usable visible Search grid scroll area.")
                 return false
             }
-            let candidates = [0.5, 0.25, 0.75].map { visible.minX + visible.width * $0 }
+            // Partition the visible width at every obstacle edge. Each open
+            // interval has a constant set of vertical obstructions; its midpoint
+            // represents that entire interval, including the outer side lanes.
+            let edges = ([visible.minX, visible.maxX] + obstacles.flatMap {
+                [max(visible.minX, min(visible.maxX, $0.minX)),
+                 max(visible.minX, min(visible.maxX, $0.maxX))]
+            }).sorted()
+            let candidates = zip(edges, edges.dropFirst()).compactMap { left, right -> CGFloat? in
+                guard right - left >= 24 else { return nil }
+                return (left + right) / 2
+            }
             var corridor: (x: CGFloat, top: CGFloat, bottom: CGFloat)?
             for x in candidates {
                 var intervals = [(visible.minY, visible.maxY)]
