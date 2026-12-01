@@ -1,4 +1,4 @@
-"""Guard the shipping PixiPlayer hold poster AsyncImage admission boundary."""
+"""Guard the shipping PixiPlayer bounded hold poster admission boundary."""
 from pathlib import Path
 import re
 import unittest
@@ -24,7 +24,9 @@ class NativeHoldPosterURLPolicySourceTests(unittest.TestCase):
         self.assertRegex(sheet, r"if firstSceneReadiness == \.waiting,\s*admittedHoldPosterURL != nil, holdVisible\s*\{\s*holdLoadingOverlay")
         self.assertRegex(sheet, r"if firstSceneReadiness == \.waiting,\s*admittedHoldPosterURL == nil \|\| !holdVisible\s*\{\s*PlayerStateCard")
         self.assertEqual(len(re.findall(r"if\s+(?:firstSceneReadiness == \.waiting,\s*)?admittedHoldPosterURL != nil, holdVisible\s*\{", sheet)), 2)
-        self.assertEqual(sheet.count("AsyncImage(url: holdURL)"), 1)
+        self.assertEqual(sheet.count("PlayerBoundedHoldPosterView(url: holdURL,"), 1)
+        self.assertIn(".id(PlayerHoldPosterViewIdentity(gameID: gameID, attempt: attempt, url: holdURL))", sheet)
+        self.assertNotIn("AsyncImage(url: holdURL)", sheet)
         self.assertNotIn("URL(string: holdPosterURL)", sheet)
         self.assertNotIn("if holdPosterURL != nil, holdVisible {", sheet)
 
