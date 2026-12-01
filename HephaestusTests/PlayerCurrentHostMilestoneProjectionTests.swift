@@ -224,4 +224,72 @@ struct PlayerCurrentHostMilestoneProjectionTests {
             #expect(!gate.acceptsV2(fresh))
         }
     }
+
+    @Test func attachedMetricRejectedTransactionsLeaveAllGatesUnchanged() {
+        for iteration in 0..<160 {
+            var sequences = PlayerRuntimeMetricSequenceGate()
+            var scene = PlayerFirstSceneRenderSubmissionGate()
+            var launch = PlayerHostLaunchReducer()
+            let alreadySubmitted = launch.sceneSubmitted()
+            #expect(alreadySubmitted)
+            let inconsistent = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: iteration),
+                sequence: 100_000, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(!inconsistent)
+            #expect(sequences.highestSequenceByMetric.isEmpty)
+            #expect(!scene.accepted)
+            #expect(launch.phase == .sceneSubmitted)
+            launch.navigationStarted()
+            let invalid = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: -1),
+                sequence: 100_000, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(!invalid)
+            #expect(sequences.highestSequenceByMetric.isEmpty)
+            #expect(!scene.accepted)
+            #expect(launch.phase == .navigating)
+            let valid = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: iteration),
+                sequence: 1, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(valid)
+            let duplicate = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: iteration),
+                sequence: 100_000, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(!duplicate)
+            #expect(sequences.highestSequenceByMetric["first_scene_render_submit"] == 1)
+            #expect(scene.accepted)
+            #expect(launch.phase == .sceneSubmitted)
+        }
+    }
+
+    @Test func attachedInputAndPerfRetainIndependentSequencesAndTerminalFence() {
+        var sequences = PlayerRuntimeMetricSequenceGate()
+        var scene = PlayerFirstSceneRenderSubmissionGate()
+        var launch = PlayerHostLaunchReducer()
+        let first = PlayerAttachedMetricAdmission.accept(
+            payload: .firstInput(milliseconds: 1), sequence: 3,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(first)
+        let duplicate = PlayerAttachedMetricAdmission.accept(
+            payload: .firstInput(milliseconds: 2), sequence: 99,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(!duplicate)
+        #expect(sequences.highestSequenceByMetric["first_input"] == 3)
+        let lateScene = PlayerAttachedMetricAdmission.accept(
+            payload: .firstSceneRenderSubmit(milliseconds: 5), sequence: 1,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(lateScene)
+        #expect(launch.phase == .interactive)
+        let perf = PlayerAttachedMetricAdmission.accept(
+            payload: .perfWindow(p95: 20, average: 15, count: 10), sequence: 1,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(perf)
+        let snapshot = sequences.highestSequenceByMetric
+        launch.detach()
+        let retired = PlayerAttachedMetricAdmission.accept(
+            payload: .perfWindow(p95: 20, average: 15, count: 10), sequence: 2,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(!retired)
+        #expect(sequences.highestSequenceByMetric == snapshot)
+        #expect(launch.phase == .detached)
+    }
 }
