@@ -178,6 +178,32 @@ jobs:
         run: |
           set -o pipefail
           date '+%Y-%m-%d %H:%M:%S' > /tmp/first-scene-iphone-start
+          # #882: same selected simulator and the same privacy-scoped categories
+          # as the evaluator. Capture live events during the actual strict test.
+          stream=/tmp/player-presentation-iphone-comments-presenter-stream.log
+          status=/tmp/player-presentation-iphone-comments-collection.txt
+          : > "$stream"
+          printf 'stream-start-utc=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status"
+          (
+            # Bound capture disk use even if the filtered producer misbehaves.
+            # Bash file-size units vary (512/1024 bytes); either is <=8 MiB.
+            ulimit -f 8192
+            exec xcrun simctl spawn "${{ steps.iphone.outputs.udid }}" log stream \
+              --level info --style compact \
+              --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
+          ) > "$stream" 2>&1 &
+          comments_stream_pid=$!
+          stop_comments_stream() {
+            local test_status=$? stream_status=0 requested_stop=no
+            if kill "$comments_stream_pid" 2>/dev/null; then
+              requested_stop=yes
+            fi
+            wait "$comments_stream_pid" 2>/dev/null || stream_status=$?
+            printf 'stream-stop-utc=%s\nrequested-stop=%s\nstream-exit=%s\ntest-exit=%s\n' \
+              "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$requested_stop" "$stream_status" "$test_status" >> "$status"
+            return "$test_status"
+          }
+          trap stop_comments_stream EXIT
           xcodebuild test \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -205,11 +231,78 @@ jobs:
         if: always()
         shell: bash
         run: |
-          xcrun simctl spawn "${{ steps.iphone.outputs.udid }}" log show \
-            --last 45m --style compact \
-            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")' \
-            > /tmp/player-presentation-iphone-comments-presenter.log 2>&1 || true
+          show_status=0
+          (
+            ulimit -f 8192
+            exec xcrun simctl spawn "${{ steps.iphone.outputs.udid }}" log show \
+              --last 45m --style compact \
+              --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
+          ) > /tmp/player-presentation-iphone-comments-presenter.log 2>&1 || show_status=$?
+          printf 'show-exit=%s\n' "$show_status" > /tmp/player-presentation-iphone-comments-show-status.txt
           grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-iphone-comments-presenter.log | tail -n 30 || true
+      - name: Package standalone iPhone Player Presentation Comments evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=/tmp/player-presentation-iphone-comments-standalone
+          mkdir -p "$evidence"
+          : > "$evidence/status.txt"
+          collection=/tmp/player-presentation-iphone-comments-collection.txt
+          show_status=/tmp/player-presentation-iphone-comments-show-status.txt
+          if [[ -f "$collection" ]]; then
+            cp "$collection" "$evidence/collection.txt"
+          else
+            printf 'collection missing\n' >> "$evidence/status.txt"
+          fi
+          if [[ -f "$show_status" ]]; then
+            cp "$show_status" "$evidence/show-status.txt"
+          else
+            printf 'show-collection missing\n' >> "$evidence/status.txt"
+          fi
+          # A complete byte copy is not evidence of complete collection.
+          # Distinguish early exits, cap failures and missing cleanup metadata.
+          for kind in stream show; do
+            collected=no
+            if [[ "$kind" == stream ]]; then
+              source=/tmp/player-presentation-iphone-comments-presenter-stream.log
+              if [[ -f "$collection" ]] &&
+                 grep -qx 'requested-stop=yes' "$collection" &&
+                 grep -Eq '^stream-exit=(0|143)$' "$collection"; then
+                collected=yes
+              fi
+            else
+              source=/tmp/player-presentation-iphone-comments-presenter.log
+              if [[ -f "$show_status" ]] && grep -qx 'show-exit=0' "$show_status"; then
+                collected=yes
+              fi
+            fi
+            if [[ ! -f "$source" ]]; then
+              printf '%s missing\n' "$kind" >> "$evidence/status.txt"
+            else
+              bytes=$(wc -c < "$source")
+              if (( bytes == 0 )); then
+                printf '%s empty\n' "$kind" >> "$evidence/status.txt"
+              elif (( bytes > 4194304 )); then
+                printf '%s oversize\n' "$kind" >> "$evidence/status.txt"
+              else
+                cp "$source" "$evidence/$kind.log"
+                if [[ "$collected" == yes ]]; then
+                  printf '%s complete-copy\n' "$kind" >> "$evidence/status.txt"
+                else
+                  printf '%s incomplete-collection-copy\n' "$kind" >> "$evidence/status.txt"
+                fi
+              fi
+            fi
+          done
+          cat "$evidence/status.txt"
+      - name: Upload standalone iPhone Player Presentation Comments evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-iphone-more-presenter-signals
+          path: /tmp/player-presentation-iphone-comments-standalone/
+          if-no-files-found: error
       - name: Export iPhone UI screenshot evidence
         if: always()
         shell: bash
@@ -248,6 +341,7 @@ jobs:
             /tmp/player-presentation-smoke.xcresult.zip
             /tmp/player-presentation-iphone-screenshots
             /tmp/player-presentation-iphone-comments-presenter.log
+            /tmp/player-presentation-iphone-comments-collection.txt
             /tmp/player-presentation-iphone-first-scene.json
           if-no-files-found: ignore
 
