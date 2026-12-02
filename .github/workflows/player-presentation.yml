@@ -276,6 +276,32 @@ jobs:
         run: |
           set -o pipefail
           date '+%Y-%m-%d %H:%M:%S' > /tmp/first-scene-ipad-start
+          # #867: same selected simulator and the same privacy-scoped categories
+          # as the evaluator. Capture live events during the actual strict test.
+          stream=/tmp/player-presentation-ipad-comments-presenter-stream.log
+          status=/tmp/player-presentation-ipad-comments-collection.txt
+          : > "$stream"
+          printf 'stream-start-utc=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status"
+          (
+            # Bound capture disk use even if the filtered producer misbehaves.
+            # Bash file-size units vary (512/1024 bytes); either is <=8 MiB.
+            ulimit -f 8192
+            exec xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log stream \
+              --level info --style compact \
+              --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
+          ) > "$stream" 2>&1 &
+          comments_stream_pid=$!
+          stop_comments_stream() {
+            local test_status=$? stream_status=0 requested_stop=no
+            if kill "$comments_stream_pid" 2>/dev/null; then
+              requested_stop=yes
+            fi
+            wait "$comments_stream_pid" 2>/dev/null || stream_status=$?
+            printf 'stream-stop-utc=%s\nrequested-stop=%s\nstream-exit=%s\ntest-exit=%s\n' \
+              "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$requested_stop" "$stream_status" "$test_status" >> "$status"
+            return "$test_status"
+          }
+          trap stop_comments_stream EXIT
           xcodebuild test \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -308,6 +334,48 @@ jobs:
             --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")' \
             > /tmp/player-presentation-ipad-comments-presenter.log 2>&1 || true
           grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-ipad-comments-presenter.log | tail -n 30 || true
+      - name: Package standalone iPad Player Presentation Comments evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=/tmp/player-presentation-ipad-comments-standalone
+          mkdir -p "$evidence"
+          : > "$evidence/status.txt"
+          collection=/tmp/player-presentation-ipad-comments-collection.txt
+          if [[ -f "$collection" ]]; then
+            cp "$collection" "$evidence/collection.txt"
+          else
+            printf 'collection missing\n' >> "$evidence/status.txt"
+          fi
+          for kind in stream show; do
+            if [[ "$kind" == stream ]]; then
+              source=/tmp/player-presentation-ipad-comments-presenter-stream.log
+            else
+              source=/tmp/player-presentation-ipad-comments-presenter.log
+            fi
+            if [[ ! -f "$source" ]]; then
+              printf '%s missing\n' "$kind" >> "$evidence/status.txt"
+            else
+              bytes=$(wc -c < "$source")
+              if (( bytes == 0 )); then
+                printf '%s empty\n' "$kind" >> "$evidence/status.txt"
+              elif (( bytes > 4194304 )); then
+                printf '%s oversize\n' "$kind" >> "$evidence/status.txt"
+              else
+                cp "$source" "$evidence/$kind.log"
+                printf '%s complete-copy\n' "$kind" >> "$evidence/status.txt"
+              fi
+            fi
+          done
+          cat "$evidence/status.txt"
+      - name: Upload standalone iPad Player Presentation Comments evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-ipad-comments-presenter-signals
+          path: /tmp/player-presentation-ipad-comments-standalone/
+          if-no-files-found: error
       - name: Export iPad UI screenshot evidence
         if: always()
         shell: bash
@@ -336,6 +404,7 @@ jobs:
             /tmp/player-presentation-ipad.xcresult.zip
             /tmp/player-presentation-ipad-screenshots
             /tmp/player-presentation-ipad-comments-presenter.log
+            /tmp/player-presentation-ipad-comments-collection.txt
             /tmp/player-presentation-ipad-first-scene.json
           if-no-files-found: ignore
 
