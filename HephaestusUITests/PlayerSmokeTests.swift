@@ -2848,6 +2848,25 @@ final class PlayerSmokeTests: XCTestCase {
         print("UI_COMPACT_SEARCH_RESULT field=\(field.exists) keyboard=\(app.keyboards.firstMatch.exists) grid=\(grid.exists) clear=\(clear.exists)")
         guard result == .completed else { XCTFail("Explicit confirmation did not commit."); return }
         XCTAssertFalse(app.buttons["feed.grid.applySearch"].firstMatch.exists)
+        // #878: the observed 137pt of a 402pt window was not a usable
+        // accessibility results viewport. Require a materially larger
+        // share on this real compact iPhone test, not just a mounted grid.
+        XCTAssertGreaterThanOrEqual(grid.frame.height, window.frame.height * 0.45,
+                                    "Compact A5 results should occupy at least 45% of the window.")
+        let commandActions = [
+            app.buttons["feed.landscape.scope"].firstMatch,
+            app.buttons["feed.landscape.search"].firstMatch,
+            app.buttons["feed.landscape.more"].firstMatch,
+            clear
+        ]
+        for action in commandActions {
+            XCTAssertTrue(action.exists && action.isHittable,
+                          "Compact Search command must remain reachable.")
+            XCTAssertGreaterThanOrEqual(action.frame.width + 0.000001, 44)
+            XCTAssertGreaterThanOrEqual(action.frame.height + 0.000001, 44)
+            XCTAssertFalse(action.frame.intersects(grid.frame),
+                           "Command row must not overlay search results.")
+        }
         let matching = grid.staticTexts["grid.game.title." + gameID].firstMatch
         func dragSearchGrid(_ upward: Bool) -> Bool {
             let frame = grid.frame
