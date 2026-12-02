@@ -329,10 +329,14 @@ jobs:
         if: always()
         shell: bash
         run: |
-          xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log show \
-            --last 45m --style compact \
-            --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")' \
-            > /tmp/player-presentation-ipad-comments-presenter.log 2>&1 || true
+          show_status=0
+          (
+            ulimit -f 8192
+            exec xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log show \
+              --last 45m --style compact \
+              --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
+          ) > /tmp/player-presentation-ipad-comments-presenter.log 2>&1 || show_status=$?
+          printf 'show-exit=%s\n' "$show_status" > /tmp/player-presentation-ipad-comments-show-status.txt
           grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-ipad-comments-presenter.log | tail -n 30 || true
       - name: Package standalone iPad Player Presentation Comments evidence
         if: always()
@@ -343,16 +347,33 @@ jobs:
           mkdir -p "$evidence"
           : > "$evidence/status.txt"
           collection=/tmp/player-presentation-ipad-comments-collection.txt
+          show_status=/tmp/player-presentation-ipad-comments-show-status.txt
           if [[ -f "$collection" ]]; then
             cp "$collection" "$evidence/collection.txt"
           else
             printf 'collection missing\n' >> "$evidence/status.txt"
           fi
+          if [[ -f "$show_status" ]]; then
+            cp "$show_status" "$evidence/show-status.txt"
+          else
+            printf 'show-collection missing\n' >> "$evidence/status.txt"
+          fi
+          # A complete byte copy is not evidence of complete collection.
+          # Distinguish early exits, cap failures and missing cleanup metadata.
           for kind in stream show; do
+            collected=no
             if [[ "$kind" == stream ]]; then
               source=/tmp/player-presentation-ipad-comments-presenter-stream.log
+              if [[ -f "$collection" ]] &&
+                 grep -qx 'requested-stop=yes' "$collection" &&
+                 grep -Eq '^stream-exit=(0|143)$' "$collection"; then
+                collected=yes
+              fi
             else
               source=/tmp/player-presentation-ipad-comments-presenter.log
+              if [[ -f "$show_status" ]] && grep -qx 'show-exit=0' "$show_status"; then
+                collected=yes
+              fi
             fi
             if [[ ! -f "$source" ]]; then
               printf '%s missing\n' "$kind" >> "$evidence/status.txt"
@@ -364,7 +385,11 @@ jobs:
                 printf '%s oversize\n' "$kind" >> "$evidence/status.txt"
               else
                 cp "$source" "$evidence/$kind.log"
-                printf '%s complete-copy\n' "$kind" >> "$evidence/status.txt"
+                if [[ "$collected" == yes ]]; then
+                  printf '%s complete-copy\n' "$kind" >> "$evidence/status.txt"
+                else
+                  printf '%s incomplete-collection-copy\n' "$kind" >> "$evidence/status.txt"
+                fi
               fi
             fi
           done
