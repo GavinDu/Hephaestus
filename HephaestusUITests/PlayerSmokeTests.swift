@@ -2911,9 +2911,20 @@ final class PlayerSmokeTests: XCTestCase {
             }
             return true
         }
-        for _ in 0..<8 {
+        // The exact matching title can already be ABOVE the short viewport
+        // after a drag (#840, job 142433509385). A one-way search then moves
+        // it farther away. Use the real AX frame to choose direction; do not
+        // substitute a different result or relax the hittability requirement.
+        for attempt in 0..<12 {
             if matching.exists && matching.isHittable { break }
-            guard dragSearchGrid(true) else { return }
+            let visible = grid.frame.intersection(window.frame)
+            let targetFrame = matching.exists ? matching.frame : .null
+            let hasTargetGeometry = !targetFrame.isNull && !targetFrame.isEmpty
+            let scrollUp = hasTargetGeometry && !visible.isNull
+                ? targetFrame.midY >= visible.midY
+                : attempt < 6
+            print("UI_COMPACT_SEARCH_SEEK attempt=\(attempt) target=\(targetFrame) visible=\(visible) upward=\(scrollUp)")
+            guard dragSearchGrid(scrollUp) else { return }
         }
         capture("matching-result")
         print("UI_COMPACT_SEARCH_TITLE exists=\(matching.exists) hittable=\(matching.isHittable) frame=\(matching.frame) grid=\(grid.frame)")
