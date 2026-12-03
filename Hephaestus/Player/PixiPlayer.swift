@@ -1328,6 +1328,19 @@ struct PlayerFirstSceneTrace {
         let legacyLine: String
         // Process-local only; not an identity across app launches.
         let correlatedLine: String?
+        fileprivate let ordinal: UInt64?
+        fileprivate let stage: Stage
+
+        /// Only the native DEBUG logger supplies a process scope. This is
+        /// diagnostic provenance, never an authorization or gameplay seed.
+        func scopedLine(processScope: String) -> String? {
+            guard let ordinal, ordinal > 0, ordinal <= 65_535,
+                  processScope.utf8.count == 32,
+                  processScope.utf8.allSatisfy({
+                      (48...57).contains($0) || (97...102).contains($0)
+                  }) else { return nil }
+            return "player first-scene scoped document: \(processScope) \(ordinal) \(stage.rawValue)"
+        }
     }
 
     private static let ordinalCeiling: UInt64 = 65_535
@@ -1366,7 +1379,8 @@ struct PlayerFirstSceneTrace {
         let correlatedLine = documentOrdinal.map {
             "player first-scene document: \($0) " + stage.rawValue
         }
-        return Observation(legacyLine: legacyLine, correlatedLine: correlatedLine)
+        return Observation(legacyLine: legacyLine, correlatedLine: correlatedLine,
+                           ordinal: documentOrdinal, stage: stage)
     }
 
     mutating func record(_ stage: Stage, nativeNonce: String?) -> String? {
@@ -1845,6 +1859,12 @@ enum PlayerWebViewPool {
     private static var mainDocumentResponseObservations = PlayerMainDocumentResponseObservations()
     private static var firstSceneTrace = PlayerFirstSceneTrace()
     private static let firstSceneTraceLogger = Logger(subsystem: "com.hephaestus.player", category: "first-scene")
+    #if DEBUG
+    // Ephemeral per-process diagnostic scope. Never persisted, derived from
+    // user/session identity, sent to backend telemetry or used by game logic.
+    private static let firstSceneTraceProcessScope =
+        UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    #endif
     private static var sessionFingerprint: String?
     private static let sessionObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
         forName: .hephaestusBackendSessionDidChange, object: nil, queue: .main
@@ -1958,7 +1978,7 @@ enum PlayerWebViewPool {
         DevLog.info(.player, observation.legacyLine)
         #if DEBUG
         firstSceneTraceLogger.info("\(observation.legacyLine, privacy: .public)")
-        if let line = observation.correlatedLine {
+        if let line = observation.scopedLine(processScope: firstSceneTraceProcessScope) {
             firstSceneTraceLogger.info("\(line, privacy: .public)")
         }
         #endif
