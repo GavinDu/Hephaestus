@@ -491,6 +491,9 @@ struct DiscoverView: View {
             .accessibilityLabel("Search games")
             .accessibilityIdentifier("feed.landscape.search")
             Button {
+                #if DEBUG
+                arcadePulseCreatorDiagnostics.notice("UI_CREATOR_COMPACT_MORE_TAP_DELIVERED")
+                #endif
                 compactMorePendingAction = nil
                 compactMorePresented = true
             } label: {
@@ -1176,9 +1179,22 @@ struct DiscoverView: View {
                 compactSearchSheet
             }
             .sheet(isPresented: $compactMorePresented, onDismiss: {
+                #if DEBUG
+                arcadePulseCreatorDiagnostics.notice("UI_CREATOR_COMPACT_MORE_DISMISSED")
+                #endif
                 completeCompactMoreDismissal()
             }) {
                 compactMoreSheet
+                    .onAppear {
+                        #if DEBUG
+                        arcadePulseCreatorDiagnostics.notice("UI_CREATOR_COMPACT_MORE_MOUNTED")
+                        #endif
+                    }
+            }
+            .onChange(of: compactMorePresented) { _, presented in
+                #if DEBUG
+                arcadePulseCreatorDiagnostics.notice("UI_CREATOR_COMPACT_MORE_HOST_PRESENTED=\(presented, privacy: .public)")
+                #endif
             }
             .sheet(item: $commentsGame) { game in
                 CommentsSheet(game: game)
