@@ -288,6 +288,42 @@ jobs:
             --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")' \
             > /tmp/ipad-comments-presenter.log 2>&1 || true
           grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/ipad-comments-presenter.log | tail -n 30 || true
+      - name: Package standalone iPad Comments presenter evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=/tmp/ipad-comments-standalone
+          mkdir -p "$evidence"
+          : > "$evidence/status.txt"
+          for kind in stream show; do
+            if [[ "$kind" == stream ]]; then
+              source=/tmp/ipad-comments-presenter-stream.log
+            else
+              source=/tmp/ipad-comments-presenter.log
+            fi
+            if [[ ! -f "$source" ]]; then
+              printf '%s missing\n' "$kind" >> "$evidence/status.txt"
+            else
+              bytes=$(wc -c < "$source")
+              if (( bytes == 0 )); then
+                printf '%s empty\n' "$kind" >> "$evidence/status.txt"
+              elif (( bytes > 4194304 )); then
+                printf '%s oversize\n' "$kind" >> "$evidence/status.txt"
+              else
+                cp "$source" "$evidence/$kind.log"
+                printf '%s complete-copy\n' "$kind" >> "$evidence/status.txt"
+              fi
+            fi
+          done
+          cat "$evidence/status.txt"
+      - name: Upload standalone iPad Comments presenter evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-comments-presenter-signals
+          path: /tmp/ipad-comments-standalone/
+          if-no-files-found: error
       # Export native screenshots to a reviewable artifact directory rather
       # than burying them inside the binary .xcresult. Always run, including
       # on UI test failure, so the failed frame remains available for triage.
