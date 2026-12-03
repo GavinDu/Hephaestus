@@ -1324,24 +1324,53 @@ struct PlayerFirstSceneTrace {
         case metricAdmissionRejected, reducerAccepted, hostProjectionRejected, sheetCallbackInvoked
     }
 
+    struct Observation {
+        let legacyLine: String
+        // Process-local only; not an identity across app launches.
+        let correlatedLine: String?
+    }
+
+    private static let ordinalCeiling: UInt64 = 65_535
+    private let maxOrdinal: UInt64
+    private var lastOrdinal: UInt64 = 0
+    private var documentOrdinal: UInt64?
     private var documentNonce: String?
     private var observed: Set<Stage> = []
 
+    init(maxOrdinal: UInt64 = 65_535) {
+        self.maxOrdinal = min(maxOrdinal, Self.ordinalCeiling)
+    }
+
     mutating func prepare(nativeNonce: String) {
+        // A repeated prepare must not mint another ordinal or erase dedup.
+        guard documentNonce != nativeNonce else { return }
         invalidate()
         guard PlayerNativeDocumentEpochGate.isWellFormed(nativeNonce) else { return }
         documentNonce = nativeNonce
+        // Once exhausted, retain legacy observations but never recycle an ID.
+        guard lastOrdinal < maxOrdinal else { return }
+        lastOrdinal += 1
+        documentOrdinal = lastOrdinal
     }
 
     mutating func invalidate() {
         documentNonce = nil
+        documentOrdinal = nil
         observed.removeAll(keepingCapacity: true)
     }
 
-    mutating func record(_ stage: Stage, nativeNonce: String?) -> String? {
+    mutating func recordObservation(_ stage: Stage, nativeNonce: String?) -> Observation? {
         guard let documentNonce, nativeNonce == documentNonce,
               observed.insert(stage).inserted else { return nil }
-        return "player first-scene trace: " + stage.rawValue
+        let legacyLine = "player first-scene trace: " + stage.rawValue
+        let correlatedLine = documentOrdinal.map {
+            "player first-scene document: \($0) " + stage.rawValue
+        }
+        return Observation(legacyLine: legacyLine, correlatedLine: correlatedLine)
+    }
+
+    mutating func record(_ stage: Stage, nativeNonce: String?) -> String? {
+        recordObservation(stage, nativeNonce: nativeNonce)?.legacyLine
     }
 }
 
@@ -1925,10 +1954,13 @@ enum PlayerWebViewPool {
     private static func emitFirstSceneTrace(_ stage: PlayerFirstSceneTrace.Stage, nonce: String?) {
         guard nonce != nil, nonce == documentEpochGate.currentNonce,
               sessionFingerprint == credentialFingerprint(),
-              let line = firstSceneTrace.record(stage, nativeNonce: nonce) else { return }
-        DevLog.info(.player, line)
+              let observation = firstSceneTrace.recordObservation(stage, nativeNonce: nonce) else { return }
+        DevLog.info(.player, observation.legacyLine)
         #if DEBUG
-        firstSceneTraceLogger.info("\(line, privacy: .public)")
+        firstSceneTraceLogger.info("\(observation.legacyLine, privacy: .public)")
+        if let line = observation.correlatedLine {
+            firstSceneTraceLogger.info("\(line, privacy: .public)")
+        }
         #endif
     }
 
