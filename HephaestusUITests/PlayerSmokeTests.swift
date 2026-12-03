@@ -545,17 +545,43 @@ final class PlayerSmokeTests: XCTestCase {
         // showed "puzzle". Separate editing and submission observations
         // rather than accepting a truncated query or adding a blind sleep.
         func requireCompleteTopic(_ stage: String) {
+            // #889: distinguish a delayed AX observation from lost editing
+            // state. Record only equality/length and fixed UI metadata, not
+            // creator data or the text itself. Neither strict gate is relaxed.
+            func valueWitness(_ value: String?) -> String {
+                guard let value else { return "non-string" }
+                return "exact=\(value == "puzzle"),length=\(value.count)"
+            }
+            let initialValue = topic.value as? String
+            let start = ProcessInfo.processInfo.systemUptime
             let fullValue = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value == %@", "puzzle"),
                 object: topic)
             let result = XCTWaiter.wait(for: [fullValue], timeout: 5)
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            let observedValue = topic.value as? String
             let original = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             original.name = "arcade-pulse-creator-topic-" + stage
             original.lifetime = .keepAlways
             add(original)
+            let metadata = [
+                "stage=\(stage)",
+                "initial=\(valueWitness(initialValue))",
+                "postWait=\(valueWitness(observedValue))",
+                "waitResult=\(result.rawValue)",
+                "waitSeconds=\(elapsed)",
+                "topicCount=\(app.textFields.matching(identifier: "creator.discovery.topicInput").count)",
+                "topicHittable=\(topic.isHittable)",
+                "topicFrame=\(topic.frame)",
+                "keyboardCount=\(app.keyboards.count)"
+            ].joined(separator: "\n")
+            let witness = XCTAttachment(string: metadata)
+            witness.name = "arcade-pulse-creator-topic-" + stage + "-observation"
+            witness.lifetime = .keepAlways
+            add(witness)
             XCTAssertEqual(result, .completed,
                            "Native topic must settle to the complete query at " + stage)
-            XCTAssertEqual(topic.value as? String, "puzzle",
+            XCTAssertEqual(observedValue, "puzzle",
                            "The actual topic input must preserve the complete typed query at " + stage)
         }
 
