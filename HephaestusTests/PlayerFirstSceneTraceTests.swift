@@ -120,4 +120,49 @@ struct PlayerFirstSceneTraceTests {
         #expect(event.correlatedLine == nil)
         #expect(event.legacyLine == "player first-scene trace: prepared")
     }
+
+    @Test func processScopedLabelsDisambiguateEqualOrdinalsWithoutExportingNativeNonce() {
+        var trace = PlayerFirstSceneTrace()
+        let nonce = String(repeating: "c", count: 32)
+        let scopeA = String(repeating: "a", count: 32)
+        let scopeB = String(repeating: "b", count: 32)
+        trace.prepare(nativeNonce: nonce)
+        let event = trace.recordObservation(.prepared, nativeNonce: nonce)
+        #expect(event?.legacyLine == "player first-scene trace: prepared")
+        #expect(event?.correlatedLine == "player first-scene document: 1 prepared")
+        #expect(event?.scopedLine(processScope: scopeA) == "player first-scene scoped document: \(scopeA) 1 prepared")
+        #expect(event?.scopedLine(processScope: scopeB) == "player first-scene scoped document: \(scopeB) 1 prepared")
+        #expect(event?.scopedLine(processScope: scopeA)?.contains(nonce) == false)
+        let next = trace.recordObservation(.navigationStarted, nativeNonce: nonce)
+        #expect(next?.scopedLine(processScope: scopeA) == "player first-scene scoped document: \(scopeA) 1 navigationStarted")
+        let duplicate = trace.recordObservation(.navigationStarted, nativeNonce: nonce)
+        #expect(duplicate == nil)
+        let nextNonce = String(repeating: "d", count: 32)
+        trace.prepare(nativeNonce: nextNonce)
+        let retired = trace.recordObservation(.navigationFinished, nativeNonce: nonce)
+        #expect(retired == nil)
+        let nextDocument = trace.recordObservation(.prepared, nativeNonce: nextNonce)
+        #expect(nextDocument?.scopedLine(processScope: scopeA) == "player first-scene scoped document: \(scopeA) 2 prepared")
+    }
+
+    @Test func malformedProcessScopeAndExhaustedOrdinalCannotEmitScopedTrace() {
+        let nonce = String(repeating: "c", count: 32)
+        var trace = PlayerFirstSceneTrace(maxOrdinal: 1)
+        trace.prepare(nativeNonce: nonce)
+        let event = trace.recordObservation(.prepared, nativeNonce: nonce)
+        for malformed in ["", String(repeating: "a", count: 31),
+                          String(repeating: "a", count: 33),
+                          String(repeating: "A", count: 32),
+                          String(repeating: "g", count: 32),
+                          String(repeating: "a", count: 31) + "\n",
+                          String(repeating: "a", count: 30) + "é",
+                          "https://private.invalid"] {
+            #expect(event?.scopedLine(processScope: malformed) == nil)
+        }
+        let second = String(repeating: "d", count: 32)
+        trace.prepare(nativeNonce: second)
+        let exhausted = trace.recordObservation(.prepared, nativeNonce: second)
+        #expect(exhausted?.legacyLine == "player first-scene trace: prepared")
+        #expect(exhausted?.scopedLine(processScope: String(repeating: "a", count: 32)) == nil)
+    }
 }
