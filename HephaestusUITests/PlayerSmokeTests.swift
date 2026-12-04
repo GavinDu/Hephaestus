@@ -552,7 +552,20 @@ final class PlayerSmokeTests: XCTestCase {
                 guard let value else { return "non-string" }
                 return "exact=\(value == "puzzle"),length=\(value.count)"
             }
+            // AX queries are separate observations, not an atomic snapshot.
+            // Expose their cost rather than hiding a pre-wait delay.
+            func locatorWitness(_ phase: String) -> [String] {
+                let started = ProcessInfo.processInfo.systemUptime
+                let fields = [
+                    "\(phase).topicCount=\(app.textFields.matching(identifier: "creator.discovery.topicInput").count)",
+                    "\(phase).topicHittable=\(topic.isHittable)",
+                    "\(phase).topicFrame=\(topic.frame)",
+                    "\(phase).keyboardCount=\(app.keyboards.count)"
+                ]
+                return fields + ["\(phase).locatorSeconds=\(ProcessInfo.processInfo.systemUptime - started)"]
+            }
             let initialValue = topic.value as? String
+            let beforeWait = locatorWitness("beforeWait")
             let start = ProcessInfo.processInfo.systemUptime
             let fullValue = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value == %@", "puzzle"),
@@ -560,6 +573,7 @@ final class PlayerSmokeTests: XCTestCase {
             let result = XCTWaiter.wait(for: [fullValue], timeout: 5)
             let elapsed = ProcessInfo.processInfo.systemUptime - start
             let observedValue = topic.value as? String
+            let afterWait = locatorWitness("afterWait")
             let original = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             original.name = "arcade-pulse-creator-topic-" + stage
             original.lifetime = .keepAlways
@@ -569,13 +583,10 @@ final class PlayerSmokeTests: XCTestCase {
                 "initial=\(valueWitness(initialValue))",
                 "postWait=\(valueWitness(observedValue))",
                 "waitResult=\(result.rawValue)",
-                "waitSeconds=\(elapsed)",
-                "topicCount=\(app.textFields.matching(identifier: "creator.discovery.topicInput").count)",
-                "topicHittable=\(topic.isHittable)",
-                "topicFrame=\(topic.frame)",
-                "keyboardCount=\(app.keyboards.count)"
-            ].joined(separator: "\n")
-            let witness = XCTAttachment(string: metadata)
+                "waitSeconds=\(elapsed)"
+            ]
+            let observation = (metadata + beforeWait + afterWait).joined(separator: "\n")
+            let witness = XCTAttachment(string: observation)
             witness.name = "arcade-pulse-creator-topic-" + stage + "-observation"
             witness.lifetime = .keepAlways
             add(witness)
