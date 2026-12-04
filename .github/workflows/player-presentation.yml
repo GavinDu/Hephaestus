@@ -21,6 +21,8 @@ on:
       - "tools/test-feedback/test_collect_first_scene_trace.py"
       - "tools/test-feedback/first_scene_attempt_policy.py"
       - "tools/test-feedback/test_first_scene_attempt_policy.py"
+      - "tools/test-feedback/first_scene_scoped_wire.py"
+      - "tools/test-feedback/test_first_scene_scoped_wire.py"
   push:
     branches: [main]
     paths:
@@ -40,6 +42,8 @@ on:
       - "tools/test-feedback/test_collect_first_scene_trace.py"
       - "tools/test-feedback/first_scene_attempt_policy.py"
       - "tools/test-feedback/test_first_scene_attempt_policy.py"
+      - "tools/test-feedback/first_scene_scoped_wire.py"
+      - "tools/test-feedback/test_first_scene_scoped_wire.py"
 
 permissions:
   contents: read
@@ -67,6 +71,9 @@ jobs:
 
       - name: Test first-scene diagnostic policies
         run: python3 -m unittest discover -s tools/test-feedback -p "test_first_scene_attempt_policy.py" -v
+
+      - name: Test scoped first-scene wire decoder
+        run: python3 -m unittest discover -s tools/test-feedback -p "test_first_scene_scoped_wire.py" -v
 
       - name: List Xcode schemes
         run: xcodebuild -list -project "$XCODE_PROJECT"
