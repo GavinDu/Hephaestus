@@ -582,8 +582,6 @@ enum PlayerRejectedHandoffCleanupPolicy {
 /// Only a current native-admitted scene submission can release a hold poster.
 /// Navigation finish is not a first composited pixel nor gameplay start.
 enum PlayerScenePosterHandoffPolicy {
-    static let noSceneTimeoutMilliseconds: Int64 = 12_000
-
     static func mayFade(
         expectedAttempt: Int, acceptedSceneAttempt: Int?,
         hasHoldPoster: Bool, holdVisible: Bool, holdOpacity: Double,
@@ -594,15 +592,30 @@ enum PlayerScenePosterHandoffPolicy {
         navigationFinished && !hasLoadError && !sessionRevoked
     }
 
+}
+
+/// Launch readiness is independent of optional artwork. Native navigation
+/// completion is not a scene; a trusted current renderer submission is
+/// required before exposing the stage to touch or accessibility.
+enum PlayerFirstSceneWaitPolicy {
+    enum State: Equatable { case unavailable, waiting, ready }
+    static let noSceneTimeoutMilliseconds: Int64 = 12_000
+
+    static func state(
+        currentAttempt: Int, acceptedSceneAttempt: Int?,
+        terminalAttempt: Int?, hasValidPlayerRequest: Bool,
+        navigationFinished: Bool, hasLoadError: Bool, sessionRevoked: Bool
+    ) -> State {
+        guard hasValidPlayerRequest, !hasLoadError, !sessionRevoked,
+              terminalAttempt != currentAttempt else { return .unavailable }
+        return navigationFinished && acceptedSceneAttempt == currentAttempt
+            ? .ready : .waiting
+    }
+
     static func shouldOfferNoSceneRecovery(
-        expectedAttempt: Int, acceptedSceneAttempt: Int?,
-        hasHoldPoster: Bool, holdVisible: Bool,
-        navigationFinished: Bool, hasLoadError: Bool, sessionRevoked: Bool,
-        isForeground: Bool
+        state: State, navigationFinished: Bool, isForeground: Bool
     ) -> Bool {
-        acceptedSceneAttempt != expectedAttempt &&
-        hasHoldPoster && holdVisible && navigationFinished &&
-        !hasLoadError && !sessionRevoked && isForeground
+        state == .waiting && navigationFinished && isForeground
     }
 }
 
@@ -1056,6 +1069,37 @@ struct PlayerHostLaunchReducer {
     }
 }
 
+/// Synchronous transaction over value-owned metric gates. The Coordinator
+/// must establish current native owner and parse the typed payload first.
+/// No await, external effects, or prewarm ledger mutations occur here.
+enum PlayerAttachedMetricAdmission {
+    static func accept(
+        payload: PlayerNativeMetricPayload, sequence: Int,
+        sequences: inout PlayerRuntimeMetricSequenceGate,
+        scene: inout PlayerFirstSceneRenderSubmissionGate,
+        launch: inout PlayerHostLaunchReducer
+    ) -> Bool {
+        guard launch.permitsRuntimeEvents else { return false }
+        var nextSequences = sequences
+        var nextScene = scene
+        var nextLaunch = launch
+        guard nextSequences.accept(metric: payload.metric, sequence: sequence) else { return false }
+        switch payload {
+        case .firstSceneRenderSubmit(let ms):
+            guard nextScene.accept(milliseconds: ms),
+                  nextLaunch.sceneSubmitted() else { return false }
+        case .firstInput(let ms):
+            guard nextLaunch.firstInput(milliseconds: ms) else { return false }
+        case .perfWindow:
+            break // Typed payload bounds are checked by the parser.
+        }
+        sequences = nextSequences
+        scene = nextScene
+        launch = nextLaunch
+        return true
+    }
+}
+
 /// Read-only projection of the one shipping WKWebView host (#731/#642).
 /// It does not instantiate GamePlayerCore.PlayerLaunchCoordinator or fetch,
 /// validate or decode packages/assets a second time. "rendererSubmitted"
@@ -1097,6 +1141,25 @@ enum PlayerCurrentHostMilestoneProjection {
         case .navigating, .documentLoaded, .rendererSubmitted,
              .firstInputAdmitted: return true
         }
+    }
+
+    /// Recheck the exact native owner after a deferred callback suspends.
+    /// Forward stage progression within that owner is allowed, but a reused
+    /// runtime session ID cannot authorize a different native document.
+    static func permitsDeferredFirstSceneDelivery(
+        captured: PlayerCurrentHostMilestone, current: PlayerCurrentHostMilestone?
+    ) -> Bool {
+        guard let current,
+              let nonce = captured.nativeDocumentNonce,
+              let session = captured.validatedRuntimeSessionID,
+              captured.attachmentLease > 0,
+              captured.gameID == current.gameID,
+              captured.attachmentLease == current.attachmentLease,
+              nonce == current.nativeDocumentNonce,
+              session == current.validatedRuntimeSessionID else { return false }
+        return (captured.stage == .rendererSubmitted || captured.stage == .firstInputAdmitted) &&
+            (current.stage == .rendererSubmitted || current.stage == .firstInputAdmitted) &&
+            !(captured.stage == .firstInputAdmitted && current.stage == .rendererSubmitted)
     }
 
     static func project(
@@ -1809,6 +1872,15 @@ enum PlayerHostCallbackDeliveryPolicy {
 /// Credential changes are security boundaries. An old speculative
 /// WebKit page cannot be reused after the Keychain bearer session rotates.
 enum PlayerSessionCachePolicy {
+    // Deferred native scene delivery has no right to reuse an unbound or
+    // rotated credential scope while notification-driven teardown is pending.
+    static func permitsDeferredSceneDelivery(
+        cachedFingerprint: String?, currentFingerprint: String
+    ) -> Bool {
+        guard let cachedFingerprint, !cachedFingerprint.isEmpty else { return false }
+        return cachedFingerprint == currentFingerprint
+    }
+
     static func shouldPurge(cachedFingerprint: String?, currentFingerprint: String) -> Bool {
         guard let cachedFingerprint else { return false }
         return cachedFingerprint != currentFingerprint
@@ -2162,6 +2234,16 @@ enum PlayerWebViewPool {
             isAttached: isAttached,
             expectedLease: lease,
             currentLease: attachmentLease
+        )
+    }
+
+    /// Read-only admission at the deferred scene effect boundary. Do not
+    /// mutate the pool or emit credential values; normal teardown owns cleanup.
+    static func ownsCurrentSceneDeliveryAttachment(_ webView: WKWebView, lease: UInt64) -> Bool {
+        guard ownsActiveAttachment(webView, lease: lease) else { return false }
+        return PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+            cachedFingerprint: sessionFingerprint,
+            currentFingerprint: credentialFingerprint()
         )
     }
 
@@ -2603,9 +2685,22 @@ struct PixiPlayerSheet: View {
         PlayerQuality.effective(preference: qualityPreference)
     }
 
-    // Cancel stale recovery tasks on all terminal/ownership transitions.
+    // Launch readiness is not determined by whether a poster is available.
+    private var firstSceneReadiness: PlayerFirstSceneWaitPolicy.State {
+        PlayerFirstSceneWaitPolicy.state(
+            currentAttempt: attempt,
+            acceptedSceneAttempt: firstSceneSubmittedForAttempt?.epoch,
+            terminalAttempt: terminalNoSceneAttempt,
+            hasValidPlayerRequest: playerURL != nil,
+            navigationFinished: !isLoading,
+            hasLoadError: loadError != nil, sessionRevoked: sessionRevoked
+        )
+    }
+
+    // Cancel stale recovery tasks on all terminal/ownership transitions,
+    // but never restart the deadline merely because artwork changes.
     private var noSceneWatchdogIdentity: String {
-        "\(attempt):\(isLoading):\(scenePhase):\(firstSceneSubmittedForAttempt?.epoch ?? -1):\(sessionRevoked):\(loadError != nil):\(holdVisible)"
+        "\(attempt):\(isLoading):\(scenePhase):\(firstSceneSubmittedForAttempt?.epoch ?? -1):\(sessionRevoked):\(loadError != nil):\(terminalNoSceneAttempt ?? -1):\(playerURL != nil)"
     }
 
     private var playerURL: URL? {
@@ -2654,10 +2749,14 @@ struct PixiPlayerSheet: View {
     /// would hide the hold, so it cannot be reused here.
     private var holdLoadingOverlay: some View {
         VStack(spacing: 12) {
-            ProgressView(value: progress)
-                .progressViewStyle(.linear)
-                .frame(width: 180)
-            Text("Loading \(title)…")
+            if isLoading && !prewarmHit {
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .frame(width: 180)
+            } else {
+                ProgressView().tint(.white)
+            }
+            Text(isLoading && !prewarmHit ? "Loading \(title)…" : "Preparing \(title)…")
                 .accessibilityIdentifier("player.loading")
                 .font(.subheadline)
                 .foregroundStyle(.white)
@@ -2870,26 +2969,38 @@ struct PixiPlayerSheet: View {
                         }
                     )
                     .id(attempt)
+                    .allowsHitTesting(firstSceneReadiness == .ready)
+                    .accessibilityHidden(firstSceneReadiness != .ready)
                     .ignoresSafeArea(edges: .bottom)
                 }
 
-                // #58 hold frame: the poster covers the web view until
-                // the first navigation finish fades it out. A missing
-                // poster URL means no hold at all.
+                // An admitted poster is decorative; only a current trusted
+                // scene releases it. Missing/rejected art uses a native card.
                 if admittedHoldPosterURL != nil, holdVisible {
                     holdBackdrop
                 }
 
-                if isLoading && loadError == nil, !prewarmHit {
-                    if admittedHoldPosterURL != nil, holdVisible {
-                        holdLoadingOverlay
-                    } else {
+                // Even an admitted URL can fail to decode and show black.
+                // Keep progress visible through the scene wait in that case.
+                if firstSceneReadiness == .waiting,
+                   admittedHoldPosterURL != nil, holdVisible {
+                    holdLoadingOverlay
+                }
+
+                // Keep an opaque, accessible fallback even after didFinish
+                // or a prewarm hit if no admitted current scene exists.
+                if firstSceneReadiness == .waiting,
+                   admittedHoldPosterURL == nil || !holdVisible {
                     PlayerStateCard {
                         VStack(spacing: 12) {
-                            ProgressView(value: progress)
-                                .progressViewStyle(.linear)
-                                .frame(width: 180)
-                            Text("Loading \(title)…")
+                            if isLoading {
+                                ProgressView(value: progress)
+                                    .progressViewStyle(.linear)
+                                    .frame(width: 180)
+                            } else {
+                                ProgressView()
+                            }
+                            Text(isLoading ? "Loading \(title)…" : "Preparing \(title)…")
                                 .accessibilityIdentifier("player.loading")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -2899,7 +3010,6 @@ struct PixiPlayerSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                    }
                     }
                 }
 
@@ -3193,25 +3303,19 @@ struct PixiPlayerSheet: View {
                 }
             }
             .task(id: noSceneWatchdogIdentity) {
-                // Navigation-finish is not a scene. This attempt-scoped
-                // Task cancels on retry, phase change, scene, revocation,
-                // terminal error, poster fade and dismissal.
+                // Navigation-finish is not a scene. The same deadline applies
+                // with or without artwork; retire only this current attempt.
                 let watchdogAttempt = attempt
-                guard scenePhase == .active, !isLoading, loadError == nil,
-                      admittedHoldPosterURL != nil, holdVisible else { return }
+                guard PlayerFirstSceneWaitPolicy.shouldOfferNoSceneRecovery(
+                    state: firstSceneReadiness, navigationFinished: !isLoading,
+                    isForeground: scenePhase == .active
+                ) else { return }
                 try? await Task.sleep(for: .milliseconds(
-                    PlayerScenePosterHandoffPolicy.noSceneTimeoutMilliseconds
+                    PlayerFirstSceneWaitPolicy.noSceneTimeoutMilliseconds
                 ))
                 guard !Task.isCancelled, watchdogAttempt == attempt,
-                      scenePhase == .active,
-                      PlayerScenePosterHandoffPolicy.shouldOfferNoSceneRecovery(
-                        expectedAttempt: watchdogAttempt,
-                        acceptedSceneAttempt: firstSceneSubmittedForAttempt?.epoch,
-                        hasHoldPoster: admittedHoldPosterURL != nil,
-                        holdVisible: holdVisible,
-                        navigationFinished: !isLoading,
-                        hasLoadError: loadError != nil,
-                        sessionRevoked: sessionRevoked,
+                      PlayerFirstSceneWaitPolicy.shouldOfferNoSceneRecovery(
+                        state: firstSceneReadiness, navigationFinished: !isLoading,
                         isForeground: scenePhase == .active
                       ) else { return }
                 // Retire the current attempt before publishing its terminal error.
@@ -3789,7 +3893,14 @@ private struct PlayerWebView: UIViewRepresentable {
             )
             Task { @MainActor [weak self] in
                 guard let self, self.acceptsCurrentHostCallbacks,
-                      self.runtimeSessionID == runtimeSessionID else { return }
+                      self.runtimeSessionID == runtimeSessionID,
+                      let view = self.attachedWebView,
+                      PlayerWebViewPool.ownsCurrentSceneDeliveryAttachment(
+                        view, lease: self.attachmentLease
+                      ),
+                      PlayerCurrentHostMilestoneProjection.permitsDeferredFirstSceneDelivery(
+                        captured: milestone, current: self.currentHostMilestone
+                      ) else { return }
                 self.onFirstSceneRenderSubmit(milliseconds)
                 self.traceAttachedScene(.sheetCallbackInvoked, nonce: traceNonce)
             }
@@ -3811,26 +3922,25 @@ private struct PlayerWebView: UIViewRepresentable {
             // a later valid scene/input message with a smaller sequence.
             guard let payload = PlayerNativeMetricPayload.parse(body),
                   let sequence = body["sequence"] as? Int,
-                  metricSequenceGate.accept(metric: payload.metric, sequence: sequence) else {
+                  PlayerAttachedMetricAdmission.accept(
+                    payload: payload, sequence: sequence,
+                    sequences: &metricSequenceGate,
+                    scene: &firstSceneRenderSubmissionGate,
+                    launch: &launchLifecycle
+                  ) else {
                 traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)
                 return
             }
             let metricID = "\(runtimeSessionID):\(payload.metric):\(sequence)"
             switch payload {
             case .firstSceneRenderSubmit(let ms):
-                guard firstSceneRenderSubmissionGate.accept(milliseconds: ms),
-                      launchLifecycle.sceneSubmitted() else {
-                    traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)
-                    return
-                }
                 // Both attached and prewarm-transfer paths report the same
                 // bounded renderer-submission milestone, never GPU-present.
                 reportAcceptedFirstSceneSubmission(
                     milliseconds: ms, runtimeSessionID: runtimeSessionID
                 )
             case .firstInput(let ms):
-                guard launchLifecycle.firstInput(milliseconds: ms),
-                      currentHostMilestone?.stage == .firstInputAdmitted else { return }
+                guard currentHostMilestone?.stage == .firstInputAdmitted else { return }
                 Task { @MainActor [weak self] in
                     // After a retry, session equality alone cannot authorize
                     // the retired Coordinator to update the old player sheet.
