@@ -1056,6 +1056,37 @@ struct PlayerHostLaunchReducer {
     }
 }
 
+/// Synchronous transaction over value-owned metric gates. The Coordinator
+/// must establish current native owner and parse the typed payload first.
+/// No await, external effects, or prewarm ledger mutations occur here.
+enum PlayerAttachedMetricAdmission {
+    static func accept(
+        payload: PlayerNativeMetricPayload, sequence: Int,
+        sequences: inout PlayerRuntimeMetricSequenceGate,
+        scene: inout PlayerFirstSceneRenderSubmissionGate,
+        launch: inout PlayerHostLaunchReducer
+    ) -> Bool {
+        guard launch.permitsRuntimeEvents else { return false }
+        var nextSequences = sequences
+        var nextScene = scene
+        var nextLaunch = launch
+        guard nextSequences.accept(metric: payload.metric, sequence: sequence) else { return false }
+        switch payload {
+        case .firstSceneRenderSubmit(let ms):
+            guard nextScene.accept(milliseconds: ms),
+                  nextLaunch.sceneSubmitted() else { return false }
+        case .firstInput(let ms):
+            guard nextLaunch.firstInput(milliseconds: ms) else { return false }
+        case .perfWindow:
+            break // Typed payload bounds are checked by the parser.
+        }
+        sequences = nextSequences
+        scene = nextScene
+        launch = nextLaunch
+        return true
+    }
+}
+
 /// Read-only projection of the one shipping WKWebView host (#731/#642).
 /// It does not instantiate GamePlayerCore.PlayerLaunchCoordinator or fetch,
 /// validate or decode packages/assets a second time. "rendererSubmitted"
@@ -1097,6 +1128,25 @@ enum PlayerCurrentHostMilestoneProjection {
         case .navigating, .documentLoaded, .rendererSubmitted,
              .firstInputAdmitted: return true
         }
+    }
+
+    /// Recheck the exact native owner after a deferred callback suspends.
+    /// Forward stage progression within that owner is allowed, but a reused
+    /// runtime session ID cannot authorize a different native document.
+    static func permitsDeferredFirstSceneDelivery(
+        captured: PlayerCurrentHostMilestone, current: PlayerCurrentHostMilestone?
+    ) -> Bool {
+        guard let current,
+              let nonce = captured.nativeDocumentNonce,
+              let session = captured.validatedRuntimeSessionID,
+              captured.attachmentLease > 0,
+              captured.gameID == current.gameID,
+              captured.attachmentLease == current.attachmentLease,
+              nonce == current.nativeDocumentNonce,
+              session == current.validatedRuntimeSessionID else { return false }
+        return (captured.stage == .rendererSubmitted || captured.stage == .firstInputAdmitted) &&
+            (current.stage == .rendererSubmitted || current.stage == .firstInputAdmitted) &&
+            !(captured.stage == .firstInputAdmitted && current.stage == .rendererSubmitted)
     }
 
     static func project(
@@ -1809,6 +1859,15 @@ enum PlayerHostCallbackDeliveryPolicy {
 /// Credential changes are security boundaries. An old speculative
 /// WebKit page cannot be reused after the Keychain bearer session rotates.
 enum PlayerSessionCachePolicy {
+    // Deferred native scene delivery has no right to reuse an unbound or
+    // rotated credential scope while notification-driven teardown is pending.
+    static func permitsDeferredSceneDelivery(
+        cachedFingerprint: String?, currentFingerprint: String
+    ) -> Bool {
+        guard let cachedFingerprint, !cachedFingerprint.isEmpty else { return false }
+        return cachedFingerprint == currentFingerprint
+    }
+
     static func shouldPurge(cachedFingerprint: String?, currentFingerprint: String) -> Bool {
         guard let cachedFingerprint else { return false }
         return cachedFingerprint != currentFingerprint
@@ -2162,6 +2221,16 @@ enum PlayerWebViewPool {
             isAttached: isAttached,
             expectedLease: lease,
             currentLease: attachmentLease
+        )
+    }
+
+    /// Read-only admission at the deferred scene effect boundary. Do not
+    /// mutate the pool or emit credential values; normal teardown owns cleanup.
+    static func ownsCurrentSceneDeliveryAttachment(_ webView: WKWebView, lease: UInt64) -> Bool {
+        guard ownsActiveAttachment(webView, lease: lease) else { return false }
+        return PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+            cachedFingerprint: sessionFingerprint,
+            currentFingerprint: credentialFingerprint()
         )
     }
 
@@ -3789,7 +3858,14 @@ private struct PlayerWebView: UIViewRepresentable {
             )
             Task { @MainActor [weak self] in
                 guard let self, self.acceptsCurrentHostCallbacks,
-                      self.runtimeSessionID == runtimeSessionID else { return }
+                      self.runtimeSessionID == runtimeSessionID,
+                      let view = self.attachedWebView,
+                      PlayerWebViewPool.ownsCurrentSceneDeliveryAttachment(
+                        view, lease: self.attachmentLease
+                      ),
+                      PlayerCurrentHostMilestoneProjection.permitsDeferredFirstSceneDelivery(
+                        captured: milestone, current: self.currentHostMilestone
+                      ) else { return }
                 self.onFirstSceneRenderSubmit(milliseconds)
                 self.traceAttachedScene(.sheetCallbackInvoked, nonce: traceNonce)
             }
@@ -3811,26 +3887,25 @@ private struct PlayerWebView: UIViewRepresentable {
             // a later valid scene/input message with a smaller sequence.
             guard let payload = PlayerNativeMetricPayload.parse(body),
                   let sequence = body["sequence"] as? Int,
-                  metricSequenceGate.accept(metric: payload.metric, sequence: sequence) else {
+                  PlayerAttachedMetricAdmission.accept(
+                    payload: payload, sequence: sequence,
+                    sequences: &metricSequenceGate,
+                    scene: &firstSceneRenderSubmissionGate,
+                    launch: &launchLifecycle
+                  ) else {
                 traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)
                 return
             }
             let metricID = "\(runtimeSessionID):\(payload.metric):\(sequence)"
             switch payload {
             case .firstSceneRenderSubmit(let ms):
-                guard firstSceneRenderSubmissionGate.accept(milliseconds: ms),
-                      launchLifecycle.sceneSubmitted() else {
-                    traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)
-                    return
-                }
                 // Both attached and prewarm-transfer paths report the same
                 // bounded renderer-submission milestone, never GPU-present.
                 reportAcceptedFirstSceneSubmission(
                     milliseconds: ms, runtimeSessionID: runtimeSessionID
                 )
             case .firstInput(let ms):
-                guard launchLifecycle.firstInput(milliseconds: ms),
-                      currentHostMilestone?.stage == .firstInputAdmitted else { return }
+                guard currentHostMilestone?.stage == .firstInputAdmitted else { return }
                 Task { @MainActor [weak self] in
                     // After a retry, session equality alone cannot authorize
                     // the retired Coordinator to update the old player sheet.
