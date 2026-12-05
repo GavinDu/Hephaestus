@@ -1130,6 +1130,25 @@ enum PlayerCurrentHostMilestoneProjection {
         }
     }
 
+    /// Recheck the exact native owner after a deferred callback suspends.
+    /// Forward stage progression within that owner is allowed, but a reused
+    /// runtime session ID cannot authorize a different native document.
+    static func permitsDeferredFirstSceneDelivery(
+        captured: PlayerCurrentHostMilestone, current: PlayerCurrentHostMilestone?
+    ) -> Bool {
+        guard let current,
+              let nonce = captured.nativeDocumentNonce,
+              let session = captured.validatedRuntimeSessionID,
+              captured.attachmentLease > 0,
+              captured.gameID == current.gameID,
+              captured.attachmentLease == current.attachmentLease,
+              nonce == current.nativeDocumentNonce,
+              session == current.validatedRuntimeSessionID else { return false }
+        return (captured.stage == .rendererSubmitted || captured.stage == .firstInputAdmitted) &&
+            (current.stage == .rendererSubmitted || current.stage == .firstInputAdmitted) &&
+            !(captured.stage == .firstInputAdmitted && current.stage == .rendererSubmitted)
+    }
+
     static func project(
         phase: PlayerHostLaunchReducer.Phase,
         gameID: String,
@@ -1840,6 +1859,15 @@ enum PlayerHostCallbackDeliveryPolicy {
 /// Credential changes are security boundaries. An old speculative
 /// WebKit page cannot be reused after the Keychain bearer session rotates.
 enum PlayerSessionCachePolicy {
+    // Deferred native scene delivery has no right to reuse an unbound or
+    // rotated credential scope while notification-driven teardown is pending.
+    static func permitsDeferredSceneDelivery(
+        cachedFingerprint: String?, currentFingerprint: String
+    ) -> Bool {
+        guard let cachedFingerprint, !cachedFingerprint.isEmpty else { return false }
+        return cachedFingerprint == currentFingerprint
+    }
+
     static func shouldPurge(cachedFingerprint: String?, currentFingerprint: String) -> Bool {
         guard let cachedFingerprint else { return false }
         return cachedFingerprint != currentFingerprint
@@ -2193,6 +2221,16 @@ enum PlayerWebViewPool {
             isAttached: isAttached,
             expectedLease: lease,
             currentLease: attachmentLease
+        )
+    }
+
+    /// Read-only admission at the deferred scene effect boundary. Do not
+    /// mutate the pool or emit credential values; normal teardown owns cleanup.
+    static func ownsCurrentSceneDeliveryAttachment(_ webView: WKWebView, lease: UInt64) -> Bool {
+        guard ownsActiveAttachment(webView, lease: lease) else { return false }
+        return PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+            cachedFingerprint: sessionFingerprint,
+            currentFingerprint: credentialFingerprint()
         )
     }
 
@@ -3820,7 +3858,14 @@ private struct PlayerWebView: UIViewRepresentable {
             )
             Task { @MainActor [weak self] in
                 guard let self, self.acceptsCurrentHostCallbacks,
-                      self.runtimeSessionID == runtimeSessionID else { return }
+                      self.runtimeSessionID == runtimeSessionID,
+                      let view = self.attachedWebView,
+                      PlayerWebViewPool.ownsCurrentSceneDeliveryAttachment(
+                        view, lease: self.attachmentLease
+                      ),
+                      PlayerCurrentHostMilestoneProjection.permitsDeferredFirstSceneDelivery(
+                        captured: milestone, current: self.currentHostMilestone
+                      ) else { return }
                 self.onFirstSceneRenderSubmit(milliseconds)
                 self.traceAttachedScene(.sheetCallbackInvoked, nonce: traceNonce)
             }
