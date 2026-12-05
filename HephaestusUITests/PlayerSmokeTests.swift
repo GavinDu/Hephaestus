@@ -2694,14 +2694,50 @@ final class PlayerSmokeTests: XCTestCase {
             }
             currentSearch.typeText(segment)
             let expected = expectedDraft
+            // #901: capture distinct AX observations before the expensive
+            // screenshot/hierarchy calls. A late exact value is not a pass.
+            func draftWitness(_ value: String?) -> String {
+                guard let value else { return "non-string" }
+                return "exact=\(value == expected),utf8Exact=\(value.utf8.elementsEqual(expected.utf8)),characters=\(value.count),utf8Bytes=\(value.utf8.count)"
+            }
+            let initialStarted = ProcessInfo.processInfo.systemUptime
+            let initialValue = app.searchFields.firstMatch.value as? String
+            let initialSeconds = ProcessInfo.processInfo.systemUptime - initialStarted
             let draftMatches = NSPredicate { _, _ in
                 app.searchFields.firstMatch.value as? String == expected
             }
             let expectation = XCTNSPredicateExpectation(predicate: draftMatches, object: nil)
+            let waitStarted = ProcessInfo.processInfo.systemUptime
             let result = XCTWaiter.wait(for: [expectation], timeout: 5)
+            let waitSeconds = ProcessInfo.processInfo.systemUptime - waitStarted
+            let observedStarted = ProcessInfo.processInfo.systemUptime
+            let observedValue = app.searchFields.firstMatch.value as? String
+            let observedSeconds = ProcessInfo.processInfo.systemUptime - observedStarted
+            var observations = [
+                "segment=\(index)",
+                "expectedCharacters=\(expected.count),expectedUTF8Bytes=\(expected.utf8.count)",
+                "initial=\(draftWitness(initialValue)),initialSeconds=\(initialSeconds)",
+                "waitResult=\(result.rawValue),waitSeconds=\(waitSeconds)",
+                "postWait=\(draftWitness(observedValue)),postWaitReadSeconds=\(observedSeconds)"
+            ]
+            if result != .completed || observedValue != expected {
+                let locatorStarted = ProcessInfo.processInfo.systemUptime
+                let observedSearch = app.searchFields.firstMatch
+                observations += [
+                    "searchCount=\(app.searchFields.count)",
+                    "searchHittable=\(observedSearch.isHittable)",
+                    "searchFrame=\(observedSearch.frame)",
+                    "keyboardCount=\(app.keyboards.count)",
+                    "locatorSeconds=\(ProcessInfo.processInfo.systemUptime - locatorStarted)"
+                ]
+            }
+            let witness = XCTAttachment(string: observations.joined(separator: "\n"))
+            witness.name = "arcade-pulse-explicit-apply-input-segment-\(index)-observation"
+            witness.lifetime = .keepAlways
+            add(witness)
             captureSearchInput("arcade-pulse-explicit-apply-input-segment-\(index)")
-            guard result == .completed else {
-                XCTFail("Native draft diverged at title segment \(index); expected \(expected), got \(String(describing: app.searchFields.firstMatch.value)).")
+            guard result == .completed, observedValue == expected else {
+                XCTFail("Native draft observation failed at title segment \(index); inspect the timed AX witness and original screenshot.")
                 return
             }
         }
