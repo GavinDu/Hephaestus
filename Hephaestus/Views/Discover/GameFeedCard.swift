@@ -82,6 +82,31 @@ enum GameFeedCardSocialActionLayout {
     static let minimumHitSize: CGFloat = ArcadePulseTheme.minimumTarget
 }
 
+#if DEBUG
+/// Privacy-safe bounded observation only; never used to decide activation.
+enum GridCommentsCancellationWitness {
+    struct TouchPhases: Equatable {
+        var cancelled = 0
+        var ended = 0
+        var other = 0
+        var truncated = false
+    }
+
+    static func summarize(_ phases: [UITouch.Phase]) -> TouchPhases {
+        var result = TouchPhases()
+        result.truncated = phases.count > 16
+        for phase in phases.prefix(16) {
+            switch phase {
+            case .cancelled: result.cancelled += 1
+            case .ended: result.ended += 1
+            default: result.other += 1
+            }
+        }
+        return result
+    }
+}
+#endif
+
 /// Native UIControl tracking isolates a real grid Comments activation from
 /// the SwiftUI adaptive grid's transient pressed-state observations. It has
 /// exactly one primary action, not a parallel SwiftUI TapGesture.
@@ -113,10 +138,20 @@ final class GridCommentsTrackingButton: UIButton {
         var activeGestures = 0
         var activeScrollPans = 0
         var scrollingAncestors = 0
+        var terminalCancellingRecognizers = 0
+        var recognizerBudget = 64
+        var recognizersTruncated = false
         while let view = ancestor, depth < 16 {
-            for recognizer in view.gestureRecognizers ?? [] {
+            let recognizers = view.gestureRecognizers ?? []
+            if recognizers.count > recognizerBudget { recognizersTruncated = true }
+            for recognizer in recognizers.prefix(recognizerBudget) {
+                recognizerBudget -= 1
                 if recognizer.state == .began || recognizer.state == .changed {
                     activeGestures += 1
+                }
+                if recognizer.cancelsTouchesInView &&
+                    (recognizer.state == .ended || recognizer.state == .cancelled) {
+                    terminalCancellingRecognizers += 1
                 }
             }
             if let scroll = view as? UIScrollView {
@@ -132,6 +167,14 @@ final class GridCommentsTrackingButton: UIButton {
             depth += 1
         }
         let attached = window != nil
+        let localTouches = event?.touches(for: self)
+        let phases = GridCommentsCancellationWitness.summarize(
+            localTouches.map { Array($0.prefix(17)).map { $0.phase } } ?? [])
+        let eventPresent = event != nil
+        let localTouchesPresent = localTouches != nil
+        let truncated = phases.truncated || recognizersTruncated || ancestor != nil
+        Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
+            .notice("UI_GRID_COMMENTS_CANCEL_WITNESS event=\(eventPresent, privacy: .public) localTouches=\(localTouchesPresent, privacy: .public) cancelled=\(phases.cancelled, privacy: .public) ended=\(phases.ended, privacy: .public) other=\(phases.other, privacy: .public) terminalCancellingRecognizers=\(terminalCancellingRecognizers, privacy: .public) truncated=\(truncated, privacy: .public)")
         Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
             .notice("UI_GRID_COMMENTS_NATIVE_CANCEL attached=\(attached, privacy: .public) activeGestures=\(activeGestures, privacy: .public) activeScrollPans=\(activeScrollPans, privacy: .public) scrollingAncestors=\(scrollingAncestors, privacy: .public)")
         #endif
