@@ -1056,6 +1056,37 @@ struct PlayerHostLaunchReducer {
     }
 }
 
+/// Synchronous transaction over value-owned metric gates. The Coordinator
+/// must establish current native owner and parse the typed payload first.
+/// No await, external effects, or prewarm ledger mutations occur here.
+enum PlayerAttachedMetricAdmission {
+    static func accept(
+        payload: PlayerNativeMetricPayload, sequence: Int,
+        sequences: inout PlayerRuntimeMetricSequenceGate,
+        scene: inout PlayerFirstSceneRenderSubmissionGate,
+        launch: inout PlayerHostLaunchReducer
+    ) -> Bool {
+        guard launch.permitsRuntimeEvents else { return false }
+        var nextSequences = sequences
+        var nextScene = scene
+        var nextLaunch = launch
+        guard nextSequences.accept(metric: payload.metric, sequence: sequence) else { return false }
+        switch payload {
+        case .firstSceneRenderSubmit(let ms):
+            guard nextScene.accept(milliseconds: ms),
+                  nextLaunch.sceneSubmitted() else { return false }
+        case .firstInput(let ms):
+            guard nextLaunch.firstInput(milliseconds: ms) else { return false }
+        case .perfWindow:
+            break // Typed payload bounds are checked by the parser.
+        }
+        sequences = nextSequences
+        scene = nextScene
+        launch = nextLaunch
+        return true
+    }
+}
+
 /// Read-only projection of the one shipping WKWebView host (#731/#642).
 /// It does not instantiate GamePlayerCore.PlayerLaunchCoordinator or fetch,
 /// validate or decode packages/assets a second time. "rendererSubmitted"
@@ -3811,26 +3842,25 @@ private struct PlayerWebView: UIViewRepresentable {
             // a later valid scene/input message with a smaller sequence.
             guard let payload = PlayerNativeMetricPayload.parse(body),
                   let sequence = body["sequence"] as? Int,
-                  metricSequenceGate.accept(metric: payload.metric, sequence: sequence) else {
+                  PlayerAttachedMetricAdmission.accept(
+                    payload: payload, sequence: sequence,
+                    sequences: &metricSequenceGate,
+                    scene: &firstSceneRenderSubmissionGate,
+                    launch: &launchLifecycle
+                  ) else {
                 traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)
                 return
             }
             let metricID = "\(runtimeSessionID):\(payload.metric):\(sequence)"
             switch payload {
             case .firstSceneRenderSubmit(let ms):
-                guard firstSceneRenderSubmissionGate.accept(milliseconds: ms),
-                      launchLifecycle.sceneSubmitted() else {
-                    traceAttachedScene(.metricAdmissionRejected, nonce: traceNonce)
-                    return
-                }
                 // Both attached and prewarm-transfer paths report the same
                 // bounded renderer-submission milestone, never GPU-present.
                 reportAcceptedFirstSceneSubmission(
                     milliseconds: ms, runtimeSessionID: runtimeSessionID
                 )
             case .firstInput(let ms):
-                guard launchLifecycle.firstInput(milliseconds: ms),
-                      currentHostMilestone?.stage == .firstInputAdmitted else { return }
+                guard currentHostMilestone?.stage == .firstInputAdmitted else { return }
                 Task { @MainActor [weak self] in
                     // After a retry, session equality alone cannot authorize
                     // the retired Coordinator to update the old player sheet.
