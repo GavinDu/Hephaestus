@@ -80,7 +80,11 @@ def group_attempts(records, *, capture_complete):
             return _report("indeterminate")
         if not _PREREQUISITES.get(stage, frozenset()).issubset(stages):
             return _report("indeterminate")
-        if stage in _TERMINALS and not _REQUIRED.issubset(stages):
+        # Explicit retirement can precede attachment or navigation completion.
+        # It is not readiness evidence; only the positive/timeout outcomes
+        # retain the full milestone requirement. The caller still owns proof
+        # of complete capture and the actual native terminal event.
+        if stage in ("sceneAccepted", "watchdogTimedOut") and not _REQUIRED.issubset(stages):
             return _report("indeterminate")
         if stage == "sceneAccepted" and "sheetCallbackInvoked" not in stages:
             return _report("indeterminate")
