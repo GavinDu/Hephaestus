@@ -82,10 +82,14 @@ jobs:
   # the live backend, so it must never gate the unit tests above.
   player-smoke:
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Match the iPad evaluator's bounded job budget. Keep time for evidence
+    # export after the single strict XCTest attempt (#898).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Run player smoke test
+      - name: Prepare iPhone smoke simulator
+        id: smoke_device
+        timeout-minutes: 7
         run: |
           UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
           if [ -z "$UDID" ]; then
@@ -115,6 +119,12 @@ jobs:
           # booted device itself removes the clone from the path.
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Run player smoke test
+        timeout-minutes: 35
+        env:
+          UDID: ${{ steps.smoke_device.outputs.udid }}
+        run: |
           # Single attempt, deliberately: the earlier manual retry ran
           # xcodebuild back-to-back against the same destination and the
           # second run's simulator clone was denied launch by
