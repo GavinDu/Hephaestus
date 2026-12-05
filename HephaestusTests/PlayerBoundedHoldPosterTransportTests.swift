@@ -118,6 +118,7 @@ struct PlayerBoundedHoldPosterTransportTests {
         let accepted = try #require(data)
         #expect(accepted.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
         #expect(accepted.count < 1000)
+        #expect(accepted == PosterTransportFixtureProtocol.validPNG)
     }
 
     @Test func preCancelledTaskCannotReturnImage() async {
@@ -135,6 +136,8 @@ struct PlayerBoundedHoldPosterTransportTests {
 
 /// Local in-memory transport fixture, not a published game or native UI proof.
 private final class PosterTransportFixtureProtocol: URLProtocol {
+    // 1x1 RGBA red pixel; stored zlib block with correct Adler32 and PNG chunk CRCs.
+    static let validPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AP8AAP8FAAH/+lyI0QAAAABJRU5ErkJggg==")!
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host == "cdn.example.test"
     }
@@ -143,7 +146,7 @@ private final class PosterTransportFixtureProtocol: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR9sAAAAASUVORK5CYII=")!
+        let png = Self.validPNG
         let data = url.path == "/corrupt" ? Data([0, 1, 2, 3]) : png
         let status = url.path == "/not-found" ? 404 : 200
         let mime = url.path == "/bad-mime" ? "text/html" : "image/png"
