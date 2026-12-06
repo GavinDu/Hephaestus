@@ -21,11 +21,28 @@ class NativeSingleOwnerSourceContractTests(unittest.TestCase):
         self.assertIn("milestone.stage == .rendererSubmitted", player)
         self.assertIn("currentHostMilestone?.stage == .firstInputAdmitted", player)
         handler = player.split("private func handleMetric(", 1)[1].split(
-            "private func request", 1
+            "private func sameOrigin(", 1
         )[0]
         self.assertIn("PlayerCurrentHostMilestoneProjection.permitsMetricAdmission(", handler)
         self.assertLess(handler.index("permitsMetricAdmission("),
-                        handler.index("metricSequenceGate.accept("))
+                        handler.index("PlayerAttachedMetricAdmission.accept("))
+        self.assertLess(handler.index("PlayerNativeMetricPayload.parse(body)"),
+                        handler.index("PlayerAttachedMetricAdmission.accept("))
+        for binding in ("sequences: &metricSequenceGate",
+                        "scene: &firstSceneRenderSubmissionGate",
+                        "launch: &launchLifecycle"):
+            self.assertIn(binding, handler)
+        transaction = player.split("enum PlayerAttachedMetricAdmission {", 1)[1].split(
+            "\n}\n", 1
+        )[0]
+        for check in ("nextSequences.accept(", "nextScene.accept(",
+                      "nextLaunch.sceneSubmitted()", "nextLaunch.firstInput("):
+            self.assertLess(transaction.index(check), transaction.index("sequences = nextSequences"))
+        self.assertIn("scene = nextScene", transaction)
+        self.assertIn("launch = nextLaunch", transaction)
+        self.assertNotIn("await ", transaction)
+        self.assertNotIn("Task {", transaction)
+        self.assertNotIn("metricSequenceGate.accept(", handler)
         self.assertIn("currentNativeDocumentNonce", player)
         # A source-level regression should not quietly instantiate a second
         # coordinator, JS evaluator or package transport in this host.

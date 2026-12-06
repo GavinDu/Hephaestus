@@ -86,6 +86,55 @@ struct PlayerCurrentHostMilestoneProjectionTests {
         }
     }
 
+    @Test func deferredSceneDeliveryRejectsUnboundOrRotatedCredentialScope() {
+        for iteration in 0..<160 {
+            let previous = "scope-\(iteration)"
+            let next = "scope-\(iteration + 1)"
+            #expect(PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: previous, currentFingerprint: previous))
+            #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: previous, currentFingerprint: next))
+            #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: nil, currentFingerprint: next))
+            #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+                cachedFingerprint: previous, currentFingerprint: ""))
+        }
+        #expect(!PlayerSessionCachePolicy.permitsDeferredSceneDelivery(
+            cachedFingerprint: "", currentFingerprint: ""))
+    }
+
+    @Test func deferredSceneDeliveryRechecksExactOwnerAtEffectBoundary() throws {
+        let captured = try #require(project(.sceneSubmitted,
+            documentNonce: nonce, sessionID: session))
+        let policy = PlayerCurrentHostMilestoneProjection.self
+        #expect(policy.permitsDeferredFirstSceneDelivery(captured: captured, current: captured))
+        let advanced = try #require(project(.interactive, documentNonce: nonce, sessionID: session))
+        #expect(policy.permitsDeferredFirstSceneDelivery(captured: captured, current: advanced))
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: advanced, current: captured))
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: captured, current: nil))
+        for iteration in 0..<160 {
+            let rotated = String(repeating: "b", count: 28) + String(iteration + 4096, radix: 16)
+            for current in [
+                project(.sceneSubmitted, documentNonce: rotated, sessionID: session),
+                project(.sceneSubmitted, lease: UInt64(iteration + 10), documentNonce: nonce, sessionID: session),
+                project(.sceneSubmitted, documentNonce: nonce, sessionID: "other-session"),
+                project(.sceneSubmitted, documentNonce: nonce, sessionID: session, ownsLease: false),
+                project(.documentLoaded, documentNonce: nonce, sessionID: session),
+                project(.navigationFailed, documentNonce: nonce, sessionID: session),
+                project(.webProcessTerminated, documentNonce: nonce, sessionID: session),
+                project(.detached, documentNonce: nonce, sessionID: session)
+            ] {
+                #expect(!policy.permitsDeferredFirstSceneDelivery(captured: captured, current: current))
+            }
+        }
+        let otherURL = URL(string: "https://games.example.test/player?game=game-2")!
+        let otherGame = project(.sceneSubmitted, gameID: "game-2", documentNonce: nonce,
+                                sessionID: session, playerURL: otherURL)
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: captured, current: otherGame))
+        let unproven = try #require(project(.documentLoaded))
+        #expect(!policy.permitsDeferredFirstSceneDelivery(captured: unproven, current: captured))
+    }
+
     @Test func nativeProofRejectsHostileIdentityInvalidEpochAndExpiredAttachment() {
         for iteration in 0..<160 {
             let wrong = "bad/\(iteration)"
@@ -174,5 +223,73 @@ struct PlayerCurrentHostMilestoneProjectionTests {
             gate.invalidate()
             #expect(!gate.acceptsV2(fresh))
         }
+    }
+
+    @Test func attachedMetricRejectedTransactionsLeaveAllGatesUnchanged() {
+        for iteration in 0..<160 {
+            var sequences = PlayerRuntimeMetricSequenceGate()
+            var scene = PlayerFirstSceneRenderSubmissionGate()
+            var launch = PlayerHostLaunchReducer()
+            let alreadySubmitted = launch.sceneSubmitted()
+            #expect(alreadySubmitted)
+            let inconsistent = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: iteration),
+                sequence: 100_000, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(!inconsistent)
+            #expect(sequences.highestSequenceByMetric.isEmpty)
+            #expect(!scene.accepted)
+            #expect(launch.phase == .sceneSubmitted)
+            launch.navigationStarted()
+            let invalid = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: -1),
+                sequence: 100_000, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(!invalid)
+            #expect(sequences.highestSequenceByMetric.isEmpty)
+            #expect(!scene.accepted)
+            #expect(launch.phase == .navigating)
+            let valid = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: iteration),
+                sequence: 1, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(valid)
+            let duplicate = PlayerAttachedMetricAdmission.accept(
+                payload: .firstSceneRenderSubmit(milliseconds: iteration),
+                sequence: 100_000, sequences: &sequences, scene: &scene, launch: &launch)
+            #expect(!duplicate)
+            #expect(sequences.highestSequenceByMetric["first_scene_render_submit"] == 1)
+            #expect(scene.accepted)
+            #expect(launch.phase == .sceneSubmitted)
+        }
+    }
+
+    @Test func attachedInputAndPerfRetainIndependentSequencesAndTerminalFence() {
+        var sequences = PlayerRuntimeMetricSequenceGate()
+        var scene = PlayerFirstSceneRenderSubmissionGate()
+        var launch = PlayerHostLaunchReducer()
+        let first = PlayerAttachedMetricAdmission.accept(
+            payload: .firstInput(milliseconds: 1), sequence: 3,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(first)
+        let duplicate = PlayerAttachedMetricAdmission.accept(
+            payload: .firstInput(milliseconds: 2), sequence: 99,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(!duplicate)
+        #expect(sequences.highestSequenceByMetric["first_input"] == 3)
+        let lateScene = PlayerAttachedMetricAdmission.accept(
+            payload: .firstSceneRenderSubmit(milliseconds: 5), sequence: 1,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(lateScene)
+        #expect(launch.phase == .interactive)
+        let perf = PlayerAttachedMetricAdmission.accept(
+            payload: .perfWindow(p95: 20, average: 15, count: 10), sequence: 1,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(perf)
+        let snapshot = sequences.highestSequenceByMetric
+        launch.detach()
+        let retired = PlayerAttachedMetricAdmission.accept(
+            payload: .perfWindow(p95: 20, average: 15, count: 10), sequence: 2,
+            sequences: &sequences, scene: &scene, launch: &launch)
+        #expect(!retired)
+        #expect(sequences.highestSequenceByMetric == snapshot)
+        #expect(launch.phase == .detached)
     }
 }

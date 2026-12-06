@@ -4,6 +4,21 @@ import UIKit
 
 @MainActor
 struct GridCommentsNativeButtonTests {
+    #if DEBUG
+    @Test func cancellationWitnessSeparatesCancelledEndedAndOtherWithoutUnboundedCounts() {
+        let mixed = GridCommentsCancellationWitness.summarize([.cancelled, .ended, .stationary, .began])
+        #expect(mixed.cancelled == 1)
+        #expect(mixed.ended == 1)
+        #expect(mixed.other == 2)
+        #expect(!mixed.truncated)
+        let empty = GridCommentsCancellationWitness.summarize([])
+        #expect(empty == .init())
+        let bounded = GridCommentsCancellationWitness.summarize(Array(repeating: .cancelled, count: 17))
+        #expect(bounded.cancelled == 16)
+        #expect(bounded.truncated)
+    }
+    #endif
+
     @Test func primaryActionUsesExactlyOneCurrentCallback() {
         var first = 0
         var second = 0
