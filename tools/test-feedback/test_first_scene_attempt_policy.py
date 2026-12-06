@@ -89,6 +89,51 @@ class AttemptPolicyTests(unittest.TestCase):
             self.assertEqual(self.classify(invalid),
                              {"status": "indeterminate", "attempts": []})
 
+
+    def test_explicit_early_retirement_and_later_complete_attempt(self):
+        for prefix in (
+            ("prepared",),
+            ("prepared", "receiverAttached"),
+            ("prepared", "navigationStarted"),
+            ("prepared", "navigationStarted", "navigationFinished"),
+            ("prepared", "navigationStarted", "speculativeReceived",
+             "speculativeAccepted"),
+        ):
+            with self.subTest(prefix=prefix):
+                early = [row(A, 1, stage) for stage in (*prefix, "attemptRetired")]
+                result = self.classify(early + attempt(A, 2, "sceneAccepted"))
+                self.assertEqual(result["status"], "classified")
+                self.assertEqual(result["attempts"][0],
+                                 {"outcome": "attemptRetired",
+                                  "stages": [*prefix, "attemptRetired"]})
+                self.assertEqual(result["attempts"][1]["outcome"], "sceneAccepted")
+                self.assertNotIn(A, json.dumps(result))
+
+    def test_early_retirement_does_not_relax_other_terminal_requirements(self):
+        for stage in ("watchdogTimedOut", "sceneAccepted"):
+            with self.subTest(stage=stage):
+                self.assertEqual(self.classify([row(A, 1, "prepared"), row(A, 1, stage)]),
+                                 {"status": "indeterminate", "attempts": []})
+        early = [row(A, 1, "prepared"), row(A, 1, "attemptRetired")]
+        self.assertEqual(group_attempts(early, capture_complete=False),
+                         {"status": "indeterminate", "attempts": []})
+
+    def test_early_retirement_rejects_missing_prepare_and_conflicting_events(self):
+        early = [row(A, 1, "prepared"), row(A, 1, "attemptRetired")]
+        for records in (
+            early[1:],
+            early[:1],
+            early + [row(A, 1, "attemptRetired")],
+            early + [row(A, 1, "sceneAccepted")],
+            early + [row(A, 1, "navigationStarted")],
+            early[:1] + [row(A, 1, "navigationFinished")] + early[1:],
+            early[:1] + [row(A, 1, "attachedBridgeAccepted")] + early[1:],
+            early[:1] + attempt(A, 2) + early[1:],
+        ):
+            with self.subTest(records=records):
+                self.assertEqual(self.classify(records),
+                                 {"status": "indeterminate", "attempts": []})
+
     def test_bounds_and_incomplete_capture(self):
         records = []
         for ordinal in range(1, MAX_EVENTS // 5 + 1):

@@ -14,7 +14,9 @@ class NativeMetricDispatchLeaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = SOURCE.read_text(encoding="utf-8")
-        cls.start = cls.source.index("case .firstInput(let ms):")
+        # Scope to the real Coordinator, not the pure transactional helper.
+        handler = cls.source.index("private func handleMetric(")
+        cls.start = cls.source.index("case .firstInput(let ms):", handler)
         cls.end = cls.source.index("private func sameOrigin(", cls.start)
         cls.metric_switch = cls.source[cls.start:cls.end]
 
