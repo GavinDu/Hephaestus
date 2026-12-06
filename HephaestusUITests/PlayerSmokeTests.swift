@@ -2898,6 +2898,12 @@ final class PlayerSmokeTests: XCTestCase {
             XCTFail("Both compact Search sheet actions must be reachable with keyboard.")
             return
         }
+        XCTAssertEqual(apply.label, "Search")
+        XCTAssertEqual(cancel.label, "Cancel")
+        // A5 actions must not regress to narrow circular targets that split words.
+        // Geometry is a regression signal, not a replacement for raw pixel review.
+        XCTAssertGreaterThan(apply.frame.width, apply.frame.height)
+        XCTAssertGreaterThan(cancel.frame.width, cancel.frame.height)
         print("UI_COMPACT_SEARCH_TARGETS apply=\(apply.frame) cancel=\(cancel.frame) field=\(field.frame) keyboard=\(app.keyboards.firstMatch.frame)")
         for action in [apply, cancel] {
             XCTAssertGreaterThanOrEqual(action.frame.width + 0.000001, 44)

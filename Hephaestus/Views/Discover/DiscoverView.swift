@@ -210,6 +210,10 @@ enum FeedCommittedSearchPolicy {
 /// Compact accessibility Search uses one in-content command row instead
 /// of stacking a native navigation bar, search drawer and segmented picker.
 enum CompactCommittedSearchLayoutPolicy {
+    static func stacksConfirmationActions(width: CGFloat, isAccessibilityText: Bool) -> Bool {
+        isAccessibilityText && width < 600
+    }
+
     static func usesCommandRow(isPhone: Bool, isCompactHeight: Bool,
                                isAccessibilityText: Bool, committedQuery: String) -> Bool {
         isPhone && isCompactHeight && isAccessibilityText &&
@@ -646,28 +650,41 @@ struct DiscoverView: View {
                         .onSubmit { applyCompactSearch() }
                         .frame(minWidth: 120, maxWidth: .infinity, minHeight: 48)
                         .accessibilityIdentifier("feed.landscape.searchField")
-                    HStack(spacing: 8) {
+                    // Give scaled action labels their intrinsic width before the flexible field.
+                    // At narrower accessibility widths, stack the actions in the scroll content.
+                    let stacksActions = CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(
+                        width: geometry.size.width, isAccessibilityText: discoverDynamicTypeSize.isAccessibilitySize)
+                    let actionLayout = stacksActions
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                        : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                    actionLayout {
                         Button {
                             compactSearchPresented = false
                         } label: {
                             Text("Cancel")
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
                                 .frame(minWidth: 44, minHeight: 48)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.bordered)
+                        .fixedSize(horizontal: discoverDynamicTypeSize.isAccessibilitySize, vertical: false)
                         .accessibilityIdentifier("feed.landscape.search.cancel")
                         Button(action: applyCompactSearch) {
                             Text("Search")
                                 .fontWeight(.semibold)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
                                 .frame(minWidth: 44, minHeight: 48)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderedProminent)
+                        .fixedSize(horizontal: discoverDynamicTypeSize.isAccessibilitySize, vertical: false)
                         .accessibilityIdentifier("feed.landscape.search.apply")
                     }
                     .controlSize(.large)
+                    .buttonBorderShape(.roundedRectangle)
+                    .layoutPriority(1)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
