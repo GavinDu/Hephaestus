@@ -402,6 +402,44 @@ struct HephaestusTests {
             verticalSizeClass: .regular, horizontalSizeClass: .regular, searchText: ""))
     }
 
+    @Test func compactCommittedSearchCommandRowOnlyReplacesChromeForPhoneAccessibilityLandscape() {
+        for phone in [false, true] {
+            for compact in [false, true] {
+                for accessibility in [false, true] {
+                    for query in ["", "   ", "Real title"] {
+                        #expect(CompactCommittedSearchLayoutPolicy.usesCommandRow(
+                            isPhone: phone, isCompactHeight: compact,
+                            isAccessibilityText: accessibility, committedQuery: query)
+                            == (phone && compact && accessibility && query == "Real title"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func compactSearchConfirmationActionsStackAtNarrowAccessibilityWidths() {
+        for width in [CGFloat(320), 400, 599] {
+            #expect(CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(width: width, isAccessibilityText: true))
+            #expect(!CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(width: width, isAccessibilityText: false))
+        }
+        for width in [CGFloat(600), 744, 874, 1024] {
+            #expect(!CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(width: width, isAccessibilityText: true))
+        }
+    }
+
+    @Test func compactSearchGridResetRequiresChangedExplicitNonemptyQuery() {
+        #expect(CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
+            previous: "", next: "Real title"))
+        #expect(CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
+            previous: "Old title", next: "New title"))
+        #expect(!CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
+            previous: "Real title", next: " Real title "))
+        #expect(!CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
+            previous: "Real title", next: " "))
+        #expect(!CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
+            previous: "", next: ""))
+    }
+
     @Test func arcadePulseIPadContextPanelNeverCrushesTheGameStage() {
         #expect(ForYouPageLayout.showsIPadContextPanel(
             width: 1_366, height: 1_024, isRegular: true, isAccessibilityText: false))

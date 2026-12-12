@@ -483,6 +483,18 @@ struct GameFeedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // At accessibility sizes the genuine result identity precedes decorative art.
+            // Short landscape windows must not require scrolling past the poster to identify a result.
+            if dynamicTypeSize.isAccessibilitySize {
+                Text(game.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("grid.game.title.\(game.id)")
+            }
             ZStack(alignment: .bottomLeading) {
                 LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
                     .allowsHitTesting(false)
@@ -508,6 +520,7 @@ struct GameFeedCard: View {
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
                 }
+                if !dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
                         Text("COMMUNITY GAME")
@@ -531,6 +544,7 @@ struct GameFeedCard: View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                        .accessibilityIdentifier("grid.game.title.\(game.id)")
                     if let caption = game.caption, !caption.isEmpty {
                         Text(caption).font(.subheadline).foregroundStyle(.white.opacity(0.94)).lineLimit(3)
                     }
@@ -545,9 +559,33 @@ struct GameFeedCard: View {
                     }
                 }
                 .padding(18)
+                }
             }
-            .frame(height: coverHeight)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? 160 : coverHeight)
             .clipped()
+
+            // Accessibility text must participate in scroll layout, not be
+            // clipped inside the artwork's fixed-height overlay.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 7) {
+                    if let caption = game.caption, !caption.isEmpty {
+                        Text(caption).font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let orientation = game.orientationLabel {
+                        Text(orientation).font(.caption)
+                    }
+                    if let parentID = game.remixParentID, !parentID.isEmpty {
+                        Label("Remix of another game", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    if let topics = GameFeedCardTopicPolicy.visualSummary(game.topics) {
+                        Text(topics).font(.caption)
+                            .accessibilityLabel(GameFeedCardTopicPolicy.accessibilitySummary(game.topics) ?? "")
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             // Grid cards can be half an iPhone viewport wide. Keep the
             // authentic creator name on its own line, then wrap every

@@ -2802,6 +2802,254 @@ final class PlayerSmokeTests: XCTestCase {
         capture("arcade-pulse-explicit-apply-cleared")
     }
 
+    /// #840: independent real compact-sheet confirmation, not keyboard submit.
+    @MainActor
+    func testArcadePulseIPhoneA5CompactSearchExplicitCommit() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("Compact landscape floating Search sheet is iPhone-only.")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        self.app = app
+        app.launchArguments += [
+            "-UIPreferredContentSizeCategoryName",
+            "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launch()
+        func capture(_ stage: String) {
+            let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            evidence.name = "arcade-pulse-a5-compact-search-" + stage
+            evidence.lifetime = .keepAlways
+            add(evidence)
+            let ax = XCTAttachment(string: app.debugDescription)
+            ax.name = "arcade-pulse-a5-compact-search-" + stage + "-ax"
+            ax.lifetime = .keepAlways
+            add(ax)
+        }
+        let titleElement = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "feed.page.title.")
+        ).firstMatch
+        let retry = app.buttons["Try again"].firstMatch
+        let deadline = Date().addingTimeInterval(90)
+        var lastRetry = Date.distantPast
+        while !titleElement.exists && Date() < deadline {
+            if retry.exists && retry.isHittable &&
+                Date().timeIntervalSince(lastRetry) >= 20 {
+                retry.tap()
+                lastRetry = Date()
+            }
+            _ = titleElement.waitForExistence(timeout: 3)
+        }
+        guard titleElement.exists else {
+            capture("no-real-feed")
+            XCTFail("A genuine published title is required.")
+            return
+        }
+        let title = titleElement.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { XCTFail("Missing genuine title."); return }
+        let gameID = String(titleElement.identifier.dropFirst("feed.page.title.".count))
+        guard !gameID.isEmpty else { XCTFail("Missing genuine game identity."); return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window = app.windows.firstMatch
+        let rotated = NSPredicate { _, _ in window.frame.width > window.frame.height }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: rotated, object: nil)], timeout: 12), .completed)
+        XCTAssertEqual(titleElement.label.trimmingCharacters(in: .whitespacesAndNewlines), title)
+        let open = app.buttons["feed.landscape.search"].firstMatch
+        guard open.waitForExistence(timeout: 10) && open.isHittable else {
+            capture("missing-entry")
+            XCTFail("Actual compact Search action must be reachable.")
+            return
+        }
+        open.tap()
+        let field = app.textFields["feed.landscape.searchField"].firstMatch
+        let apply = app.buttons["feed.landscape.search.apply"].firstMatch
+        let cancel = app.buttons["feed.landscape.search.cancel"].firstMatch
+        guard field.waitForExistence(timeout: 10) && field.isHittable else {
+            capture("missing-field")
+            XCTFail("Actual compact Search field must be reachable.")
+            return
+        }
+        field.tap()
+        var expected = ""
+        for (index, word) in title.components(separatedBy: " ").enumerated() {
+            let segment = index == 0 ? word : " " + word
+            expected += segment
+            guard field.exists && field.isHittable && app.keyboards.firstMatch.exists else {
+                capture("focus-lost-\(index)")
+                XCTFail("Compact Search lost keyboard ownership.")
+                return
+            }
+            field.typeText(segment)
+            let exact = expected
+            let match = NSPredicate { _, _ in field.value as? String == exact }
+            guard XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                predicate: match, object: nil)], timeout: 5) == .completed else {
+                capture("draft-diverged-\(index)")
+                XCTFail("Genuine title draft diverged; no replacement input.")
+                return
+            }
+        }
+        capture("before-confirmation")
+        XCTAssertEqual(field.value as? String, title)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        guard apply.exists && apply.isHittable && cancel.exists && cancel.isHittable else {
+            XCTFail("Both compact Search sheet actions must be reachable with keyboard.")
+            return
+        }
+        XCTAssertEqual(apply.label, "Search")
+        XCTAssertEqual(cancel.label, "Cancel")
+        // A5 actions must not regress to narrow circular targets that split words.
+        // Geometry is a regression signal, not a replacement for raw pixel review.
+        XCTAssertGreaterThan(apply.frame.width, apply.frame.height)
+        XCTAssertGreaterThan(cancel.frame.width, cancel.frame.height)
+        print("UI_COMPACT_SEARCH_TARGETS apply=\(apply.frame) cancel=\(cancel.frame) field=\(field.frame) keyboard=\(app.keyboards.firstMatch.frame)")
+        for action in [apply, cancel] {
+            XCTAssertGreaterThanOrEqual(action.frame.width + 0.000001, 44)
+            XCTAssertGreaterThanOrEqual(action.frame.height + 0.000001, 44)
+            XCTAssertTrue(window.frame.insetBy(dx: -0.001, dy: -0.001).contains(action.frame))
+        }
+        XCTAssertFalse(apply.frame.intersects(cancel.frame))
+        XCTAssertFalse(apply.frame.intersects(field.frame))
+        XCTAssertFalse(cancel.frame.intersects(field.frame))
+        XCTAssertFalse(apply.frame.intersects(app.keyboards.firstMatch.frame))
+        XCTAssertFalse(cancel.frame.intersects(app.keyboards.firstMatch.frame))
+        apply.tap()
+        let grid = app.scrollViews["feed.grid.scroll"].firstMatch
+        let clear = app.buttons["feed.grid.clearSearch"].firstMatch
+        let committed = NSPredicate { _, _ in
+            !field.exists && !app.keyboards.firstMatch.exists && grid.exists && clear.exists
+        }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: committed, object: nil)], timeout: 12)
+        capture("after-confirmation")
+        print("UI_COMPACT_SEARCH_RESULT field=\(field.exists) keyboard=\(app.keyboards.firstMatch.exists) grid=\(grid.exists) clear=\(clear.exists)")
+        guard result == .completed else { XCTFail("Explicit confirmation did not commit."); return }
+        XCTAssertFalse(app.buttons["feed.grid.applySearch"].firstMatch.exists)
+        // #878: the observed 137pt of a 402pt window was not a usable
+        // accessibility results viewport. Require a materially larger
+        // share on this real compact iPhone test, not just a mounted grid.
+        XCTAssertGreaterThanOrEqual(grid.frame.height, window.frame.height * 0.45,
+                                    "Compact A5 results should occupy at least 45% of the window.")
+        let commandActions = [
+            app.buttons["feed.landscape.scope"].firstMatch,
+            app.buttons["feed.landscape.search"].firstMatch,
+            app.buttons["feed.landscape.more"].firstMatch,
+            clear
+        ]
+        for action in commandActions {
+            XCTAssertTrue(action.exists && action.isHittable,
+                          "Compact Search command must remain reachable.")
+            XCTAssertGreaterThanOrEqual(action.frame.width + 0.000001, 44)
+            XCTAssertGreaterThanOrEqual(action.frame.height + 0.000001, 44)
+            XCTAssertFalse(action.frame.intersects(grid.frame),
+                           "Command row must not overlay search results.")
+        }
+        let matching = grid.staticTexts["grid.game.title." + gameID].firstMatch
+        func dragSearchGrid(_ upward: Bool) -> Bool {
+            let frame = grid.frame
+            let viewport = window.frame
+            // Floating tab bars may report a container spanning the viewport.
+            // Exclude actual interactive controls in both axes, not the container.
+            let visible = frame.intersection(viewport).insetBy(dx: 12, dy: 12)
+            let obstacles = app.tabBars.buttons.allElementsBoundByIndex
+                .filter { $0.exists && $0.isHittable }
+                .map { $0.frame.insetBy(dx: -18, dy: -18) }
+            print("UI_COMPACT_SEARCH_SCROLL grid=\(frame) window=\(viewport) obstacles=\(obstacles)")
+            guard !visible.isNull && visible.width > 0 && visible.height > 60 else {
+                capture("no-safe-scroll-area")
+                XCTFail("No usable visible Search grid scroll area.")
+                return false
+            }
+            // Partition the visible width at every obstacle edge. Each open
+            // interval has a constant set of vertical obstructions; its midpoint
+            // represents that entire interval, including the outer side lanes.
+            let edges = ([visible.minX, visible.maxX] + obstacles.flatMap {
+                [max(visible.minX, min(visible.maxX, $0.minX)),
+                 max(visible.minX, min(visible.maxX, $0.maxX))]
+            }).sorted()
+            let candidates = zip(edges, edges.dropFirst()).compactMap { left, right -> CGFloat? in
+                guard right - left >= 24 else { return nil }
+                return (left + right) / 2
+            }
+            var corridor: (x: CGFloat, top: CGFloat, bottom: CGFloat)?
+            for x in candidates {
+                var intervals = [(visible.minY, visible.maxY)]
+                for obstacle in obstacles where x >= obstacle.minX && x <= obstacle.maxX {
+                    intervals = intervals.flatMap { interval -> [(CGFloat, CGFloat)] in
+                        if obstacle.maxY <= interval.0 || obstacle.minY >= interval.1 { return [interval] }
+                        return [(interval.0, min(interval.1, obstacle.minY)),
+                                (max(interval.0, obstacle.maxY), interval.1)].filter { $0.1 > $0.0 }
+                    }
+                }
+                for interval in intervals where interval.1 - interval.0 > 60 {
+                    if corridor == nil || interval.1 - interval.0 > corridor!.bottom - corridor!.top {
+                        corridor = (x, interval.0, interval.1)
+                    }
+                }
+            }
+            guard let corridor else {
+                capture("no-safe-scroll-area")
+                XCTFail("No usable Search grid scroll area clear of floating tab controls.")
+                return false
+            }
+            let center = (corridor.top + corridor.bottom) / 2
+            let distance = min((corridor.bottom - corridor.top) / 3, 65)
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            let start = origin.withOffset(CGVector(dx: corridor.x - viewport.minX,
+                                                     dy: center - viewport.minY + (upward ? distance : -distance)))
+            let finish = origin.withOffset(CGVector(dx: corridor.x - viewport.minX,
+                                                      dy: center - viewport.minY + (upward ? -distance : distance)))
+            start.press(forDuration: 0.12, thenDragTo: finish)
+            guard app.tabBars.buttons["Discover"].firstMatch.isSelected && grid.exists else {
+                capture("scroll-left-discover")
+                XCTFail("Search scroll must not activate a different tab.")
+                return false
+            }
+            return true
+        }
+        // The exact matching title can already be ABOVE the short viewport
+        // after a drag (#840, job 142433509385). A one-way search then moves
+        // it farther away. Use the real AX frame to choose direction; do not
+        // substitute a different result or relax the hittability requirement.
+        for attempt in 0..<12 {
+            if matching.exists && matching.isHittable { break }
+            let visible = grid.frame.intersection(window.frame)
+            let targetFrame = matching.exists ? matching.frame : .null
+            let hasTargetGeometry = !targetFrame.isNull && !targetFrame.isEmpty
+            let scrollUp = hasTargetGeometry && !visible.isNull
+                ? targetFrame.midY >= visible.midY
+                : attempt < 6
+            print("UI_COMPACT_SEARCH_SEEK attempt=\(attempt) target=\(targetFrame) visible=\(visible) upward=\(scrollUp)")
+            guard dragSearchGrid(scrollUp) else { return }
+        }
+        capture("matching-result")
+        print("UI_COMPACT_SEARCH_TITLE exists=\(matching.exists) hittable=\(matching.isHittable) frame=\(matching.frame) grid=\(grid.frame)")
+        guard matching.exists && matching.isHittable else {
+            XCTFail("The same genuine game title must be reachable in the filtered grid.")
+            return
+        }
+        XCTAssertEqual(matching.label.trimmingCharacters(in: .whitespacesAndNewlines), title)
+        XCTAssertTrue(matching.frame.intersects(window.frame))
+        for _ in 0..<8 {
+            if clear.exists && clear.isHittable { break }
+            guard dragSearchGrid(false) else { return }
+        }
+        guard clear.exists && clear.isHittable else {
+            capture("missing-clear")
+            XCTFail("Committed query Clear must remain reachable.")
+            return
+        }
+        XCTAssertGreaterThanOrEqual(clear.frame.width + 0.000001, 44)
+        XCTAssertGreaterThanOrEqual(clear.frame.height + 0.000001, 44)
+        capture("before-clear")
+        clear.tap()
+        XCTAssertTrue(titleElement.waitForExistence(timeout: 12))
+        XCTAssertFalse(clear.exists)
+        capture("after-clear")
+    }
+
     @MainActor
     func testArcadePulseGameGridSocialActionsHaveTrue44ptTargets() throws {
         XCUIDevice.shared.orientation = .portrait

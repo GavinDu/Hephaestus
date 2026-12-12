@@ -207,9 +207,28 @@ enum FeedCommittedSearchPolicy {
     }
 }
 
+/// Compact accessibility Search uses one in-content command row instead
+/// of stacking a native navigation bar, search drawer and segmented picker.
+enum CompactCommittedSearchLayoutPolicy {
+    static func stacksConfirmationActions(width: CGFloat, isAccessibilityText: Bool) -> Bool {
+        isAccessibilityText && width < 600
+    }
+
+    static func usesCommandRow(isPhone: Bool, isCompactHeight: Bool,
+                               isAccessibilityText: Bool, committedQuery: String) -> Bool {
+        isPhone && isCompactHeight && isAccessibilityText &&
+            !committedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func resetsGridOnExplicitCommit(previous: String, next: String) -> Bool {
+        let old = previous.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new = next.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !new.isEmpty && old != new
+    }
+}
+
 /// Keep the native search drawer out of compact iPhone landscape's tiny
-/// media viewport. The floating 44pt search button opens an actual sheet,
-/// while search results return to the standard native searchable grid.
+/// media and accessibility Search results viewports.
 private struct FeedSearchVisibilityModifier: ViewModifier {
     @Binding var text: String
     let hidesNativeSearch: Bool
@@ -358,6 +377,8 @@ struct DiscoverView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var discoverDynamicTypeSize
+    @State private var compactSearchCommitRevision = 0
     @State private var selectedFeed: SocialFeedScope = .forYou
     @State private var compactSearchPresented = false
     @State private var compactSearchDraft = ""
@@ -450,6 +471,14 @@ struct DiscoverView: View {
             searchText: activeSearchQuery)
     }
 
+    private var usesCompactSearchResults: Bool {
+        CompactCommittedSearchLayoutPolicy.usesCommandRow(
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone,
+            isCompactHeight: verticalSizeClass == .compact,
+            isAccessibilityText: discoverDynamicTypeSize.isAccessibilitySize,
+            committedQuery: committedSearchQuery)
+    }
+
     /// Compact phone landscape floats critical controls over the media stage.
     /// The app's bottom tab bar still provides Create, Library and Profile.
     private var usesCompactLandscapeOverlay: Bool {
@@ -475,10 +504,16 @@ struct DiscoverView: View {
                     }
                 }
             } label: {
-                Label(selectedFeed.title, systemImage: "rectangle.stack")
-                    .font(.caption.weight(.bold))
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 10)
+                if usesCompactSearchResults {
+                    Image(systemName: "rectangle.stack")
+                        .frame(width: 48, height: 48)
+                        .accessibilityLabel("Social feed: \(selectedFeed.title). Change feed")
+                } else {
+                    Label(selectedFeed.title, systemImage: "rectangle.stack")
+                        .font(.caption.weight(.bold))
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 10)
+                }
             }
             .accessibilityIdentifier("feed.landscape.scope")
             Button {
@@ -502,6 +537,18 @@ struct DiscoverView: View {
             }
             .accessibilityLabel("More feed controls")
             .accessibilityIdentifier("feed.landscape.more")
+            if usesCompactSearchResults {
+                Button {
+                    searchText = ""
+                    committedSearchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle")
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("feed.grid.clearSearch")
+            }
         }
         .foregroundStyle(.white)
         .background(.black.opacity(0.72), in: Capsule())
@@ -584,30 +631,77 @@ struct DiscoverView: View {
         .presentationDetents([.large])
     }
 
+    /// Keep the input and both confirmation actions in the sheet content.
+    /// Compact-height navigation bars can compress a 44pt label to a 36pt
+    /// native toolbar target (observed on iPhone Accessibility5, #840).
     private var compactSearchSheet: some View {
-        NavigationStack {
-            Form {
-                TextField("Find a game", text: $compactSearchDraft)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit { applyCompactSearch() }
-                    .accessibilityIdentifier("feed.landscape.searchField")
-            }
-            .navigationTitle("Search games")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { compactSearchPresented = false }
+        GeometryReader { geometry in
+            ScrollView {
+                // A single row fits above the landscape keyboard. A shared
+                // layout identity preserves the real draft on rotation.
+                let layout = geometry.size.width >= 600
+                    ? AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                layout {
+                    TextField("Find a game", text: $compactSearchDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .onSubmit { applyCompactSearch() }
+                        .frame(minWidth: 120, maxWidth: .infinity, minHeight: 48)
+                        .accessibilityIdentifier("feed.landscape.searchField")
+                    // Give scaled action labels their intrinsic width before the flexible field.
+                    // At narrower accessibility widths, stack the actions in the scroll content.
+                    let stacksActions = CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(
+                        width: geometry.size.width, isAccessibilityText: discoverDynamicTypeSize.isAccessibilitySize)
+                    let actionLayout = stacksActions
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                        : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                    actionLayout {
+                        Button {
+                            compactSearchPresented = false
+                        } label: {
+                            Text("Cancel")
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 44, minHeight: 48)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .fixedSize(horizontal: discoverDynamicTypeSize.isAccessibilitySize, vertical: false)
+                        .accessibilityIdentifier("feed.landscape.search.cancel")
+                        Button(action: applyCompactSearch) {
+                            Text("Search")
+                                .fontWeight(.semibold)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .frame(minWidth: 44, minHeight: 48)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .fixedSize(horizontal: discoverDynamicTypeSize.isAccessibilitySize, vertical: false)
+                        .accessibilityIdentifier("feed.landscape.search.apply")
+                    }
+                    .controlSize(.large)
+                    .buttonBorderShape(.roundedRectangle)
+                    .layoutPriority(1)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Search") { applyCompactSearch() }
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.never)
         }
     }
 
     private func applyCompactSearch() {
-        searchText = compactSearchDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        committedSearchQuery = searchText
+        let next = compactSearchDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
+            previous: committedSearchQuery, next: next) {
+            compactSearchCommitRevision &+= 1
+        }
+        searchText = next
+        committedSearchQuery = next
         compactSearchPresented = false
     }
 
@@ -616,7 +710,12 @@ struct DiscoverView: View {
     /// sheet/cover modifiers together timed out the compiler.
     private var feedContent: some View {
         VStack(spacing: 0) {
-                if !usesCompactFeedScopeMenu {
+                if usesCompactSearchResults {
+                    compactLandscapeOverlay
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                } else if !usesCompactFeedScopeMenu {
                     Picker("Feed", selection: $selectedFeed) {
                         ForEach(SocialFeedScope.allCases) { scope in
                             Text(scope.title).tag(scope)
@@ -661,30 +760,11 @@ struct DiscoverView: View {
                 } else {
                     ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    // Keep real loading/error actions reachable at Accessibility XXXL.
-                    // A decorative hero above a failed request previously pushed Retry
-                    // below the iPhone viewport, leaving the feed unusable.
-                    if !games.isEmpty || (!isLoading && errorMessage == nil) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("PLAYABLE STORIES", systemImage: "sparkles")
-                            .font(.caption.weight(.bold))
-                            .tracking(1.2)
-                            .foregroundStyle(.purple)
-                        Text("A little world, made by someone.")
-                            .font(.system(size: 27, weight: .bold, design: .rounded))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Discover tiny games, play a round, and save the ones you want to revisit.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.vertical, 6)
-                        .accessibilityElement(children: .combine)
-                    }
-
-                    // A real title query must survive UIKit's native
-                    // search drawer collapse until explicit user clearing.
-                    if !activeSearchQuery.isEmpty {
+                    // Put the committed-query actions before decorative content.
+                    // A compact A5 grid can exist while the lazy Clear row below
+                    // the oversized hero is not mounted. Keep one real owner.
+                    // Retain the query until explicit user clearing.
+                    if !activeSearchQuery.isEmpty && !usesCompactSearchResults {
                         HStack(spacing: 12) {
                             if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                searchText.trimmingCharacters(in: .whitespacesAndNewlines) != committedSearchQuery {
@@ -709,6 +789,28 @@ struct DiscoverView: View {
                             }
                             .accessibilityIdentifier("feed.grid.clearSearch")
                         }
+                    }
+
+                    // Keep real loading/error actions reachable at Accessibility XXXL.
+                    // A decorative hero above a failed request previously pushed Retry
+                    // below the iPhone viewport, leaving the feed unusable.
+                    if !(verticalSizeClass == .compact && !activeSearchQuery.isEmpty),
+                       !games.isEmpty || (!isLoading && errorMessage == nil) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("PLAYABLE STORIES", systemImage: "sparkles")
+                            .font(.caption.weight(.bold))
+                            .tracking(1.2)
+                            .foregroundStyle(.purple)
+                        Text("A little world, made by someone.")
+                            .font(.system(size: 27, weight: .bold, design: .rounded))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Discover tiny games, play a round, and save the ones you want to revisit.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
                     }
 
                     if isLoading && games.isEmpty {
@@ -912,6 +1014,7 @@ struct DiscoverView: View {
                         // Real filtered grid ScrollView owner after rotation:
                         // never swipe the floating native tab bar.
                         .accessibilityIdentifier("feed.grid.scroll")
+                        .id(compactSearchCommitRevision)
                     }
                 }
             // This observer remains active when compact landscape hides
@@ -933,9 +1036,9 @@ struct DiscoverView: View {
             .preferredColorScheme(.dark)
             .navigationTitle(usesCompactFeedScopeMenu ? selectedFeed.title : "Discover")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(usesCompactLandscapeOverlay ? .hidden : .visible, for: .navigationBar)
+            .toolbar((usesCompactLandscapeOverlay || usesCompactSearchResults) ? .hidden : .visible, for: .navigationBar)
             .modifier(FeedSearchVisibilityModifier(
-                text: $searchText, hidesNativeSearch: usesCompactLandscapeOverlay,
+                text: $searchText, hidesNativeSearch: usesCompactLandscapeOverlay || usesCompactSearchResults,
                 onSubmitSearch: commitDiscoverSearch))
             .toolbar {
                 if usesCompactFeedScopeMenu {
