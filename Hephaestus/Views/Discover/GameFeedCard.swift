@@ -139,6 +139,9 @@ final class GridCommentsTrackingButton: UIButton {
         var activeScrollPans = 0
         var scrollingAncestors = 0
         var terminalCancellingRecognizers = 0
+        var cancellingRecognizers = 0
+        var delayingRecognizers = 0
+        var observedRecognizers = 0
         var recognizerBudget = 64
         var recognizersTruncated = false
         while let view = ancestor, depth < 16 {
@@ -146,12 +149,18 @@ final class GridCommentsTrackingButton: UIButton {
             if recognizers.count > recognizerBudget { recognizersTruncated = true }
             for recognizer in recognizers.prefix(recognizerBudget) {
                 recognizerBudget -= 1
+                observedRecognizers += 1
                 if recognizer.state == .began || recognizer.state == .changed {
                     activeGestures += 1
                 }
-                if recognizer.cancelsTouchesInView &&
-                    (recognizer.state == .ended || recognizer.state == .cancelled) {
-                    terminalCancellingRecognizers += 1
+                if recognizer.cancelsTouchesInView {
+                    cancellingRecognizers += 1
+                    if recognizer.state == .ended || recognizer.state == .cancelled {
+                        terminalCancellingRecognizers += 1
+                    }
+                }
+                if recognizer.delaysTouchesBegan || recognizer.delaysTouchesEnded {
+                    delayingRecognizers += 1
                 }
             }
             if let scroll = view as? UIScrollView {
@@ -166,7 +175,16 @@ final class GridCommentsTrackingButton: UIButton {
             ancestor = view.superview
             depth += 1
         }
-        let attached = window != nil
+        let currentWindow = window
+        let attached = currentWindow != nil
+        let keyWindow = currentWindow?.isKeyWindow ?? false
+        let appActive = UIApplication.shared.applicationState == .active
+        let enabled = isEnabled
+        let interactionEnabled = isUserInteractionEnabled
+        let hidden = isHidden
+        let visibleAlpha = alpha > 0.01
+        let tracking = isTracking
+        let highlighted = isHighlighted
         let localTouches = event?.touches(for: self)
         let phases = GridCommentsCancellationWitness.summarize(
             localTouches.map { Array($0.prefix(17)).map { $0.phase } } ?? [])
@@ -175,6 +193,8 @@ final class GridCommentsTrackingButton: UIButton {
         let truncated = phases.truncated || recognizersTruncated || ancestor != nil
         Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
             .notice("UI_GRID_COMMENTS_CANCEL_WITNESS event=\(eventPresent, privacy: .public) localTouches=\(localTouchesPresent, privacy: .public) cancelled=\(phases.cancelled, privacy: .public) ended=\(phases.ended, privacy: .public) other=\(phases.other, privacy: .public) terminalCancellingRecognizers=\(terminalCancellingRecognizers, privacy: .public) truncated=\(truncated, privacy: .public)")
+        Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
+            .notice("UI_GRID_COMMENTS_CANCEL_CONTEXT attached=\(attached, privacy: .public) keyWindow=\(keyWindow, privacy: .public) appActive=\(appActive, privacy: .public) enabled=\(enabled, privacy: .public) interactionEnabled=\(interactionEnabled, privacy: .public) hidden=\(hidden, privacy: .public) visibleAlpha=\(visibleAlpha, privacy: .public) tracking=\(tracking, privacy: .public) highlighted=\(highlighted, privacy: .public) recognizers=\(observedRecognizers, privacy: .public) cancellingRecognizers=\(cancellingRecognizers, privacy: .public) delayingRecognizers=\(delayingRecognizers, privacy: .public)")
         Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
             .notice("UI_GRID_COMMENTS_NATIVE_CANCEL attached=\(attached, privacy: .public) activeGestures=\(activeGestures, privacy: .public) activeScrollPans=\(activeScrollPans, privacy: .public) scrollingAncestors=\(scrollingAncestors, privacy: .public)")
         #endif
@@ -235,11 +255,23 @@ struct GridCommentsNativeButton: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> GridCommentsTrackingButton {
-        Self.makeControl(coordinator: context.coordinator)
+        let button = Self.makeControl(coordinator: context.coordinator)
+        #if DEBUG
+        Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
+            .notice("UI_GRID_COMMENTS_REPRESENTABLE_MAKE")
+        #endif
+        return button
     }
 
     func updateUIView(_ uiView: GridCommentsTrackingButton, context: Context) {
         context.coordinator.action = action
+        #if DEBUG
+        if uiView.isTracking || uiView.isHighlighted {
+            let attached = uiView.window != nil
+            Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
+                .notice("UI_GRID_COMMENTS_REPRESENTABLE_UPDATE_DURING_TOUCH attached=\(attached, privacy: .public) tracking=\(uiView.isTracking, privacy: .public) highlighted=\(uiView.isHighlighted, privacy: .public) enabled=\(uiView.isEnabled, privacy: .public)")
+        }
+        #endif
     }
 
     static func dismantleUIView(_ uiView: GridCommentsTrackingButton,
