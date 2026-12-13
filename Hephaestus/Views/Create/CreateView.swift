@@ -580,7 +580,7 @@ struct CreateView: View {
 
                     List {
                         Section("Elements found") {
-                            ForEach(result.elements, id: \.name) { el in
+                            ForEach(result.elements) { el in
                                 HStack {
                                     Text(el.name)
                                     Spacer()
@@ -614,7 +614,7 @@ struct CreateView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     Section("Elements found") {
-                        ForEach(result.elements, id: \.name) { el in
+                        ForEach(result.elements) { el in
                             HStack {
                                 Text(el.name)
                                 Spacer()
