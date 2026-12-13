@@ -1,5 +1,8 @@
 # Pending implementation backlog
 
+> **Priority update 2026-12-13.** The active top-priority epic is [Real Generation v1](https://github.com/GavinDu/html5-game-generator/blob/main/docs/EPIC_REAL_GENERATION_V1.md): the generation pipeline is still entirely stubbed. Replay attestation, verified-run provenance and native first-scene evidence work are **frozen** under that epic's freeze policy. After the epic, the order is #10 identity, then durable content storage with #16 moderation, then the feed items (#55, #18, #61).
+> The 10-27 entry for #10 is stale. Sign in with Apple is now wired end to end (`POST /v1/auth/apple` on the backend, `SignInWithAppleButton` in `ProfileView`), and session tokens carry an expiry. Re-audit what remains, likely revocation and cross-user authorization coverage, before closing #10.
+
 Last reconciled: 2026-10-27. This is a status ledger, not a claim that every item is production-ready.
 
 Reconciled 2026-10-27 in priority order (P0 → P1 → P2 → P3, then the #62 epic). Issue #60 was verified against its acceptance criteria and closed; the rest below record what is done, what remains, and what is blocked on a decision, a device, or another system. Nothing here was closed on the basis of a UI alone.

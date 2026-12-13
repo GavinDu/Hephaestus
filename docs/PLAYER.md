@@ -1,6 +1,6 @@
 # Player architecture and runtime contract
 
-## Current runtime: PixiJS + Rapier in a bridgeless WKWebView
+## Current runtime: PixiJS + Rapier in a WKWebView with no general native-control bridge
 
 The iOS app hosts the backend-served player page at `/player?game={id}&quality={auto|high|low}` in a `WKWebView`. PixiJS renders the scene and Rapier provides physics. The backend serves the canonical Game Package and assets; the runtime interprets Game IR as declarative data.
 
