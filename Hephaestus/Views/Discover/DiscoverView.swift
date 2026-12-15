@@ -390,6 +390,7 @@ struct DiscoverView: View {
     @State private var paginationEpoch = 0
     @State private var loadMoreError: String?
     @State private var commentsGame: FeedGame?
+    @State private var remixGame: FeedGame?
     @State private var detailGame: FeedGame?
     @State private var reportingGame: FeedGame?
     @State private var profileRequest: CreatorProfileRequest?
@@ -1044,7 +1045,8 @@ struct DiscoverView: View {
                             ) {
                                 Task { await loadMore() }
                             }
-                        }
+                        },
+                        onRemix: { remixGame = $0 }
                     )
     }
 
@@ -1195,6 +1197,9 @@ struct DiscoverView: View {
                 #if DEBUG
                 arcadePulseCreatorDiagnostics.notice("UI_CREATOR_COMPACT_MORE_HOST_PRESENTED=\(presented, privacy: .public)")
                 #endif
+            }
+            .sheet(item: $remixGame) { game in
+                RemixSheet(parent: game)
             }
             .sheet(item: $commentsGame) { game in
                 CommentsSheet(game: game)
@@ -2693,7 +2698,7 @@ private struct ForYouActionsRequest: Identifiable {
 /// A second destination must start after the native Actions sheet dismisses.
 /// No timer-based handoff and no network write on a superseded game or viewer.
 private enum ForYouDeferredAction {
-    case save, like, comments, details, report, notInterested, blockCreator
+    case save, like, comments, details, report, notInterested, blockCreator, remix
 }
 
 private struct ForYouDeferredRequest {
@@ -2716,6 +2721,7 @@ private struct ForYouGameActionsSheet: View {
     let onReport: () -> Void
     let onNotInterested: () -> Void
     let onBlockCreator: () -> Void
+    let onRemix: () -> Void
 
     var body: some View {
         NavigationStack {
@@ -2758,6 +2764,13 @@ private struct ForYouGameActionsSheet: View {
                         Button("Block creator", role: .destructive,
                                action: onBlockCreator)
                     }
+                }
+                // Last, so the existing rows keep their places at large
+                // text sizes.
+                Section("Make your own") {
+                    Button("Remix this game", systemImage: "arrow.triangle.2.circlepath",
+                           action: onRemix)
+                        .accessibilityIdentifier("feed.actions.remix")
                 }
             }
             .environment(\.defaultMinListRowHeight, 44)
@@ -2808,6 +2821,7 @@ private struct ForYouPagerView: View {
     let onOpenDetails: (FeedGame) -> Void
     let onImpression: (FeedGame) -> Void
     let onNearEnd: () -> Void
+    var onRemix: (FeedGame) -> Void = { _ in }
 
     /// Full-bleed pages serve all non-search social feeds, with the compact
     /// card reserved for search results and empty/error states.
@@ -2906,6 +2920,7 @@ private struct ForYouPagerView: View {
             ) {
                 onBlockCreator(game)
             }
+        case .remix: onRemix(game)
         }
     }
 
@@ -3074,7 +3089,8 @@ private struct ForYouPagerView: View {
                     onOpenDetails: { queueAction(request, .details) },
                     onReport: { queueAction(request, .report) },
                     onNotInterested: { queueAction(request, .notInterested) },
-                    onBlockCreator: { queueAction(request, .blockCreator) }
+                    onBlockCreator: { queueAction(request, .blockCreator) },
+                    onRemix: { queueAction(request, .remix) }
                 )
                 .onAppear { actionsLease.mount(request.id, activeID: activeActions?.id) }
             } else {
@@ -3695,7 +3711,9 @@ private struct CreatorProfileSheet: View {
                                         .frame(width: 64, height: 64)
                                         .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Text(profile.creator_id)
+                                        Text(CommentAuthorLabelPolicy.creatorTitle(
+                                            creatorID: profile.creator_id,
+                                            displayName: profile.display_name))
                                             .font(.system(.title2, design: .rounded).weight(.bold))
                                             .lineLimit(2)
                                             .minimumScaleFactor(0.8)
@@ -3990,6 +4008,8 @@ private struct CreatorProfileSheet: View {
                 isPostWriteConfirmation: confirmingFollow
             ) else { return }
             profile = fetched
+            CreatorNameDirectory.shared.remember(
+                userID: fetched.creator_id, displayName: fetched.display_name)
             // A read replica may return the PREVIOUS state immediately
             // after an acknowledged Follow POST. Keep its genuine games
             // visible but do not claim the mutation is confirmed or enable
@@ -4294,6 +4314,7 @@ enum CommentsHeaderTitleLayout {
 
 private struct CommentsSheet: View {
     let game: FeedGame
+    @ObservedObject private var names = CreatorNameDirectory.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var comments: [SocialComment] = []
@@ -4388,7 +4409,10 @@ private struct CommentsSheet: View {
                                 .frame(width: 32, height: 32)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(comment.user_id)
+                                Text(CommentAuthorLabelPolicy.label(
+                                    userID: comment.user_id,
+                                    viewerID: BackendConfig.currentUserID,
+                                    displayName: names.displayName(for: comment.user_id)))
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(ArcadePulseTheme.neonMagenta)
                                 Text(comment.body)
@@ -4550,6 +4574,7 @@ private struct CommentsSheet: View {
                 return
             }
             comments = loaded
+            Task { await names.resolve(loaded.map(\.user_id)) }
             // A new GET after the DELETE settles reflects server deletion status; only then may
             // the user decide to retry deletion of a still-existing comment.
             unconfirmedDeletionIDs.removeAll()

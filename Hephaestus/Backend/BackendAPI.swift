@@ -266,6 +266,10 @@ struct SocialComment: Decodable, Identifiable {
 
 struct CreatorProfile: Decodable {
     var creator_id: String
+    /// Name the creator chose (PUT /v1/users/me/profile). Empty or missing
+    /// until they set one; callers fall back to an honest generic label.
+    var display_name: String?
+    var avatar_url: String?
     var posts: [FeedGame]
     var post_count: Int
     var follower_count: Int
@@ -800,7 +804,7 @@ final class BackendAPI: ObservableObject {
     private struct CommentsResponse: Decodable { var comments: [SocialComment] }
     private struct CommentResponse: Decodable { var comment: SocialComment }
     private struct PostResponse: Decodable { var post: FeedGame }
-    private struct PublishBody: Encodable { var caption: String; var topics: [String]; var remix_parent_id: String? }
+    private struct PublishBody: Encodable { var caption: String; var topics: [String]; var remix_parent_id: String?; var allow_remixes: Bool }
     private struct ReactionBody: Encodable { var reaction: String }
     private struct CommentBody: Encodable { var body: String }
     private struct ReportBody: Encodable { var reason: String }
@@ -1089,8 +1093,10 @@ final class BackendAPI: ObservableObject {
         return try await send(CreatorDiscoveryResponse.self, request)
     }
 
-    func publishPost(gameID: String, caption: String, topics: [String], remixParentID: String? = nil) async throws -> FeedGame {
-        let body = PublishBody(caption: caption, topics: topics, remix_parent_id: remixParentID)
+    func publishPost(gameID: String, caption: String, topics: [String], remixParentID: String? = nil,
+                     allowRemixes: Bool = false) async throws -> FeedGame {
+        let body = PublishBody(caption: caption, topics: topics, remix_parent_id: remixParentID,
+                               allow_remixes: allowRemixes)
         let req = try makeRequest("v1/games/\(gameID)/publish", method: "POST", body: body)
         return try await send(PostResponse.self, req).post
     }
@@ -1179,6 +1185,47 @@ final class BackendAPI: ObservableObject {
     }
 
     struct EmptyBody: Encodable {}
+
+    // MARK: - Your profile and remix
+
+    /// The signed-in creator's own name. The server answers with an empty
+    /// name until one is set.
+    func fetchMyProfile() async throws -> MyProfile {
+        let req = try makeRequest("v1/users/me/profile")
+        return try await send(MyProfile.self, req)
+    }
+
+    /// Sets the public name shown on the creator's games and comments.
+    func updateMyProfile(displayName: String) async throws -> MyProfile {
+        guard let name = DisplayNamePolicy.normalized(displayName) else {
+            throw APIError.invalidInput(DisplayNamePolicy.invalidMessage)
+        }
+        // PUT replaces both fields; keep an avatar set elsewhere.
+        let avatar = (try? await fetchMyProfile())?.avatar_url ?? ""
+        let req = try makeRequest("v1/users/me/profile", method: "PUT",
+                                  body: MyProfileBody(display_name: name, avatar_url: avatar))
+        return try await send(MyProfile.self, req)
+    }
+
+    /// Advisory preflight; POST /v1/games checks the same policy again.
+    func fetchRemixEligibility(gameID: String) async throws -> RemixEligibility {
+        guard PublishedGameIDPolicy.valid(gameID) else {
+            throw APIError.invalidInput("Invalid game identifier.")
+        }
+        let req = try makeRequest("v1/games/\(gameID)/remix-eligibility")
+        return try await send(RemixEligibility.self, req)
+    }
+
+    /// Starts a private remix of a published game. The backend keeps the
+    /// parent's gameplay and records the lineage.
+    func createRemix(parentGameID: String) async throws -> CreateGameResponse {
+        guard PublishedGameIDPolicy.valid(parentGameID) else {
+            throw APIError.invalidInput("Invalid game identifier.")
+        }
+        let body = RemixGameBody(parent_game_id: parentGameID)
+        let req = try makeRequest("v1/games", method: "POST", body: body)
+        return try await send(CreateGameResponse.self, req)
+    }
 
     /// Confirm the design doc; generation resumes afterwards.
     func confirmGame(id: String) async throws {
