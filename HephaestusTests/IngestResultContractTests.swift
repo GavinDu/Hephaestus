@@ -41,5 +41,7 @@ struct IngestResultContractTests {
         #expect(elements[0]["label"] as? String == "bear with crown")
         #expect(elements[0]["kind"] as? String == "character")
         #expect((elements[0]["box"] as? [Double])?.count == 4)
+        // The app builds in one request; the design review screen is gone.
+        #expect(json["auto_confirm"] as? Bool == true)
     }
 }

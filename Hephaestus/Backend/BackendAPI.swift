@@ -1150,6 +1150,8 @@ final class BackendAPI: ObservableObject {
         var ingest_id: String
         var elements: [Element]
         var intent: String
+        /// Build straight to a playable game with no design confirmation.
+        var auto_confirm = true
     }
 
     func createGame(ingestID: String, elements: [Element], intent: String) async throws -> CreateGameResponse {

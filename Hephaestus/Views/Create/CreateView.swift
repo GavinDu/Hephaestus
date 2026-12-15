@@ -205,7 +205,6 @@ struct CreateView: View {
         case analyzing
         case review(result: IngestResult, image: UIImage)
         case generating(JobStatus)
-        case confirming(JobStatus)
         case done(gameID: String)
         case failed(String)
     }
@@ -246,8 +245,6 @@ struct CreateView: View {
                 case .generating(let job):
                     ProgressView("Generating game…")
                         .task(id: job.job_id) { await pollJob(job.job_id) }
-                case .confirming(let job):
-                    confirmingView(job: job)
                 case .done(let gameID):
                     doneView(gameID: gameID)
                 case .failed(let message):
@@ -636,85 +633,6 @@ struct CreateView: View {
         }
     }
 
-    private func confirmingView(job: JobStatus) -> some View {
-        Group {
-            if horizontalSizeClass == .regular {
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(spacing: 12) {
-                        if let previewImage {
-                            Image(uiImage: previewImage)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxHeight: 560)
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color.secondary.opacity(0.15))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 320)
-                                .overlay {
-                                    Image(systemName: "photo")
-                                        .font(.largeTitle)
-                                        .foregroundStyle(.secondary)
-                                }
-                        }
-                        Text("Your drawing")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-
-                    List {
-                        Section("Design doc") {
-                            if let doc = job.design_doc {
-                                Text(doc.title).font(.headline)
-                                if let plot = doc.plot { Text(plot) }
-                                if let mechanics = doc.mechanics {
-                                    Text("How it plays: \(mechanics)")
-                                        .foregroundStyle(.secondary)
-                                }
-                            } else {
-                                Text("The design is ready to review.")
-                            }
-                        }
-                        Section {
-                            Button("Looks good — build it") {
-                                Task { await confirm(job: job) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .frame(maxWidth: 620)
-                }
-                .padding(.horizontal, 24)
-                .accessibilityIdentifier("create.confirming.regular")
-            } else {
-                List {
-                    Section("Design doc") {
-                        if let doc = job.design_doc {
-                            Text(doc.title).font(.headline)
-                            if let plot = doc.plot { Text(plot) }
-                            if let mechanics = doc.mechanics {
-                                Text("How it plays: \(mechanics)")
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("The design is ready to review.")
-                        }
-                    }
-                    Section {
-                        Button("Looks good — build it") {
-                            Task { await confirm(job: job) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-        }
-    }
-
     private func doneView(gameID: String) -> some View {
         VStack(spacing: 18) {
             Image(systemName: "checkmark.circle.fill")
@@ -884,16 +802,26 @@ struct CreateView: View {
         }
     }
 
+    /// Polls the job until it is playable. Games are created with
+    /// `auto_confirm`, so the backend builds straight through; a backend
+    /// that predates it still pauses at `awaiting_confirm`, and the design
+    /// is confirmed here once, without a review screen.
     private func pollJob(_ jobID: String) async {
         failedDrawingAnalysis = false
+        var confirmed = false
+        var interval = Duration.milliseconds(750)
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: interval)
+            interval = .seconds(2)
             do {
                 let job = try await BackendAPI.shared.fetchJob(id: jobID)
                 switch job.status {
                 case "awaiting_confirm":
-                    phase = .confirming(job)
-                    return
+                    if !confirmed {
+                        confirmed = true
+                        try await BackendAPI.shared.confirmGame(id: job.game_id)
+                    }
+                    phase = .generating(job)
                 case "done":
                     phase = .done(gameID: job.game_id)
                     return
@@ -904,19 +832,9 @@ struct CreateView: View {
                     phase = .generating(job)
                 }
             } catch {
-                phase = .failed(CreateErrorPresentation.message(for: error, stage: .poll))
+                phase = .failed(CreateErrorPresentation.message(for: error, stage: confirmed ? .confirm : .poll))
                 return
             }
-        }
-    }
-
-    private func confirm(job: JobStatus) async {
-        failedDrawingAnalysis = false
-        do {
-            try await BackendAPI.shared.confirmGame(id: job.game_id)
-            phase = .generating(job)
-        } catch {
-            phase = .failed(CreateErrorPresentation.message(for: error, stage: .confirm))
         }
     }
 }
