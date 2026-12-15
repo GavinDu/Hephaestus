@@ -2,9 +2,11 @@
 
 Hephaestus is the iOS app for a social platform where a playable game is a form of user expression. People can turn photos, drawings, videos, audio, stories, jokes, challenges, and strategies into interactive experiences, then play, share, save, and remix them.
 
+**Current priority:** [Epic: Real Generation v1](https://github.com/GavinDu/html5-game-generator/blob/main/docs/EPIC_REAL_GENERATION_V1.md), which turns real drawings into playable games. Replay attestation and native first-scene evidence work is frozen until that epic's triggers are met.
+
 **Game Inventory / creation backend:** [`GavinDu/html5-game-generator`](https://github.com/GavinDu/html5-game-generator) (Go). It owns generation, asset processing, validation, package versioning, moderation-aware delivery, and the canonical Game Package API.
 
-**Current player runtime:** PixiJS + Rapier, served by the backend and hosted in iOS `WKWebView`. The app deliberately uses a bridgeless WebView: no script message handlers, no `evaluateJavaScript` control channel, and no native API exposed to downloaded game content. The shipped runtime interprets versioned, declarative Game IR; game packages are data and assets, not arbitrary downloaded scripts or native code.
+**Current player runtime:** PixiJS + Rapier, served by the backend and hosted in iOS `WKWebView`. The WebView exposes no general native-control bridge: no `evaluateJavaScript` control channel and no native API reachable from game content. It does register one narrow, one-way `WKScriptMessageHandler` (`hephaestusRunResult`) that accepts only main-frame, same-origin, schema- and session-checked run-result notices and bounded performance metrics (see `docs/PLAYER.md`). The shipped runtime interprets versioned, declarative Game IR; game packages are data and assets, not arbitrary downloaded scripts or native code.
 
 **Package contract:** [Game Package and Game IR documentation](https://github.com/GavinDu/html5-game-generator/blob/main/docs/game-package-ir-v1.md), [schema](https://github.com/GavinDu/html5-game-generator/blob/main/schemas/game-ir-v1.schema.json), and [Bobo's Rainbow fixture](https://github.com/GavinDu/html5-game-generator/blob/main/examples/game-ir-v1/bobos-rainbow.json). Backend package format v2.0 includes `packageFormatVersion`, `minRuntimeVersion`, canonical `ir`, asset descriptors, and an IR hash. Unsupported formats, IR versions, actions, invalid asset references, and integrity failures must fail closed.
 
@@ -14,7 +16,7 @@ Hephaestus is the iOS app for a social platform where a playable game is a form 
 
 - `Hephaestus/` — SwiftUI app source
   - `BackendConfig.swift` — backend base URL and session configuration
-  - `Player/PixiPlayer.swift` — player sheet, bridgeless WebView host, load/retry/lifecycle policy
+  - `Player/PixiPlayer.swift` — player sheet, the single WebView host lifecycle, load/retry/lifecycle policy
   - `Views/AppTabs.swift` — Discover/social UI, creator cards, save/share/comment/report actions
   - `Backend/BackendAPI.swift` — typed backend API and bearer-session handling
 - `HephaestusTests/` — unit tests and policy tests
@@ -23,7 +25,7 @@ Hephaestus is the iOS app for a social platform where a playable game is a form 
 
 ## Player behavior and guardrails
 
-- iOS opens `/player?game={id}&quality={auto|high|low}` in a bridgeless `WKWebView`.
+- iOS opens `/player?game={id}&quality={auto|high|low}` in a `WKWebView` with no general native-control bridge.
 - Quality is passed as a URL parameter; the app does not inject JavaScript to control the runtime.
 - The player shows progress, slow-load guidance, offline/error states, and retry controls; it does not cover a successfully loaded game just because connectivity drops.
 - A failed load may retry after the app returns to foreground when connectivity is available. A loaded game is not reloaded solely because the app was backgrounded.

@@ -13,9 +13,19 @@ enum BackendAPIError: LocalizedError {
 
 // MARK: - Models (mirror the backend JSON; see docs/API.md)
 
-struct Element: Codable {
-    var name: String
-    var role: String
+/// One thing the backend found in a drawing. Mirrors the backend
+/// `model.Element` wire shape (`id`, `label`, `kind`, optional `box`), which
+/// is sent back unchanged on create so sprites can be cut from the drawing.
+struct Element: Codable, Identifiable {
+    var id: String
+    var label: String
+    var kind: String
+    var description: String?
+    var box: [Double]?
+    var confidence: Double?
+
+    var name: String { label }
+    var role: String { kind }
 }
 
 struct FeedExpressionClaim: Codable, Equatable {
@@ -1140,6 +1150,8 @@ final class BackendAPI: ObservableObject {
         var ingest_id: String
         var elements: [Element]
         var intent: String
+        /// Build straight to a playable game with no design confirmation.
+        var auto_confirm = true
     }
 
     func createGame(ingestID: String, elements: [Element], intent: String) async throws -> CreateGameResponse {
