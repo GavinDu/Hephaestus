@@ -2,6 +2,11 @@ import SwiftUI
 
 /// Lets a creator choose how their game plays (genre) and how it looks
 /// (style). Styles follow the genre: only the ones it lists are offered.
+private struct PickerChip: Identifiable {
+    let id: String
+    let title: String
+}
+
 struct GenreStylePicker: View {
     let catalog: GenreCatalog
     @Binding var selection: GenreStyleSelection
@@ -11,7 +16,7 @@ struct GenreStylePicker: View {
             Text("How it plays")
                 .font(.subheadline.weight(.semibold))
             chipRow(
-                items: catalog.genres.map { ($0.id, $0.name) },
+                items: catalog.genres.map { PickerChip(id: $0.id, title: $0.name) },
                 selected: selection.shownGenreID(in: catalog),
                 idPrefix: "create.genre"
             ) { selection.pickGenre($0, in: catalog) }
@@ -26,7 +31,7 @@ struct GenreStylePicker: View {
                 .padding(.top, 4)
             let styles = catalog.styles(for: selection.genreID)
             chipRow(
-                items: styles.map { ($0.id, $0.name) },
+                items: styles.map { PickerChip(id: $0.id, title: $0.name) },
                 selected: selection.shownStyleID(in: catalog),
                 idPrefix: "create.style"
             ) { selection.pickStyle($0, in: catalog) }
@@ -42,19 +47,19 @@ struct GenreStylePicker: View {
     }
 
     private func chipRow(
-        items: [(String, String)],
+        items: [PickerChip],
         selected: String?,
         idPrefix: String,
         onPick: @escaping (String) -> Void
     ) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(items, id: \.0) { item in
-                    let isOn = item.0 == selected
+                ForEach(items) { item in
+                    let isOn = item.id == selected
                     Button {
-                        onPick(item.0)
+                        onPick(item.id)
                     } label: {
-                        Text(item.1)
+                        Text(item.title)
                             .font(.subheadline.weight(isOn ? .bold : .regular))
                             .padding(.horizontal, 14)
                             .frame(minHeight: ArcadePulseTheme.minimumTarget)
@@ -62,7 +67,7 @@ struct GenreStylePicker: View {
                     .buttonStyle(.bordered)
                     .tint(isOn ? ArcadePulseTheme.electricViolet : .secondary)
                     .accessibilityAddTraits(isOn ? .isSelected : [])
-                    .accessibilityIdentifier("\(idPrefix).\(item.0)")
+                    .accessibilityIdentifier("\(idPrefix).\(item.id)")
                 }
             }
         }
