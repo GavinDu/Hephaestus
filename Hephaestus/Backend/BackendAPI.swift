@@ -1152,12 +1152,25 @@ final class BackendAPI: ObservableObject {
         var intent: String
         /// Build straight to a playable game with no design confirmation.
         var auto_confirm = true
+        /// The creator's genre (how it plays) and style (how it looks).
+        /// Omitted when nil, so the backend picks as before.
+        var genre: String? = nil
+        var style: String? = nil
     }
 
-    func createGame(ingestID: String, elements: [Element], intent: String) async throws -> CreateGameResponse {
-        let body = CreateGameBody(ingest_id: ingestID, elements: elements, intent: intent)
+    func createGame(ingestID: String, elements: [Element], intent: String,
+                    genre: String? = nil, style: String? = nil) async throws -> CreateGameResponse {
+        let body = CreateGameBody(ingest_id: ingestID, elements: elements, intent: intent,
+                                  genre: genre, style: style)
         let req = try makeRequest("v1/games", method: "POST", body: body)
         return try await send(CreateGameResponse.self, req)
+    }
+
+    /// The genre and style catalog. A backend without one answers 404,
+    /// and the Create flow then simply hides the picker.
+    func fetchGenres() async throws -> GenreCatalog {
+        let req = try makeRequest("v1/genres")
+        return try await send(GenreCatalog.self, req, using: feedSession)
     }
 
     func fetchJob(id: String) async throws -> JobStatus {

@@ -231,6 +231,26 @@ struct CreateView: View {
     @State private var failedDrawingAnalysis = false
     @State private var priorAnalysisOutcomeUnconfirmed = false
     @State private var showsDiscardDrawingConfirmation = false
+    @State private var genreCatalog: GenreCatalog?
+    @State private var genreSelection = GenreStyleSelection()
+    /// On-device preparation of the picked source: a video's sharpest
+    /// frame, and the photo's subject lifted onto white when that helps.
+    @State private var isPreparingSource = false
+    @State private var sourceNote: String?
+    @State private var subjectCutout: SubjectCutout?
+    @State private var useSubjectCutout = true
+
+    /// The still that is uploaded: the lifted subject when the creator
+    /// keeps it, otherwise the picked picture (or video frame).
+    private var uploadImageData: Data? {
+        if useSubjectCutout, let subjectCutout { return subjectCutout.jpeg }
+        return imageData
+    }
+
+    private var uploadPreview: UIImage? {
+        if useSubjectCutout, let subjectCutout { return subjectCutout.image }
+        return previewImage
+    }
 
     var body: some View {
         NavigationStack {
@@ -242,6 +262,7 @@ struct CreateView: View {
                     ProgressView("Analyzing drawing…")
                 case .review(let result, let image):
                     reviewView(result: result, image: image)
+                        .task { await loadGenreCatalog() }
                 case .generating(let job):
                     ProgressView("Generating game…")
                         .task(id: job.job_id) { await pollJob(job.job_id) }
@@ -377,7 +398,10 @@ struct CreateView: View {
                                      ArcadePulseTheme.electricViolet.opacity(0.28),
                                      ArcadePulseTheme.canvas],
                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                    if let previewImage {
+                    if isPreparingSource {
+                        ProgressView("Preparing your picture…")
+                            .foregroundStyle(.white)
+                    } else if let previewImage = uploadPreview {
                         Image(uiImage: previewImage)
                             .resizable()
                             .scaledToFit()
@@ -408,8 +432,8 @@ struct CreateView: View {
                         .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
                 }
 
-                PhotosPicker(selection: $pickerItem, matching: .images) {
-                    Label(previewImage == nil ? "Choose a drawing" : "Change drawing",
+                PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos])) {
+                    Label(previewImage == nil ? "Choose a drawing, photo or video" : "Change picture",
                           systemImage: "photo.badge.plus")
                         .font(.headline.weight(.bold))
                         .foregroundStyle(.black)
@@ -433,29 +457,53 @@ struct CreateView: View {
                     previewImage = nil
                     photoSelectionError = nil
 
+                    subjectCutout = nil
+                    useSubjectCutout = true
+                    sourceNote = nil
+                    isPreparingSource = false
+
                     guard let newItem else { return }
+                    let kind = CreateSourceKind.from(contentTypes: newItem.supportedContentTypes)
+                    isPreparingSource = true
                     photoLoadTask = Task {
-                        let data = try? await newItem.loadTransferable(type: Data.self)
-                        let preview = data.flatMap { UIImage(data: $0) }
+                        let loaded = await loadSource(newItem, kind: kind)
                         // A stale or cancelled transfer must never put an
                         // earlier private image behind the current consent.
                         guard requestEpoch == photoSelectionEpoch, !Task.isCancelled else {
                             return
                         }
                         photoLoadTask = nil
+                        isPreparingSource = false
                         guard CreatePhotoSelectionPolicy.mayCommitLoadedImage(
                             requestEpoch: requestEpoch,
                             currentEpoch: photoSelectionEpoch,
-                            hasBytes: data != nil,
-                            hasDecodedPreview: preview != nil,
+                            hasBytes: loaded?.data != nil,
+                            hasDecodedPreview: loaded?.preview != nil,
                             wasCancelled: Task.isCancelled
-                        ), let data, let preview else {
-                            photoSelectionError = "Couldn't open this drawing. Choose another image."
+                        ), let loaded else {
+                            photoSelectionError = kind == .video
+                                ? "Couldn't read a frame from this video. Choose another."
+                                : "Couldn't open this drawing. Choose another image."
                             return
                         }
-                        imageData = data
-                        previewImage = preview
+                        imageData = loaded.data
+                        previewImage = loaded.preview
+                        sourceNote = loaded.note
+                        subjectCutout = loaded.cutout
                     }
+                }
+                if let sourceNote {
+                    Label(sourceNote, systemImage: "film")
+                        .font(.footnote)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("create.pick.sourceNote")
+                }
+                if subjectCutout != nil {
+                    Toggle("Use just the subject, cut out of the background", isOn: $useSubjectCutout)
+                        .tint(ArcadePulseTheme.electricViolet)
+                        .foregroundStyle(.white)
+                        .accessibilityIdentifier("create.pick.subjectCutout")
                 }
                 if let photoSelectionError {
                     Text(photoSelectionError)
@@ -523,7 +571,8 @@ struct CreateView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(ArcadePulseTheme.electricViolet)
-                    .disabled(!PlayableExpression.canSubmitSource(hasImage: imageData != nil,
+                    .disabled(isPreparingSource ||
+                              !PlayableExpression.canSubmitSource(hasImage: imageData != nil,
                                                                   hasConsent: hasSourceConsent))
                     .accessibilityIdentifier("create.pick.analyze")
                 }
@@ -589,6 +638,7 @@ struct CreateView: View {
                             TextField("Intent", text: $intentText, axis: .vertical)
                                 .lineLimit(3...6)
                         }
+                        genreStyleSection
                         Section {
                             Button("Generate game") {
                                 Task { await generate(result: result) }
@@ -622,6 +672,7 @@ struct CreateView: View {
                     Section("What should the game be about?") {
                         TextField("Intent", text: $intentText)
                     }
+                    genreStyleSection
                     Section {
                         Button("Generate game") {
                             Task { await generate(result: result) }
@@ -631,6 +682,52 @@ struct CreateView: View {
                 }
             }
         }
+    }
+
+    /// Shown only when the backend publishes a genre catalog; an older
+    /// backend builds the game exactly as before.
+    @ViewBuilder
+    private var genreStyleSection: some View {
+        if let genreCatalog {
+            Section("Game type and look") {
+                GenreStylePicker(catalog: genreCatalog, selection: $genreSelection)
+            }
+        }
+    }
+
+    private func loadGenreCatalog() async {
+        guard genreCatalog == nil else { return }
+        genreCatalog = try? await BackendAPI.shared.fetchGenres()
+    }
+
+    /// Loads the picked item on device. A video becomes its sharpest frame;
+    /// a picture is made upright and bounded. Either way the subject is
+    /// lifted out when that helps. Nothing here touches the network.
+    private func loadSource(_ item: PhotosPickerItem, kind: CreateSourceKind)
+        async -> (data: Data, preview: UIImage, note: String?, cutout: SubjectCutout?)? {
+        let still: CGImage?
+        var note: String?
+        switch kind {
+        case .video:
+            guard let movie = try? await item.loadTransferable(type: CreatePickedMovie.self) else { return nil }
+            defer { try? FileManager.default.removeItem(at: movie.url) }
+            still = try? await Task.detached(priority: .userInitiated) {
+                try await VideoKeyframePicker.pickFrame(from: movie.url)
+            }.value
+            note = "Using the sharpest frame from your video."
+        case .image:
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let picked = UIImage(data: data) else { return nil }
+            still = CreateSourceImage.upright(picked)
+        }
+        guard let still, let jpeg = UIImage(cgImage: still).jpegData(compressionQuality: 0.9) else { return nil }
+        let lifted = await Task.detached(priority: .userInitiated) {
+            SubjectLifter.lift(from: still)
+        }.value
+        let cutout = lifted.map {
+            SubjectCutout(image: UIImage(cgImage: $0.image), jpeg: $0.jpeg, subjectFraction: $0.fraction)
+        }
+        return (jpeg, UIImage(cgImage: still), note, cutout)
     }
 
     private func doneView(gameID: String) -> some View {
@@ -755,11 +852,16 @@ struct CreateView: View {
         publishAttemptGate.resetForNewLocalGame()
         hasSourceConsent = false
         hasPublicPublishConsent = false
+        isPreparingSource = false
+        sourceNote = nil
+        subjectCutout = nil
+        useSubjectCutout = true
+        genreSelection = GenreStyleSelection()
     }
 
     private func analyze() async {
         guard PlayableExpression.canSubmitSource(hasImage: imageData != nil, hasConsent: hasSourceConsent),
-              let imageData else { return }
+              let imageData = uploadImageData else { return }
         let submittedPhotoEpoch = photoSelectionEpoch
         failedDrawingAnalysis = false
         priorAnalysisOutcomeUnconfirmed = false
@@ -791,10 +893,13 @@ struct CreateView: View {
 
     private func generate(result: IngestResult) async {
         do {
+            let picks = genreSelection.requestPicks(catalog: genreCatalog)
             let resp = try await BackendAPI.shared.createGame(
                 ingestID: result.ingest_id,
                 elements: result.elements,
-                intent: intentText
+                intent: intentText,
+                genre: picks.genre,
+                style: picks.style
             )
             phase = .generating(resp.job)
         } catch {
