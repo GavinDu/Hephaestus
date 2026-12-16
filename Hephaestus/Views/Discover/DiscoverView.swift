@@ -2188,6 +2188,8 @@ private struct ForYouGamePage: View {
                 .frame(maxWidth: compactLandscapeTitleWidth, alignment: .leading)
                 .accessibilityIdentifier("feed.page.title.\(game.id)")
                 .accessibilitySortPriority(90)
+            FeedIdeaLine(gameID: game.id, idea: game.idea)
+                .accessibilitySortPriority(85)
             if !isCompact, let caption = game.caption, !caption.isEmpty {
                 Text(caption)
                     .font(.subheadline)
@@ -2308,6 +2310,9 @@ private struct ForYouGamePage: View {
                     foreground: ArcadePulseTheme.textPrimary,
                     action: onOpenCreator)
             }
+
+            FeedIdeaLine(gameID: game.id, idea: game.idea,
+                         color: ArcadePulseTheme.textPrimary, lineLimit: 3)
 
             if let caption = game.caption, !caption.isEmpty {
                 Text(caption)
@@ -3235,6 +3240,9 @@ private struct ArcadePulseGameDetailsSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the native system sharing options")
+            FeedIdeaLine(gameID: game.id, idea: game.idea,
+                         font: .body.italic(),
+                         color: ArcadePulseTheme.textPrimary, lineLimit: 4)
             if let caption = game.caption, !caption.isEmpty {
                 Text(caption)
                     .font(.body)
