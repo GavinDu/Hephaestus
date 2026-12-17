@@ -44,6 +44,14 @@ struct CreateOneScreenIdeaTests {
         let offJSON = try #require(
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(off)) as? [String: Any])
         #expect(offJSON["idea"] == nil)
+
+        // The remix permission and the idea line travel together.
+        let both = BackendAPI.PublishBody(caption: "", topics: [], remix_parent_id: nil,
+                                          allow_remixes: true, idea: "a frog who eats flies")
+        let bothJSON = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(both)) as? [String: Any])
+        #expect(bothJSON["allow_remixes"] as? Bool == true)
+        #expect(bothJSON["idea"] as? String == "a frog who eats flies")
     }
 
     @Test func feedCardCarriesTheIdeaLineAndPoster() throws {

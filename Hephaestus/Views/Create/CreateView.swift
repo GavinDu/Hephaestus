@@ -251,6 +251,9 @@ struct CreateView: View {
     @State private var previewImage: UIImage?
     @State private var hasSourceConsent = false
     @State private var hasPublicPublishConsent = false
+    /// Sent with publish as allow_remixes. The backend only lets other
+    /// players remix a post whose creator allowed it.
+    @State private var allowRemixes = true
     @State private var ideaText = ""
     @State private var publishIdea = ""
     @State private var autoPlayedGameID: String?
@@ -778,6 +781,9 @@ struct CreateView: View {
                 .accessibilityIdentifier("create.publish.topics")
                 Text("Publishing submits this game, its idea line, caption, and topics for public distribution. It enters moderation before appearing in feeds.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Let others remix this game", isOn: $allowRemixes)
+                    .disabled(isPublishing || publishAttemptGate.state != .ready)
+                    .accessibilityIdentifier("create.publish.allowRemixes")
                 Toggle("I agree to submit this game for public sharing and moderation", isOn: $hasPublicPublishConsent)
                     .accessibilityIdentifier("create.publicPublishConsent")
                 if let publishMessage {
@@ -828,8 +834,10 @@ struct CreateView: View {
         let topics = publishTopics.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         do {
             let idea = CreateMakePolicy.initialIdeaLine(typedIdea: publishIdea)
-            _ = try await BackendAPI.shared.publishPost(gameID: gameID, caption: publishCaption, topics: topics,
-                                                        idea: idea.isEmpty ? nil : idea)
+            _ = try await BackendAPI.shared.publishPost(
+                gameID: gameID, caption: publishCaption, topics: topics,
+                allowRemixes: allowRemixes,
+                idea: idea.isEmpty ? nil : idea)
             publishAttemptGate.acknowledge(for: gameID)
             publishMessage = "Submitted for moderation. The post appears in feeds after approval."
         } catch {
@@ -863,6 +871,7 @@ struct CreateView: View {
         publishAttemptGate.resetForNewLocalGame()
         hasSourceConsent = false
         hasPublicPublishConsent = false
+        allowRemixes = true
         isPreparingSource = false
         sourceNote = nil
         subjectCutout = nil
