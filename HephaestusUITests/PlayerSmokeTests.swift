@@ -442,25 +442,22 @@ final class PlayerSmokeTests: XCTestCase {
         }
         let hero = app.descendants(matching: .any)["create.pick.hero"].firstMatch
         let choose = app.descendants(matching: .any)["create.pick.chooseDrawing"].firstMatch
-        let consent = app.switches["create.sourceConsent"].firstMatch
-        let analyze = app.buttons["create.pick.analyze"].firstMatch
+        let idea = app.textFields["create.idea"].firstMatch
+        let make = app.buttons["create.make"].firstMatch
         XCTAssertTrue(hero.waitForExistence(timeout: 10))
+        // One screen: type an idea or add a picture, then Make.
+        XCTAssertTrue(idea.waitForExistence(timeout: 10) && idea.isHittable,
+                      "The idea field must be the first thing on Create.")
+        XCTAssertGreaterThanOrEqual(idea.frame.height, 44)
+        XCTAssertTrue(idea.label.contains("Your game idea"),
+                      "The idea TextField needs a VoiceOver label.")
         XCTAssertTrue(choose.exists && choose.isHittable)
-        XCTAssertTrue(consent.exists && consent.isHittable)
-        // The initial iPhone viewport must show the *entire* source-upload
-        // disclosure before an upload decision; a visible switch alone is
-        // insufficient when the tab bar obscures the explanatory copy.
-        let disclosure = app.staticTexts["create.sourceConsent.disclosure"].firstMatch
-        XCTAssertTrue(disclosure.exists && disclosure.isHittable,
-                      "Source upload disclosure must be readable without scrolling.")
-        if !isPad {
-            let tabBar = app.tabBars.firstMatch
-            XCTAssertTrue(tabBar.exists)
-            XCTAssertLessThanOrEqual(disclosure.frame.maxY, tabBar.frame.minY - 4,
-                                     "Source consent disclosure must not overlap the iPhone tab bar.")
-        }
-        XCTAssertTrue(analyze.exists && !analyze.isEnabled,
-                      "Analyze must stay disabled until artwork and source consent exist.")
+        XCTAssertTrue(make.exists && !make.isEnabled,
+                      "Make must stay disabled until there is an idea or a consented picture.")
+        // Consent is asked only once a picture is picked; with no picture
+        // nothing can be uploaded, so no switch is shown.
+        XCTAssertFalse(app.switches["create.sourceConsent"].firstMatch.exists,
+                       "No upload consent switch before a picture exists.")
         // Signed-out/empty Create must not invent a selected drawing or
         // imply a failed backend analysis or automatic retry already exists.
         XCTAssertFalse(app.buttons["create.failure.keepDrawing"].firstMatch.exists)
@@ -470,16 +467,6 @@ final class PlayerSmokeTests: XCTestCase {
         screenshot.name = isPad ? "arcade-pulse-create-entry-ipad" : "arcade-pulse-create-entry-iphone"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-
-        // Preserve the initial Create entry's original consent/navigation
-        // behavior; the focused keyboard and typed-value coverage runs in
-        // the dedicated A5 native test below, where the true ScrollView can
-        // move the field clear of floating tabs before tapping it.
-        let keywords = app.textFields["create.pick.keywords"].firstMatch
-        XCTAssertTrue(keywords.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(keywords.frame.height, 44)
-        XCTAssertTrue(keywords.label.contains("Optional keywords"),
-                      "The genuine dark-mode TextField needs a VoiceOver label.")
 
         if !isPad {
             let projects = app.buttons["create.myProjects"].firstMatch
@@ -626,11 +613,11 @@ final class PlayerSmokeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// Accessibility5 must not turn a readable dark Create prompt into an
-    /// unreachable decorative field. Preserve original actual native pixels
+    /// Accessibility5 must not turn the readable dark Create idea field into
+    /// an unreachable decorative field. Preserve original actual native pixels
     /// without picking a private photo, granting consent, or publishing.
     @MainActor
-    func testArcadePulseCreateKeywordsAccessibility5ContrastAndInput() throws {
+    func testArcadePulseCreateIdeaAccessibility5ContrastAndInput() throws {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         self.app = app
@@ -647,7 +634,7 @@ final class PlayerSmokeTests: XCTestCase {
             XCTAssertTrue(tab.waitForExistence(timeout: 15) && tab.isHittable)
             tab.tap()
         }
-        let keywords = app.textFields["create.pick.keywords"].firstMatch
+        let keywords = app.textFields["create.idea"].firstMatch
         XCTAssertTrue(keywords.waitForExistence(timeout: 15))
         // A hittable accessibility node can still sit under translucent
         // floating tabs. Scroll the REAL SwiftUI Create ScrollView, not app
@@ -668,15 +655,15 @@ final class PlayerSmokeTests: XCTestCase {
             scroll.swipeUp()
         }
         XCTAssertTrue(keywords.isHittable,
-                      "At Accessibility5 the genuine keyword prompt must be scroll-reachable.")
+                      "At Accessibility5 the genuine idea prompt must be scroll-reachable.")
         XCTAssertLessThanOrEqual(keywords.frame.maxY, unobscuredBottom - 28,
-                                 "Do not tap keywords through the floating tab bar.")
+                                 "Do not tap the idea field through the floating tab bar.")
         XCTAssertGreaterThanOrEqual(keywords.frame.height, 44)
         let label = keywords.label
-        XCTAssertTrue(label.contains("Optional keywords"),
+        XCTAssertTrue(label.contains("Your game idea"),
                       "VoiceOver must describe the real input at Accessibility5.")
         let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        before.name = "arcade-pulse-create-keywords-a5-native-prompt"
+        before.name = "arcade-pulse-create-idea-a5-native-prompt"
         before.lifetime = .keepAlways
         add(before)
 
@@ -692,12 +679,12 @@ final class PlayerSmokeTests: XCTestCase {
         }
         if !keyboardVisible {
             let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            evidence.name = "arcade-pulse-create-keywords-a5-native-focus-failed"
+            evidence.name = "arcade-pulse-create-idea-a5-native-focus-failed"
             evidence.lifetime = .keepAlways
             add(evidence)
         }
         guard keyboardVisible else {
-            XCTFail("The native Create keywords field must really receive keyboard focus within 8s after at most two genuine taps.")
+            XCTFail("The native Create idea field must really receive keyboard focus within 8s after at most two genuine taps.")
             return
         }
         keywords.typeText("puzzle")
@@ -716,7 +703,7 @@ final class PlayerSmokeTests: XCTestCase {
         }
         // Retain original native screenshot even when input commit fails.
         let typedEvidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        typedEvidence.name = "arcade-pulse-create-keywords-a5-post-type-commit"
+        typedEvidence.name = "arcade-pulse-create-idea-a5-post-type-commit"
         typedEvidence.lifetime = .keepAlways
         add(typedEvidence)
         XCTAssertEqual(
@@ -725,11 +712,16 @@ final class PlayerSmokeTests: XCTestCase {
             "actual accessibility value: \(String(describing: observedValue))"
         )
         XCTAssertEqual(keywords.value as? String, "puzzle")
-        let analyze = app.buttons["create.pick.analyze"].firstMatch
-        XCTAssertTrue(analyze.exists && !analyze.isEnabled,
-                      "Keywords alone must not bypass actual image upload consent.")
+        // A typed idea alone is enough to make a game, and nothing is
+        // uploaded, so no consent switch appears. Do not tap Make: that
+        // would really generate a game.
+        let make = app.buttons["create.make"].firstMatch
+        XCTAssertTrue(make.waitForExistence(timeout: 5) && make.isEnabled,
+                      "A typed idea must enable Make without a picture.")
+        XCTAssertFalse(app.switches["create.sourceConsent"].firstMatch.exists,
+                       "Typing an idea must not ask for picture upload consent.")
         let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        after.name = "arcade-pulse-create-keywords-a5-native-typed"
+        after.name = "arcade-pulse-create-idea-a5-native-typed"
         after.lifetime = .keepAlways
         add(after)
     }

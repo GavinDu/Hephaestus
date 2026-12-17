@@ -51,6 +51,8 @@ struct FeedGame: Codable, Identifiable {
     var orientation: String?
     var ownerID: String?
     var caption: String?
+    /// The creator's one-line idea, shown on the card when they kept it.
+    var idea: String?
     var topics: [String]?
     var publishedAt: String?
     var publishedVersion: Int?
@@ -76,7 +78,7 @@ struct FeedGame: Codable, Identifiable {
     var playableExpression: FeedPlayableExpression?
 
     enum CodingKeys: String, CodingKey {
-        case id, game_id, title, orientation, owner_id, caption, topics, published_at, published_version, remix_parent_id, moderation_status, created_at
+        case id, game_id, title, orientation, owner_id, caption, idea, topics, published_at, published_version, remix_parent_id, moderation_status, created_at
         case creatorDisplayName = "creator_display_name", creatorAvatarURL = "creator_avatar_url"
         case previewPosterURL = "preview_poster_url", previewClipURL = "preview_clip_url", previewAspect = "preview_aspect"
         case previewDurationMS = "preview_duration_ms", previewDominantColor = "preview_dominant_color", previewStatus = "preview_status"
@@ -100,6 +102,7 @@ struct FeedGame: Codable, Identifiable {
             ?? (try? c.decode(OrientationIR.self, forKey: .gameIR).game.orientation)
         ownerID = try? c.decode(String.self, forKey: .owner_id)
         caption = try? c.decode(String.self, forKey: .caption)
+        idea = Self.ideaLine(try? c.decode(String.self, forKey: .idea))
         topics = try? c.decode([String].self, forKey: .topics)
         publishedAt = try? c.decode(String.self, forKey: .published_at)
         publishedVersion = try? c.decode(Int.self, forKey: .published_version)
@@ -135,6 +138,13 @@ struct FeedGame: Codable, Identifiable {
         return url.absoluteString
     }
 
+    /// Folds the idea to one trimmed line; blank means no idea line.
+    static func ideaLine(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let line = value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return line.isEmpty ? nil : line
+    }
+
     var orientationLabel: String? {
         switch orientation {
         case "portrait": "Portrait game"
@@ -148,6 +158,7 @@ struct FeedGame: Codable, Identifiable {
         orientation = card.orientation ?? orientation
         ownerID = card.creator.id.isEmpty ? ownerID : card.creator.id
         caption = card.caption ?? caption
+        idea = Self.ideaLine(card.idea) ?? idea
         topics = card.topics ?? topics
         creatorDisplayName = card.creator.display_name
         creatorAvatarURL = card.creator.avatar_url
@@ -175,6 +186,7 @@ struct FeedGame: Codable, Identifiable {
         try c.encodeIfPresent(orientation, forKey: .orientation)
         try c.encodeIfPresent(ownerID, forKey: .owner_id)
         try c.encodeIfPresent(caption, forKey: .caption)
+        try c.encodeIfPresent(idea, forKey: .idea)
         try c.encodeIfPresent(topics, forKey: .topics)
         try c.encodeIfPresent(publishedAt, forKey: .published_at)
         try c.encodeIfPresent(publishedVersion, forKey: .published_version)
@@ -213,6 +225,7 @@ struct FeedCard: Decodable {
     var title: String
     var orientation: String?
     var caption: String?
+    var idea: String?
     var topics: [String]?
     var creator: Creator
     var preview: Preview
@@ -804,7 +817,15 @@ final class BackendAPI: ObservableObject {
     private struct CommentsResponse: Decodable { var comments: [SocialComment] }
     private struct CommentResponse: Decodable { var comment: SocialComment }
     private struct PostResponse: Decodable { var post: FeedGame }
-    private struct PublishBody: Encodable { var caption: String; var topics: [String]; var remix_parent_id: String?; var allow_remixes: Bool }
+    struct PublishBody: Encodable {
+        var caption: String
+        var topics: [String]
+        var remix_parent_id: String?
+        var allow_remixes: Bool = false
+        /// The creator's one-line idea, shown on the game's card. Omitted
+        /// when they leave it off.
+        var idea: String? = nil
+    }
     private struct ReactionBody: Encodable { var reaction: String }
     private struct CommentBody: Encodable { var body: String }
     private struct ReportBody: Encodable { var reason: String }
@@ -1094,9 +1115,10 @@ final class BackendAPI: ObservableObject {
     }
 
     func publishPost(gameID: String, caption: String, topics: [String], remixParentID: String? = nil,
-                     allowRemixes: Bool = false) async throws -> FeedGame {
+                     allowRemixes: Bool = false,
+                     idea: String? = nil) async throws -> FeedGame {
         let body = PublishBody(caption: caption, topics: topics, remix_parent_id: remixParentID,
-                               allow_remixes: allowRemixes)
+                               allow_remixes: allowRemixes, idea: idea)
         let req = try makeRequest("v1/games/\(gameID)/publish", method: "POST", body: body)
         return try await send(PostResponse.self, req).post
     }
@@ -1153,7 +1175,9 @@ final class BackendAPI: ObservableObject {
     }
 
     struct CreateGameBody: Encodable {
-        var ingest_id: String
+        /// Omitted for a game made from a typed idea with no picture; the
+        /// backend then reads the hero, goodie and hazard from `intent`.
+        var ingest_id: String?
         var elements: [Element]
         var intent: String
         /// Build straight to a playable game with no design confirmation.
@@ -1164,7 +1188,7 @@ final class BackendAPI: ObservableObject {
         var style: String? = nil
     }
 
-    func createGame(ingestID: String, elements: [Element], intent: String,
+    func createGame(ingestID: String?, elements: [Element], intent: String,
                     genre: String? = nil, style: String? = nil) async throws -> CreateGameResponse {
         let body = CreateGameBody(ingest_id: ingestID, elements: elements, intent: intent,
                                   genre: genre, style: style)
