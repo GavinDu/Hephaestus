@@ -232,6 +232,10 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Capture iPhone first-scene trace evidence
         if: always()
         shell: bash
@@ -449,6 +453,10 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Capture iPad first-scene trace evidence
         if: always()
         shell: bash

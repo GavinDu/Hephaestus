@@ -140,6 +140,10 @@ jobs:
       # never fails this job (the script exits 0 even when it cannot
       # parse the log, emitting a skip case instead), and the smoke
       # test's own verdict remains the gate.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Build test-feedback artifact
         if: always()
         run: |
@@ -295,6 +299,10 @@ jobs:
               done
               exit 1
             }
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Build iPad UI test-feedback artifact
         if: always()
         run: |
