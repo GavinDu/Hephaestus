@@ -76,6 +76,13 @@ struct FeedGame: Codable, Identifiable {
     var viewerSaved: Bool?
     var viewerFollowing: Bool?
     var playableExpression: FeedPlayableExpression?
+    /// How the game plays (from its Game IR), shown on the feed card.
+    var howItPlays: HowItPlays?
+    /// The recipe the game was compiled from, when the backend kept it; a
+    /// remix of the game can then change how it plays.
+    var recipe: GameRecipe?
+    /// The publish-time browser play check, when one ran.
+    var playCheck: PlayCheckResult?
 
     enum CodingKeys: String, CodingKey {
         case id, game_id, title, orientation, owner_id, caption, idea, topics, published_at, published_version, remix_parent_id, moderation_status, created_at
@@ -86,6 +93,7 @@ struct FeedGame: Codable, Identifiable {
         case playableExpression = "playable_expression"
         case gameIR = "game_ir"
         case viewerLiked = "viewer_liked", viewerSaved = "viewer_saved", viewerFollowing = "viewer_following"
+        case howItPlays = "how_it_plays", recipe, playCheck = "play_check"
     }
 
     // The backend has used both "id" and "game_id" for games; accept either.
@@ -126,6 +134,10 @@ struct FeedGame: Codable, Identifiable {
         viewerSaved = try? c.decode(Bool.self, forKey: .viewerSaved)
         viewerFollowing = try? c.decode(Bool.self, forKey: .viewerFollowing)
         playableExpression = try? c.decode(FeedPlayableExpression.self, forKey: .playableExpression)
+        howItPlays = (try? c.decode(HowItPlays.self, forKey: .howItPlays))
+            ?? (try? c.decode(HowItPlays.GameIRView.self, forKey: .gameIR)).flatMap(HowItPlays.init(gameIR:))
+        recipe = try? c.decode(GameRecipe.self, forKey: .recipe)
+        playCheck = try? c.decode(PlayCheckResult.self, forKey: .playCheck)
     }
 
     /// The feed serves same-origin relative asset paths. Resolve those before
@@ -210,6 +222,9 @@ struct FeedGame: Codable, Identifiable {
         try c.encodeIfPresent(viewerSaved, forKey: .viewerSaved)
         try c.encodeIfPresent(viewerFollowing, forKey: .viewerFollowing)
         try c.encodeIfPresent(playableExpression, forKey: .playableExpression)
+        try c.encodeIfPresent(howItPlays, forKey: .howItPlays)
+        try c.encodeIfPresent(recipe, forKey: .recipe)
+        try c.encodeIfPresent(playCheck, forKey: .playCheck)
     }
 }
 
@@ -567,6 +582,8 @@ struct GameDetail: Codable {
     var title: String?
     var status: String?
     var job_id: String?
+    /// The publish-time browser play check, on a backend that runs one.
+    var play_check: PlayCheckResult?
 }
 
 struct CreateGameResponse: Codable {
@@ -1203,6 +1220,15 @@ final class BackendAPI: ObservableObject {
         return try await send(GenreCatalog.self, req, using: feedSession)
     }
 
+    /// GET /v1/games/{id}: the creator's own game, including its play check.
+    func fetchGameDetail(id: String) async throws -> GameDetail {
+        guard PublishedGameIDPolicy.valid(id) else {
+            throw APIError.invalidInput("Invalid game identifier.")
+        }
+        let req = try makeRequest("v1/games/\(id)")
+        return try await send(GameDetail.self, req)
+    }
+
     func fetchJob(id: String) async throws -> JobStatus {
         let req = try makeRequest("v1/jobs/\(id)")
         return try await send(JobStatus.self, req)
@@ -1242,11 +1268,13 @@ final class BackendAPI: ObservableObject {
 
     /// Starts a private remix of a published game. The backend keeps the
     /// parent's gameplay and records the lineage.
-    func createRemix(parentGameID: String) async throws -> CreateGameResponse {
+    func createRemix(parentGameID: String, genre: String? = nil,
+                     changes: RecipeChanges? = nil) async throws -> CreateGameResponse {
         guard PublishedGameIDPolicy.valid(parentGameID) else {
             throw APIError.invalidInput("Invalid game identifier.")
         }
-        let body = RemixGameBody(parent_game_id: parentGameID)
+        let body = RemixGameBody(parent_game_id: parentGameID, genre: genre,
+                                 recipe_changes: (changes?.isEmpty ?? true) ? nil : changes)
         let req = try makeRequest("v1/games", method: "POST", body: body)
         return try await send(CreateGameResponse.self, req)
     }

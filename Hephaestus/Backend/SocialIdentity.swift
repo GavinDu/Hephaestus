@@ -155,6 +155,16 @@ struct RemixEligibility: Decodable, Equatable {
 struct RemixGameBody: Encodable {
     var parent_game_id: String
     var auto_confirm = true
+    /// A new way to play for a remix of a game that kept its recipe.
+    /// Omitted when nil, so the remix plays like its parent.
+    var genre: String? = nil
+    var recipe_changes: RecipeChanges? = nil
+
+    init(parent_game_id: String, genre: String? = nil, recipe_changes: RecipeChanges? = nil) {
+        self.parent_game_id = parent_game_id
+        self.genre = genre
+        self.recipe_changes = recipe_changes
+    }
 }
 
 /// What the Remix action may offer for a post.
@@ -187,6 +197,7 @@ enum RemixOfferPolicy {
             case 401: return "Your session has expired. Sign in again from Profile."
             case 403: return "This creator hasn't allowed remixes of this game."
             case 404: return "This game isn't available any more."
+            case 400: return "Those gameplay changes don't make a playable game. Try different ones."
             case 409: return "This game can't be remixed yet."
             case 429: return "Too many requests. Try again in a little while."
             default: break

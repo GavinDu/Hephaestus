@@ -2195,6 +2195,10 @@ private struct ForYouGamePage: View {
                 .accessibilitySortPriority(90)
             FeedIdeaLine(gameID: game.id, idea: game.idea)
                 .accessibilitySortPriority(85)
+            if !isCompact {
+                FeedHowToPlayLine(gameID: game.id, howItPlays: game.howItPlays)
+                    .accessibilitySortPriority(84)
+            }
             if !isCompact, let caption = game.caption, !caption.isEmpty {
                 Text(caption)
                     .font(.subheadline)
@@ -2318,6 +2322,8 @@ private struct ForYouGamePage: View {
 
             FeedIdeaLine(gameID: game.id, idea: game.idea,
                          color: ArcadePulseTheme.textPrimary, lineLimit: 3)
+            FeedHowToPlayLine(gameID: game.id, howItPlays: game.howItPlays,
+                              color: ArcadePulseTheme.textSecondary)
 
             if let caption = game.caption, !caption.isEmpty {
                 Text(caption)

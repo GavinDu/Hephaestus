@@ -257,6 +257,8 @@ struct CreateView: View {
     @State private var ideaText = ""
     @State private var publishIdea = ""
     @State private var autoPlayedGameID: String?
+    /// The publish-time play check of the finished game, when one ran.
+    @State private var playCheck: PlayCheckResult?
     @State private var publishCaption = ""
     @State private var publishTopics = ""
     @State private var publishMessage: String?
@@ -729,6 +731,12 @@ struct CreateView: View {
                 .foregroundStyle(.green)
             Text("Your game is ready!").font(.title2)
                 .accessibilityIdentifier("create.done.title")
+            if let check = playCheck, let line = PlayCheckPresentation.passedLine(check) {
+                Label(line, systemImage: "checkmark.seal.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("create.done.playCheck")
+            }
             ArcadePulsePlayCTA {
                 playerRequest = PixiPlayerRequest(gameID: gameID, title: "Your game")
             }
@@ -910,6 +918,7 @@ struct CreateView: View {
             // An older picture's network completion must never replace a
             // newer one, after PhotoKit re-selection or an explicit reset.
             guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
+            playCheck = nil
             phase = .starting
             do {
                 let resp = try await BackendAPI.shared.createGame(
@@ -926,6 +935,7 @@ struct CreateView: View {
             return
         }
         guard !idea.isEmpty else { return }
+        playCheck = nil
         phase = .starting
         do {
             let resp = try await BackendAPI.shared.createGame(
@@ -962,10 +972,15 @@ struct CreateView: View {
                     }
                     phase = .generating(job)
                 case "done":
+                    playCheck = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
                     phase = .done(gameID: job.game_id)
                     return
                 case "failed":
-                    phase = .failed(CreateErrorPresentation.failedJobMessage())
+                    // A failed play check has its own words; the job's
+                    // error text is never shown.
+                    let check = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
+                    phase = .failed(PlayCheckPresentation.failureMessage(check)
+                                    ?? CreateErrorPresentation.failedJobMessage())
                     return
                 default:
                     phase = .generating(job)

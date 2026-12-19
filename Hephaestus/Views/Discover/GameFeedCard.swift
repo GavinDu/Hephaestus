@@ -532,6 +532,7 @@ struct GameFeedCard: View {
                         .lineLimit(2)
                         .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
                     FeedIdeaLine(gameID: game.id, idea: game.idea)
+                    FeedHowToPlayLine(gameID: game.id, howItPlays: game.howItPlays)
                     if let caption = game.caption, !caption.isEmpty {
                         Text(caption).font(.subheadline).foregroundStyle(.white.opacity(0.94)).lineLimit(3)
                     }
