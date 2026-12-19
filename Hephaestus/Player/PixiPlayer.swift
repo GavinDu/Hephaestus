@@ -2111,31 +2111,22 @@ enum PlayerWebViewPool {
     /// whether its native handler and bridge exist, and its last log lines.
     static func debugPageProbe() async -> String {
         guard let view = pooledView else { return "probe: no pooled view" }
-        let body = """
-        const s = document.getElementById('status');
-        const l = document.getElementById('devlog');
-        const lines = l ? l.textContent.trim().split('\\n').slice(-3).map(x => x.slice(0, 120)) : [];
-        let rt = null;
-        try {
-          const t = await (await fetch('/web/pixi-runtime.js', { cache: 'no-store' })).text();
-          const m = t.match(/RUNTIME_VERSION = '([^']+)'/);
-          rt = { len: t.length, ver: m ? m[1] : null,
-            sceneMetric: t.includes("sendNativeMetric('first_scene_render_submit'"),
-            v2Bridge: t.includes('__hephaestusNativeBridge') };
-        } catch (e) { rt = 'fetch failed'; }
-        const errs = (window.__dqErrors || []).slice(-3).map(e => JSON.stringify(e).slice(0, 240));
-        return JSON.stringify({ status: s ? s.textContent.slice(0, 80) : null,
-          handler: !!(window.webkit && window.webkit.messageHandlers &&
-            window.webkit.messageHandlers.hephaestusRunResult),
-          bridge: typeof window.__hephaestusNativeBridge, rt, errs, log: lines });
+        let js = """
+        (() => { const s = document.getElementById('status');
+          const l = document.getElementById('devlog');
+          const lines = l ? l.textContent.trim().split('\\n').slice(-6).map(x => x.slice(0, 140)) : [];
+          return JSON.stringify({ path: location.pathname,
+            status: s ? s.textContent.slice(0, 140) : null,
+            handler: !!(window.webkit && window.webkit.messageHandlers &&
+              window.webkit.messageHandlers.hephaestusRunResult),
+            bridge: typeof window.__hephaestusNativeBridge, log: lines }); })()
         """
         return await withCheckedContinuation { continuation in
-            view.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { result in
-                switch result {
-                case .success(let value):
-                    continuation.resume(returning: String(((value as? String) ?? "probe: non-string").prefix(1500)))
-                case .failure(let error):
-                    continuation.resume(returning: "probe: eval failed \(String(describing: type(of: error)))")
+            view.evaluateJavaScript(js) { result, error in
+                if let text = result as? String {
+                    continuation.resume(returning: String(text.prefix(1200)))
+                } else {
+                    continuation.resume(returning: "probe: eval failed \(error.map { String(describing: type(of: $0)) } ?? "nil")")
                 }
             }
         }
