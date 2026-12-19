@@ -111,6 +111,8 @@ struct ProfileView: View {
     @State private var tokenDraft = BackendConfig.loadSessionToken() ?? ""
     @State private var sessionMessage: String?
     @State private var isDeleteAccountPresented = false
+    /// Mirrors the session so the creator section appears and goes with it.
+    @State private var viewerID = BackendConfig.currentUserID
 
     private var connectionStatus: some View {
         Label(BackendConfig.currentUserID.isEmpty ? "Not connected" : "Connected",
@@ -153,6 +155,10 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             List {
+                // Signed in only: the signed-out Profile still opens on Account.
+                if !viewerID.isEmpty {
+                    MyProfileSection(viewerID: viewerID)
+                }
                 Section("Account") {
                     Group {
                         if dynamicTypeSize.isAccessibilitySize {
@@ -352,7 +358,15 @@ struct ProfileView: View {
             }
 
             .navigationTitle("Profile")
-            .onAppear { logEntries = DevLog.shared.count }
+            .onAppear {
+                logEntries = DevLog.shared.count
+                viewerID = BackendConfig.currentUserID
+            }
+            .onReceive(NotificationCenter.default.publisher(
+                for: .hephaestusBackendSessionDidChange
+            )) { _ in
+                viewerID = BackendConfig.currentUserID
+            }
             .task {
                 await BackendAPI.shared.checkHealth()
                 backendOK = BackendAPI.shared.isHealthy

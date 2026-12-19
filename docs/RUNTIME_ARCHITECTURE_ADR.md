@@ -39,7 +39,7 @@ The architecture is adopted only as a **proposed target** while Epic #202 remain
 | Go compiler/publisher | Authoritative schema, allowlist, full canonical IR integrity digest, byte budgets, authorization and moderation | Generate executable JS or silently downgrade an unsupported mechanic |
 | Trusted browser interpreter | One 60 Hz semantic tick, deterministic seed/input replay, rules, score/objectives, stable terminal result, physics contacts when declared | Depend on screen refresh cadence or visual-only particle RNG for gameplay |
 | Pixi/WebAudio adapter | Pixels, animation, sound playback and disposable asset ownership | Set canonical game score, win state, run ID or leaderboard identity |
-| Standalone Swift GamePlayerCore | Independently tested package-envelope/IR compatibility validator and proposed launch-contract library | Claim to own shipping gameplay state until explicitly integrated into Hephaestus |
+| ~~Standalone Swift GamePlayerCore~~ | Retired 2026-12-13 (never linked); see question 3 | — |
 | Production Hephaestus SwiftUI/WKWebView | Navigation/failure recovery, prewarm, origin/main-frame/session-bound one-way metrics/run notification, physical lifecycle, native feed UX | Start gameplay on didFinish, duplicate game simulation, trust in-page result numbers or add arbitrary native command bridge |
 | Backend verified-run service | Server-verified outcomes and leaderboard identity | Accept untrusted native UI outcome data |
 
@@ -167,6 +167,7 @@ Provisional product hypotheses (revisit **after** baseline): warm tap-to-first-i
 1. **Can we prove semantic replay identical at throttled frame cadence, not just fixed recorded-frame playback?** If no, block new IR capabilities.
 2. **Can the runtime eliminate the `holes_stitched` special case with a generic bounded collision primitive?** If no, block expansion to multiple genres.
 3. **Should `GamePlayerCore` be integrated or retired?** Decide one authoritative host lifecycle; no parallel coordinators claimed as shipping.
+   **Decided 2026-12-13: retired.** The standalone package was never linked into the Xcode project; it and its CI workflow were deleted from `html5-game-generator` (Real Generation v1 Phase 0). `Hephaestus/Player/PixiPlayer.swift` is the single host lifecycle.
 4. **Can capability manifests prevent unimplemented control kinds and giant resource loads from publishing?** Show negative fixtures, not only schema checks.
 5. **Does the first-frame signal remain presentation-only and compliant with 4.7?** Demonstrate it cannot expose a new native-control surface.
 6. **Is optional Rapier actually faster for nonphysics games?** Profile real builds; do not trade deterministic fidelity for a guessed performance gain.
