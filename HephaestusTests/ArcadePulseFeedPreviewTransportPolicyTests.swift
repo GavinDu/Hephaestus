@@ -5,6 +5,29 @@ import Testing
 /// Only source-level URL admission: no test game, network request, AVPlayer
 /// playback or mock approved preview is created by these assertions.
 struct ArcadePulseFeedPreviewTransportPolicyTests {
+    @Test func rawHTTPSClipIsNotVerifiedAutoplayAuthority() {
+        let syntacticallyValid = [
+            "https://media.example.invalid/clip.mp4",
+            "https://media.example.invalid/playlist.m3u8",
+            "https://media.example.invalid/clip.mp4?signature=opaque&expires=42"
+        ]
+        for raw in syntacticallyValid {
+            #expect(FeedPreviewTransportPolicy.allowedClipURL(from: raw) != nil)
+            #expect(FeedPreviewTransportPolicy.autoplayEligibleClipURL(from: raw) == nil)
+        }
+    }
+
+    @Test func untrustedOrAbsentClipCannotStartAutoplay() {
+        let untrusted: [String?] = [
+            nil, "", "http://media.example.invalid/clip.mp4",
+            "https://user:password@media.example.invalid/clip.mp4",
+            "file:///tmp/example.mp4"
+        ]
+        for raw in untrusted {
+            #expect(FeedPreviewTransportPolicy.autoplayEligibleClipURL(from: raw) == nil)
+        }
+    }
+
     @Test func acceptsCompleteHTTPSClipWithoutRewritingSignedQuery() {
         let signed = "https://media.example.invalid/approved/clip.m3u8?signature=opaque-keep-exact&expires=42"
         let allowed = FeedPreviewTransportPolicy.allowedClipURL(from: signed)

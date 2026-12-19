@@ -2446,7 +2446,8 @@ private struct ForYouGamePage: View {
                 .foregroundStyle(ArcadePulseTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if game.previewPosterURL == nil && game.previewClipURL == nil {
+            if game.previewPosterURL == nil &&
+                FeedPreviewTransportPolicy.autoplayEligibleClipURL(from: game.previewClipURL) == nil {
                 Label("A recorded gameplay preview is not available yet.",
                       systemImage: "info.circle")
                     .font(.caption)
