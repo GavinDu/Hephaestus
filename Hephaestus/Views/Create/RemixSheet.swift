@@ -46,6 +46,10 @@ struct RemixSheet: View {
     @State private var isPublishing = false
     @State private var publishGate = CreatePublishAttemptGate()
     @State private var publishMessage: String?
+    /// The gameplay the creator picks, for a parent that kept its recipe.
+    @State private var gameplay: RemixGameplayDraft?
+    @State private var catalog: GenreCatalog?
+    @State private var playCheck: PlayCheckResult?
 
     var body: some View {
         NavigationStack {
@@ -104,6 +108,11 @@ struct RemixSheet: View {
                 .accessibilityIdentifier("remix.checking")
             }
         case .eligible:
+            if let current = gameplay {
+                RemixGameplayEditor(
+                    draft: Binding(get: { gameplay ?? current }, set: { gameplay = $0 }),
+                    catalog: catalog)
+            }
             Section {
                 Text("Your remix starts from this game's gameplay and is called \"\(RemixProgressPolicy.remixTitle(parentTitle: parent.title))\". It stays private until you publish it.")
                     .font(.subheadline)
@@ -151,6 +160,12 @@ struct RemixSheet: View {
     @ViewBuilder
     private func doneSections(gameID: String) -> some View {
         Section {
+            if let check = playCheck, let line = PlayCheckPresentation.passedLine(check) {
+                Label(line, systemImage: "checkmark.seal.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(ArcadePulseTheme.textSecondary)
+                    .accessibilityIdentifier("remix.playCheck")
+            }
             Button {
                 playerRequest = PixiPlayerRequest(
                     gameID: gameID,
@@ -217,6 +232,13 @@ struct RemixSheet: View {
         do {
             let eligibility = try await BackendAPI.shared.fetchRemixEligibility(gameID: parent.id)
             guard !Task.isCancelled else { return }
+            if eligibility.eligible, gameplay == nil, let recipe = parent.recipe {
+                gameplay = RemixGameplayDraft(parent: recipe)
+                // Names for the ways to play; without a catalog the
+                // editor offers pace, goal and lives only.
+                catalog = try? await BackendAPI.shared.fetchGenres()
+                guard !Task.isCancelled else { return }
+            }
             stage = eligibility.eligible
                 ? .eligible
                 : .ineligible(RemixOfferPolicy.ineligibleMessage(eligibility.reason))
@@ -236,7 +258,10 @@ struct RemixSheet: View {
     private func generate() async {
         let created: CreateGameResponse
         do {
-            created = try await BackendAPI.shared.createRemix(parentGameID: parent.id)
+            created = try await BackendAPI.shared.createRemix(
+                parentGameID: parent.id,
+                genre: gameplay?.genreChange,
+                changes: gameplay?.changes)
         } catch {
             guard !Task.isCancelled else { return }
             stage = .failed(RemixOfferPolicy.errorMessage(for: error))
@@ -258,10 +283,15 @@ struct RemixSheet: View {
                     }
                     stage = .generating(job.status)
                 case "done":
+                    playCheck = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
                     stage = .done(gameID: job.game_id)
                     return
                 case "failed":
-                    stage = .failed(CreateErrorPresentation.failedJobMessage())
+                    // A failed play check has its own words; the job's
+                    // error text is never shown.
+                    let check = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
+                    stage = .failed(PlayCheckPresentation.failureMessage(check)
+                                    ?? CreateErrorPresentation.failedJobMessage())
                     return
                 default:
                     stage = .generating(job.status)

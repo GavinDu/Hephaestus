@@ -2195,6 +2195,10 @@ private struct ForYouGamePage: View {
                 .accessibilitySortPriority(90)
             FeedIdeaLine(gameID: game.id, idea: game.idea)
                 .accessibilitySortPriority(85)
+            if !isCompact {
+                FeedHowToPlayLine(gameID: game.id, howItPlays: game.howItPlays)
+                    .accessibilitySortPriority(84)
+            }
             if !isCompact, let caption = game.caption, !caption.isEmpty {
                 Text(caption)
                     .font(.subheadline)
@@ -2318,6 +2322,8 @@ private struct ForYouGamePage: View {
 
             FeedIdeaLine(gameID: game.id, idea: game.idea,
                          color: ArcadePulseTheme.textPrimary, lineLimit: 3)
+            FeedHowToPlayLine(gameID: game.id, howItPlays: game.howItPlays,
+                              color: ArcadePulseTheme.textSecondary)
 
             if let caption = game.caption, !caption.isEmpty {
                 Text(caption)
@@ -2343,7 +2349,8 @@ private struct ForYouGamePage: View {
                 .foregroundStyle(ArcadePulseTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if game.previewPosterURL == nil && game.previewClipURL == nil {
+            if game.previewPosterURL == nil &&
+                FeedPreviewTransportPolicy.autoplayEligibleClipURL(from: game.previewClipURL) == nil {
                 Label("A recorded gameplay preview is not available yet.",
                       systemImage: "info.circle")
                     .font(.caption)
