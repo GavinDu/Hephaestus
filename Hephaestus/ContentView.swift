@@ -11,6 +11,7 @@ import OSLog
 
 /// A destination shared by compact tabs and the expanded iPad sidebar.
 private enum AppSection: String, CaseIterable, Identifiable, Hashable {
+    case home
     case discover
     case create
     case studio
@@ -21,6 +22,7 @@ private enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
+        case .home: "Home"
         case .discover: "Discover"
         case .create: "Create"
         case .studio: "Studio"
@@ -31,6 +33,7 @@ private enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
+        case .home: "house"
         case .discover: "play.rectangle.on.rectangle"
         case .create: "plus.circle"
         case .studio: "square.stack.3d.up"
@@ -83,7 +86,8 @@ struct ContentView: View {
     @State private var selection: AppSection? =
         ProcessInfo.processInfo.arguments.contains("--ui-test-studio") ? .studio :
         (ProcessInfo.processInfo.arguments.contains("--ui-test-create-entry") ? .create :
-         (ProcessInfo.processInfo.arguments.contains("--ui-test-library-entry") ? .library : .discover))
+         (ProcessInfo.processInfo.arguments.contains("--ui-test-library-entry") ? .library :
+          (ProcessInfo.processInfo.arguments.contains("--ui-test-start-discover") ? .discover : .home)))
     // On regular-width iPads, enter the full-screen playable feed first.
     // The system sidebar button still lets people reveal navigation.
     @State private var sidebarVisibility: NavigationSplitViewVisibility =
@@ -129,7 +133,7 @@ struct ContentView: View {
 
     private var compactLayout: some View {
         TabView(selection: Binding(
-            get: { selection ?? .discover },
+            get: { selection ?? .home },
             set: { selection = $0 }
         )) {
             ForEach(AppSection.allCases.filter { $0 != .studio }) { section in
@@ -154,6 +158,7 @@ struct ContentView: View {
             // both when sidebar is revealed and when an in-detail CTA fires.
             List {
                 Section("Play") {
+                    navigationRow(.home)
                     navigationRow(.discover)
                     navigationRow(.create)
                 }
@@ -173,13 +178,13 @@ struct ContentView: View {
             )
             .navigationTitle("Hephaestus")
         } detail: {
-            destination(for: selection ?? .discover)
+            destination(for: selection ?? .home)
                 // Each destination has its own NavigationStack. Retire its
                 // old internal path on a genuine section transition.
-                .id(selection ?? .discover)
+                .id(selection ?? .home)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #if DEBUG
-                .onAppear { [section = selection ?? .discover] in
+                .onAppear { [section = selection ?? .home] in
                     Self.sidebarDiagnostics.notice("UI_SIDEBAR_DETAIL_APPEAR section=\(section.rawValue, privacy: .public)")
                 }
                 #endif
@@ -191,12 +196,12 @@ struct ContentView: View {
 
     private func navigate(to section: AppSection, fromSidebar: Bool = false) {
         #if DEBUG
-        let before = selection ?? .discover
+        let before = selection ?? .home
         Self.sidebarDiagnostics.notice("UI_SIDEBAR_ROUTE origin=\(fromSidebar ? "sidebar" : "detail", privacy: .public) before=\(before.rawValue, privacy: .public) requested=\(section.rawValue, privacy: .public)")
         #endif
         selection = section
         #if DEBUG
-        Self.sidebarDiagnostics.notice("UI_SIDEBAR_SELECTION after=\((selection ?? .discover).rawValue, privacy: .public)")
+        Self.sidebarDiagnostics.notice("UI_SIDEBAR_SELECTION after=\((selection ?? .home).rawValue, privacy: .public)")
         #endif
         // Focus routes initiated in Discover/Studio/Library. A deliberately
         // opened sidebar remains open when navigating through its own rows.
@@ -228,6 +233,8 @@ struct ContentView: View {
     @ViewBuilder
     private func destination(for section: AppSection) -> some View {
         switch section {
+        case .home:
+            HomeFeedView(onOpenProfile: { navigate(to: .profile) })
         case .discover:
             DiscoverView(onOpenLibrary: { navigate(to: .library) },
                          onOpenProfile: { navigate(to: .profile) })

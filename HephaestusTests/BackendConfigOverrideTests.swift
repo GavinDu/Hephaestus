@@ -4,6 +4,7 @@ import Testing
 
 /// Debug builds can run against the local fake backend (tools/fake-backend).
 /// Only a plain HTTPS origin is accepted.
+@MainActor
 struct BackendConfigOverrideTests {
     @Test func acceptsTheFakeBackendOrigin() {
         #expect(BackendConfig.developmentOverride("https://localhost:8443")?.absoluteString == "https://localhost:8443")

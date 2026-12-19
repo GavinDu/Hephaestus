@@ -430,6 +430,7 @@ jobs:
             -scheme "$XCODE_SCHEME" \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
             -only-testing:HephaestusUITests/PlayerSmokeTests \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests \
             -parallel-testing-enabled NO \
             -resultBundlePath /tmp/player-presentation-ipad.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/player-presentation-ipad.log
