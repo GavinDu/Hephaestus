@@ -91,6 +91,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$WORK/ca.pem" "https://l
 if [ -n "$SIMULATOR" ]; then
   xcrun simctl keychain "$SIMULATOR" add-root-cert "$WORK/ca.pem"
   echo "==> trusted the fake backend certificate in simulator $SIMULATOR"
+  # Make the simulator evaluate the new certificate once before any test,
+  # so the first app request doesn't pay for it.
+  xcrun simctl openurl "$SIMULATOR" "https://localhost:$HTTPS_PORT/healthz" || true
+  sleep 8
+  xcrun simctl terminate "$SIMULATOR" com.apple.mobilesafari || true
 fi
 
 echo "==> fake backend ready: https://localhost:$HTTPS_PORT (logs in $WORK)"
