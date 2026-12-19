@@ -21,7 +21,7 @@ STAGES = frozenset((
     "speculativeReceived", "speculativeAccepted", "speculativeRejected",
     "attachedReceived", "attachedBridgeAccepted", "attachedBridgeRejected",
     "metricAdmissionRejected", "reducerAccepted", "hostProjectionRejected",
-    "sheetCallbackInvoked",
+    "sheetCallbackInvoked", "sceneArrived", "sceneNonceUnbound", "sceneRouteDropped",
 ))
 MAX_EVENTS = 256
 MAX_LINE_BYTES = 64 * 1024

@@ -1385,6 +1385,10 @@ struct PlayerFirstSceneTrace {
         case speculativeReceived, speculativeAccepted, speculativeRejected
         case attachedReceived, attachedBridgeAccepted, attachedBridgeRejected
         case metricAdmissionRejected, reducerAccepted, hostProjectionRejected, sheetCallbackInvoked
+        // #805 attribution: any scene metric reaching the pooled handler,
+        // one whose bridge nonce is not the current document's, and one the
+        // ownership policy drops. Diagnostic only; never an admission.
+        case sceneArrived, sceneNonceUnbound, sceneRouteDropped
     }
 
     struct Observation {
@@ -2426,6 +2430,14 @@ enum PlayerWebViewPool {
     ) {
         ensureCurrentCredentialScope()
         guard let view = pooledView, message.webView === view else { return }
+        let sceneBody = message.body as? [String: Any]
+        let isSceneMetric = sceneBody?["metric"] as? String == "first_scene_render_submit"
+        if isSceneMetric, let current = documentEpochGate.currentNonce {
+            emitFirstSceneTrace(.sceneArrived, nonce: current)
+            if !documentEpochGate.acceptsV2(sceneBody?["documentNonce"] as? String) {
+                emitFirstSceneTrace(.sceneNonceUnbound, nonce: current)
+            }
+        }
         let scopeIsCurrent = sessionFingerprint == credentialFingerprint()
         let hasCurrentReceiver = attachedMessageReceiver != nil &&
             attachedReceiverLease == attachmentLease
@@ -2444,6 +2456,9 @@ enum PlayerWebViewPool {
                 controller, didReceive: message
             )
         case .drop:
+            if isSceneMetric, let current = documentEpochGate.currentNonce {
+                emitFirstSceneTrace(.sceneRouteDropped, nonce: current)
+            }
             return
         }
     }
