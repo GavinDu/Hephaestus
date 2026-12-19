@@ -536,6 +536,10 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
+      - name: Print Home feed review screenshots
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home-
+
       - name: Package iPad result bundle
         if: always()
         shell: bash
