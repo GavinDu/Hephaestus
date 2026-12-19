@@ -38,6 +38,7 @@ struct HomeFeedView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    wordmark
                     creatorRow
                     scopePicker
                     content
@@ -49,25 +50,7 @@ struct HomeFeedView: View {
             .background(ArcadePulseTheme.canvas)
             .scrollContentBackground(.hidden)
             .refreshable { await load() }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "flame.fill")
-                            .foregroundStyle(LinearGradient(
-                                colors: [ArcadePulseTheme.playOrange, ArcadePulseTheme.neonMagenta],
-                                startPoint: .top, endPoint: .bottom))
-                        Text("Hephaestus")
-                            .font(.system(.title2, design: .rounded).weight(.heavy))
-                            .foregroundStyle(ArcadePulseTheme.textPrimary)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("home.title")
-                }
-            }
-            .toolbarBackground(ArcadePulseTheme.canvas, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
             .onChange(of: scope) { _, _ in Task { await load() } }
             .onReceive(NotificationCenter.default.publisher(for: .hephaestusBackendSessionDidChange)) { _ in
@@ -103,6 +86,29 @@ struct HomeFeedView: View {
     }
 
     // MARK: Sections
+
+    /// The app name across the top, which scrolls away like Instagram's.
+    private var wordmark: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "flame.fill")
+                .font(.title2)
+                .foregroundStyle(LinearGradient(
+                    colors: [ArcadePulseTheme.playOrange, ArcadePulseTheme.neonMagenta],
+                    startPoint: .top, endPoint: .bottom))
+            Text("Hephaestus")
+                .font(.system(.title, design: .rounded).weight(.heavy))
+                .foregroundStyle(ArcadePulseTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("home.title")
+    }
 
     @ViewBuilder
     private var creatorRow: some View {

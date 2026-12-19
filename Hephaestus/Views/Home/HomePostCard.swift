@@ -110,7 +110,7 @@ struct HomePostCard: View {
         Color.clear
             .aspectRatio(HomePostPolicy.mediaAspect(game.previewAspect), contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .overlay { HomePoster(game: game) }
+            .overlay { HomePoster(game: game, showsWholePoster: true) }
             .clipped()
             .overlay {
                 Image(systemName: "heart.fill")
@@ -244,6 +244,10 @@ struct HomePostCard: View {
 /// game's stable fallback gradient with its title. Never a fake screenshot.
 struct HomePoster: View {
     let game: FeedGame
+    /// Feed posts show the whole poster (games are tall, and the hero is
+    /// often at the bottom) over a blurred copy of itself; profile grid
+    /// tiles crop to fill, like Instagram thumbnails.
+    var showsWholePoster = false
 
     var body: some View {
         LinearGradient(colors: ArcadePulseTheme.fallbackPalette(gameID: game.id),
@@ -261,7 +265,16 @@ struct HomePoster: View {
                 if let raw = game.previewPosterURL, let url = URL(string: raw) {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image {
-                            image.resizable().scaledToFill()
+                            if showsWholePoster {
+                                ZStack {
+                                    image.resizable().scaledToFill()
+                                        .blur(radius: 28)
+                                        .overlay(Color.black.opacity(0.35))
+                                    image.resizable().scaledToFit()
+                                }
+                            } else {
+                                image.resizable().scaledToFill()
+                            }
                         } else {
                             Color.clear
                         }

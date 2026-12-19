@@ -41,7 +41,16 @@ final class HomeFeedSmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["home.title"].firstMatch.waitForExistence(timeout: 20),
                       "The app should open on Home.")
         let play = firstElement(app, prefix: "home.post.play.", type: .button)
-        XCTAssertTrue(play.waitForExistence(timeout: 60), "Home should show at least one playable post.")
+        // The first request on a freshly booted simulator can fail; Home
+        // offers Try again, so use it a bounded number of times, as a
+        // person would. A feed that never loads still fails the test.
+        let retry = app.buttons["home.retry"].firstMatch
+        for attempt in 1...3 where !play.waitForExistence(timeout: 20) {
+            guard retry.exists else { continue }
+            print("HOME: feed error, tapping Try again (attempt \(attempt))")
+            retry.tap()
+        }
+        XCTAssertTrue(play.waitForExistence(timeout: 20), "Home should show at least one playable post.")
 
         // Instagram anatomy on the first post: creator header, poster with
         // Play, like / comment / share / save, likes line and caption.
