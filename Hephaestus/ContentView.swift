@@ -109,6 +109,22 @@ struct ContentView: View {
             // survive a login/logout boundary into the next guest shelf.
             RecentGames.clearGuestHistory()
         }
+        // Universal links (#384): a shared game link opens that game.
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { openLinkedGame(url) }
+        }
+        .onOpenURL { openLinkedGame($0) }
+        .fullScreenCover(item: $linkedGame) { req in
+            PixiPlayerSheet(gameID: req.gameID, title: req.title)
+        }
+    }
+
+    @State private var linkedGame: PixiPlayerRequest?
+
+    private func openLinkedGame(_ url: URL) {
+        guard let gameID = GameLinkPolicy.gameID(from: url) else { return }
+        // A second link while one is open replaces it.
+        linkedGame = PixiPlayerRequest(gameID: gameID, title: "Shared game")
     }
 
     private var compactLayout: some View {
