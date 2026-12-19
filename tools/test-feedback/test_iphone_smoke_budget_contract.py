@@ -19,7 +19,9 @@ class IPhoneSmokeBudgetContractTests(unittest.TestCase):
         self.assertIn('xcrun simctl bootstatus "$UDID" -b', self.setup)
         self.assertIn('echo "udid=$UDID" >> "$GITHUB_OUTPUT"', self.setup)
         self.assertIn("UDID: ${{ steps.smoke_device.outputs.udid }}", self.execution)
-        self.assertIn("https://html-5-game-generator.replit.app/v1/feed", self.setup)
+        # The smoke runs against the local fake backend, never the live one.
+        self.assertIn('tools/fake-backend/run.sh --simulator', self.setup)
+        self.assertNotIn("replit.app", self.setup)
         self.assertNotIn("xcodebuild test -project", self.setup)
 
     def test_single_full_suite_strict_invocation_and_artifacts(self):

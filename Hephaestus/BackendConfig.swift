@@ -13,12 +13,46 @@ extension Notification.Name {
 /// Base URL for the Game IR package and game-generation APIs.
 enum BackendConfig {
     /// Production backend (Replit deployment).
-    static let baseURL = URL(
+    static let productionBaseURL = URL(
         string: "https://html-5-game-generator.replit.app"
     )!
 
-    /// Local development override — uncomment to run against a local server.
-    // static let baseURL = URL(string: "http://localhost:8080")!
+    /// The backend the app talks to. Debug builds can be pointed at the
+    /// local fake backend (tools/fake-backend/run.sh) with the launch
+    /// environment variable `HEPHAESTUS_BACKEND_URL`. Release builds
+    /// always use production.
+    static let baseURL: URL = {
+        #if DEBUG
+        if let override = developmentOverride(
+            ProcessInfo.processInfo.environment["HEPHAESTUS_BACKEND_URL"]
+        ) {
+            return override
+        }
+        #endif
+        return productionBaseURL
+    }()
+
+    /// Accept only a plain HTTPS origin (no path, query, fragment or
+    /// credentials), because the player, posters and package checks all
+    /// require HTTPS and compare origins.
+    static func developmentOverride(_ raw: String?) -> URL? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let parts = URLComponents(string: raw),
+              parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil,
+              parts.path.isEmpty || parts.path == "/" else { return nil }
+        var origin = URLComponents()
+        origin.scheme = "https"
+        origin.host = host
+        origin.port = parts.port
+        return origin.url
+    }
+
+    /// True when a Debug build runs against a backend other than production.
+    static var usesFakeBackend: Bool { baseURL != productionBaseURL }
 
     /// Display-only development identity. Production requests derive identity
     /// from a verified bearer token, never from a caller-controlled user ID.

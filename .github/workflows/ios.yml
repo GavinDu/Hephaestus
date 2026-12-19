@@ -98,18 +98,6 @@ jobs:
             exit 1
           fi
           echo "Smoke testing on iPhone simulator $UDID"
-          # Warm the production backend first: the Replit deployment
-          # cold-starts after idle, and its first response can take most
-          # of a minute — the app's feed fetch should not have to absorb
-          # that inside the test's wait budget. (Three consecutive CI
-          # runs failed with the Play button appearing just past the
-          # 60s wait while a warm backend answers in ~1s.)
-          for i in $(seq 1 18); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://html-5-game-generator.replit.app/v1/feed || true)
-            echo "backend warm-up attempt $i: HTTP $code"
-            [ "$code" = "200" ] && break
-            sleep 5
-          done
           # Boot the device ourselves and wait for it, then forbid
           # parallel-testing clones: across four runs the failure was
           # never inside the test — xcodebuild's "Clone 1 of iPhone 17
@@ -120,6 +108,17 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Set up Go for the fake backend
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Start the local fake backend
+        # Fake creators, games, likes and comments on https://localhost:8443,
+        # built from the pinned generator commit in tools/fake-backend.
+        # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
+        # CI never depends on the live Replit deployment.
+        run: tools/fake-backend/run.sh --simulator "${{ steps.smoke_device.outputs.udid }}"
       - name: Run player smoke test
         timeout-minutes: 35
         env:
@@ -215,18 +214,21 @@ jobs:
           fi
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           echo "Evaluating feed UI on iPad simulator $UDID"
-      - name: Warm the live feed backend
-        run: |
-          for i in $(seq 1 18); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://html-5-game-generator.replit.app/v1/feed || true)
-            echo "backend warm-up attempt $i: HTTP $code"
-            [ "$code" = "200" ] && break
-            sleep 5
-          done
       - name: Boot iPad simulator
         run: |
           xcrun simctl boot "${{ steps.ipad.outputs.udid }}" || true
           xcrun simctl bootstatus "${{ steps.ipad.outputs.udid }}" -b
+      - name: Set up Go for the fake backend
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Start the local fake backend
+        # Fake creators, games, likes and comments on https://localhost:8443,
+        # built from the pinned generator commit in tools/fake-backend.
+        # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
+        # CI never depends on the live Replit deployment.
+        run: tools/fake-backend/run.sh --simulator "${{ steps.ipad.outputs.udid }}"
       - name: Run iPad feed UI evaluator
         run: |
           set -o pipefail
