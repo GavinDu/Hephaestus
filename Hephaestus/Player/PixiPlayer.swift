@@ -2106,33 +2106,6 @@ enum PlayerWebViewPool {
         }
     }
 
-    #if DEBUG
-    /// #805 simulator-only attribution: the runtime's own status line,
-    /// whether its native handler and bridge exist, and its last log lines.
-    static func debugPageProbe() async -> String {
-        guard let view = pooledView else { return "probe: no pooled view" }
-        let js = """
-        (() => { const s = document.getElementById('status');
-          const l = document.getElementById('devlog');
-          const lines = l ? l.textContent.trim().split('\\n').slice(-6).map(x => x.slice(0, 140)) : [];
-          return JSON.stringify({ path: location.pathname,
-            status: s ? s.textContent.slice(0, 140) : null,
-            handler: !!(window.webkit && window.webkit.messageHandlers &&
-              window.webkit.messageHandlers.hephaestusRunResult),
-            bridge: typeof window.__hephaestusNativeBridge, log: lines }); })()
-        """
-        return await withCheckedContinuation { continuation in
-            view.evaluateJavaScript(js) { result, error in
-                if let text = result as? String {
-                    continuation.resume(returning: String(text.prefix(1200)))
-                } else {
-                    continuation.resume(returning: "probe: eval failed \(error.map { String(describing: type(of: $0)) } ?? "nil")")
-                }
-            }
-        }
-    }
-    #endif
-
     static func revokeDocumentNonce(_ webView: WKWebView) {
         guard pooledView === webView else { return }
         documentEpochGate.invalidate()
@@ -2714,11 +2687,6 @@ struct PixiPlayerSheet: View {
     @State private var firstSceneSubmittedForAttempt: (epoch: Int, milliseconds: Int)?
     // Terminal no-scene recovery unmounts only the timed-out attempt.
     @State private var terminalNoSceneAttempt: Int?
-    #if DEBUG
-    // #805 attribution in simulator UI tests only: what the page reported
-    // when the first-scene deadline passed. Never built into Release.
-    @State private var debugNoScenePageProbe: String?
-    #endif
     @State private var didTrackGameplayStart = false
     @State private var verifiedResult: VerifiedRunResult?
     @AppStorage(PlayerQuality.defaultsKey) private var qualityRaw = PlayerQuality.auto.rawValue
@@ -3094,15 +3062,6 @@ struct PixiPlayerSheet: View {
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 32)
-                            #if DEBUG
-                            if let debugNoScenePageProbe {
-                                Text(debugNoScenePageProbe)
-                                    .font(.system(size: 6))
-                                    .foregroundStyle(.tertiary)
-                                    .lineLimit(4)
-                                    .accessibilityIdentifier("player.debug.pageProbe")
-                            }
-                            #endif
                             if PlayerLoadRetryPolicy.shouldOfferManualRetry(category: loadFailureCategory) {
                                 Button("Retry") {
                                     self.loadError = nil
@@ -3374,10 +3333,6 @@ struct PixiPlayerSheet: View {
                         state: firstSceneReadiness, navigationFinished: !isLoading,
                         isForeground: scenePhase == .active
                       ) else { return }
-                #if DEBUG
-                debugNoScenePageProbe = await PlayerWebViewPool.debugPageProbe()
-                guard !Task.isCancelled, watchdogAttempt == attempt else { return }
-                #endif
                 // Retire the current attempt before publishing its terminal error.
                 // SwiftUI reconciliation invokes exact-lease dismantle; this is
                 // not synchronous pool revocation (tracked in #770).

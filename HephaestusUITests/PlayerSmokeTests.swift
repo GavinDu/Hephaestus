@@ -183,10 +183,6 @@ final class PlayerSmokeTests: XCTestCase {
         let safeReason = errorText.exists
             ? safePlayerSmokeFailureCode(errorText.label) : "no_error_text"
         let evidence = "reason=\(safeReason) loading=\(loading.exists) retry=\(failed.exists) web=\(web.exists) done=\(done.exists)"
-        // #805 attribution (Debug builds only): the page's own state when
-        // the first-scene deadline passed.
-        let pageProbe = app.staticTexts["player.debug.pageProbe"].firstMatch
-        if pageProbe.exists { print("SMOKE: no-scene page probe: \(pageProbe.label)") }
         XCTAssertFalse(failed.exists,
                        "Player entered a recoverable failure instead of loading its game. \(evidence)")
         XCTAssertFalse(loading.exists,
