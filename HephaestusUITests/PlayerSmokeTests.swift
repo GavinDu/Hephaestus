@@ -2802,7 +2802,7 @@ final class PlayerSmokeTests: XCTestCase {
         }
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
