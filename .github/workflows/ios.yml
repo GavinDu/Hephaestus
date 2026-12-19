@@ -112,8 +112,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-          cache: false
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
       - name: Start the local fake backend
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
@@ -227,8 +231,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-          cache: false
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
       - name: Start the local fake backend
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
