@@ -755,6 +755,13 @@ final class PlayerSmokeTests: XCTestCase {
         saveShot.name = "arcade-pulse-feed-preferences-save-failed"
         saveShot.lifetime = .keepAlways
         add(saveShot)
+        // A real feed can offer more topics than fit in the iPad form
+        // sheet, which pushes Reset below the fold. Scroll the actual
+        // list to it, as a person would; it must still be hittable.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<6 where !(reset.exists && reset.isHittable) && list.exists {
+            list.swipeUp()
+        }
         XCTAssertTrue(reset.exists && reset.isHittable)
         reset.tap()
         XCTAssertTrue(error.waitForExistence(timeout: 10))

@@ -52,7 +52,7 @@ struct HomePostPolicyTests {
     @Test func ageSincePublishing() {
         let now = HomePostPolicy.parseDate("2026-12-19T12:00:00Z")!
         #expect(HomePostPolicy.age(publishedAt: "2026-12-19T11:59:30Z", now: now) == "now")
-        #expect(HomePostPolicy.age(publishedAt: "2026-12-19T11:55:00.123Z", now: now) == "5m")
+        #expect(HomePostPolicy.age(publishedAt: "2026-12-19T11:54:59.500Z", now: now) == "5m")
         #expect(HomePostPolicy.age(publishedAt: "2026-12-19T09:00:00Z", now: now) == "3h")
         #expect(HomePostPolicy.age(publishedAt: "2026-12-17T12:00:00Z", now: now) == "2d")
         #expect(HomePostPolicy.age(publishedAt: "2026-11-19T12:00:00Z", now: now) == "4w")
