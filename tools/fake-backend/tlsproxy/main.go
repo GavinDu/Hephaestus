@@ -58,7 +58,11 @@ func main() {
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           proxy,
-		ReadHeaderTimeout: 10 * time.Second,
+		// net/http also uses this as the TLS handshake deadline. On a freshly
+		// booted simulator the client can take well over 10 s to evaluate
+		// the local CA mid-handshake (seen in CI as "TLS handshake error ...
+		// i/o timeout" and a feed error in the app), so allow it time.
+		ReadHeaderTimeout: 2 * time.Minute,
 		TLSConfig: &tls.Config{
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS12,
