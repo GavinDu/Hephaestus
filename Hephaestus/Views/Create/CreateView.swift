@@ -191,7 +191,40 @@ enum CreateDrawingRecoveryPolicy {
         "Couldn't confirm whether your drawing was analyzed. Your drawing is still on this device."
 }
 
-/// Photograph a drawing → analyze → generate → confirm → play.
+/// One-screen Create: a typed idea alone makes a game; a picture needs the
+/// creator's upload consent first. The idea is the one line a creator
+/// writes, bounded like the backend bounds it.
+enum CreateMakePolicy {
+    static let maxIdeaCharacters = 280
+
+    static func trimmedIdea(_ idea: String) -> String {
+        idea.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Clamp typed or pasted text to the backend's limit.
+    static func bounded(_ idea: String) -> String {
+        idea.count > maxIdeaCharacters ? String(idea.prefix(maxIdeaCharacters)) : idea
+    }
+
+    static func canMake(idea: String, hasImage: Bool, hasSourceConsent: Bool, isPreparingSource: Bool) -> Bool {
+        if isPreparingSource { return false }
+        if hasImage {
+            // A picked picture is only ever uploaded with consent, even when
+            // an idea is typed too.
+            return PlayableExpression.canSubmitSource(hasImage: true, hasConsent: hasSourceConsent)
+        }
+        return !trimmedIdea(idea).isEmpty
+    }
+
+    /// The idea line offered on the publish form: what the creator typed,
+    /// or nothing. Never the backend's guess about a picture.
+    static func initialIdeaLine(typedIdea: String) -> String {
+        trimmedIdea(typedIdea).split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+}
+
+/// Type an idea or pick a picture → the game is made and opens to play →
+/// publish with the idea line on its card.
 struct CreateView: View {
     let onOpenProfile: () -> Void
 
@@ -203,9 +236,8 @@ struct CreateView: View {
     enum Phase {
         case pick
         case analyzing
-        case review(result: IngestResult, image: UIImage)
+        case starting
         case generating(JobStatus)
-        case confirming(JobStatus)
         case done(gameID: String)
         case failed(String)
     }
@@ -219,8 +251,12 @@ struct CreateView: View {
     @State private var previewImage: UIImage?
     @State private var hasSourceConsent = false
     @State private var hasPublicPublishConsent = false
-    @State private var keywordsText = ""
-    @State private var intentText = ""
+    /// Sent with publish as allow_remixes. The backend only lets other
+    /// players remix a post whose creator allowed it.
+    @State private var allowRemixes = true
+    @State private var ideaText = ""
+    @State private var publishIdea = ""
+    @State private var autoPlayedGameID: String?
     @State private var publishCaption = ""
     @State private var publishTopics = ""
     @State private var publishMessage: String?
@@ -232,6 +268,26 @@ struct CreateView: View {
     @State private var failedDrawingAnalysis = false
     @State private var priorAnalysisOutcomeUnconfirmed = false
     @State private var showsDiscardDrawingConfirmation = false
+    @State private var genreCatalog: GenreCatalog?
+    @State private var genreSelection = GenreStyleSelection()
+    /// On-device preparation of the picked source: a video's sharpest
+    /// frame, and the photo's subject lifted onto white when that helps.
+    @State private var isPreparingSource = false
+    @State private var sourceNote: String?
+    @State private var subjectCutout: SubjectCutout?
+    @State private var useSubjectCutout = true
+
+    /// The still that is uploaded: the lifted subject when the creator
+    /// keeps it, otherwise the picked picture (or video frame).
+    private var uploadImageData: Data? {
+        if useSubjectCutout, let subjectCutout { return subjectCutout.jpeg }
+        return imageData
+    }
+
+    private var uploadPreview: UIImage? {
+        if useSubjectCutout, let subjectCutout { return subjectCutout.image }
+        return previewImage
+    }
 
     var body: some View {
         NavigationStack {
@@ -240,16 +296,24 @@ struct CreateView: View {
                 case .pick:
                     pickView
                 case .analyzing:
-                    ProgressView("Analyzing drawing…")
-                case .review(let result, let image):
-                    reviewView(result: result, image: image)
+                    ProgressView("Reading your picture…")
+                        .accessibilityIdentifier("create.progress")
+                case .starting:
+                    ProgressView("Making your game…")
+                        .accessibilityIdentifier("create.progress")
                 case .generating(let job):
-                    ProgressView("Generating game…")
+                    ProgressView("Making your game…")
+                        .accessibilityIdentifier("create.progress")
                         .task(id: job.job_id) { await pollJob(job.job_id) }
-                case .confirming(let job):
-                    confirmingView(job: job)
                 case .done(let gameID):
                     doneView(gameID: gameID)
+                        .onAppear {
+                            // Straight into play: the finished game opens once.
+                            if autoPlayedGameID != gameID {
+                                autoPlayedGameID = gameID
+                                playerRequest = PixiPlayerRequest(gameID: gameID, title: "Your game")
+                            }
+                        }
                 case .failed(let message):
                     ScrollView {
                         VStack(spacing: 16) {
@@ -275,6 +339,14 @@ struct CreateView: View {
                                 .buttonStyle(.borderedProminent)
                                 .frame(minWidth: 180, minHeight: 48)
                                 .accessibilityIdentifier("create.failure.keepDrawing")
+                            }
+                            if imageData == nil && !CreateMakePolicy.trimmedIdea(ideaText).isEmpty {
+                                // A game made from words keeps the words: go
+                                // back to Create with the idea still typed.
+                                Button("Edit idea and try again") { phase = .pick }
+                                    .buttonStyle(.borderedProminent)
+                                    .frame(minWidth: 180, minHeight: 48)
+                                    .accessibilityIdentifier("create.failure.editIdea")
                             }
                             Button(imageData == nil ? "Start over" : "Discard drawing and start over",
                                    role: .destructive) {
@@ -325,10 +397,9 @@ struct CreateView: View {
         }
     }
 
-    /// Arcade Pulse's creation entry is honest about the currently shipped
-    /// capability: a consented drawing can be analyzed, turned into a game,
-    /// played and submitted for moderation. No non-functional template or
-    /// remix tiles are presented until their backend contracts are available.
+    /// One screen: type an idea, optionally add a picture (uploaded only
+    /// with consent), and Make goes straight to a playable game. Publishing,
+    /// with the idea line, is a separate consented step after playing.
     private var pickView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -359,11 +430,11 @@ struct CreateView: View {
                             .accessibilityIdentifier("create.myProjects")
                         }
                     }
-                    Text("Your drawing. Your game.")
+                    Text("Your idea. Your game.")
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Start with artwork you can use. Shape the story, try the generated game, and choose when to publish.")
+                    Text("Type an idea, add a picture if you like, and play it right away. You choose when to publish.")
                         .font(.subheadline)
                         .foregroundStyle(ArcadePulseTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -373,52 +444,43 @@ struct CreateView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("create.pick.hero")
 
-                ZStack {
-                    RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
-                        .fill(LinearGradient(
-                            colors: [ArcadePulseTheme.raisedSurface,
-                                     ArcadePulseTheme.electricViolet.opacity(0.28),
-                                     ArcadePulseTheme.canvas],
-                            startPoint: .topLeading, endPoint: .bottomTrailing))
-                    if let previewImage {
-                        Image(uiImage: previewImage)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 300)
-                            .padding(12)
-                            .accessibilityLabel("Selected drawing preview")
-                    } else {
-                        VStack(spacing: horizontalSizeClass == .regular ? 14 : 10) {
-                            Image(systemName: "photo.artframe")
-                                .font(.system(size: horizontalSizeClass == .regular ? 48 : 36, weight: .light))
-                                .foregroundStyle(ArcadePulseTheme.neonMagenta)
-                            Text("No drawing selected")
-                                .font(.headline)
-                            Text("Choose a drawing to begin")
-                                .font(.subheadline)
-                                .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Your game idea")
+                        .font(.headline)
                         .foregroundStyle(.white)
-                        .padding(horizontalSizeClass == .regular ? 20 : 12)
+                    TextField(
+                        "Your game idea",
+                        text: $ideaText,
+                        prompt: Text("A cat who catches fish and dodges crabs")
+                            .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
+                    )
+                    .submitLabel(.done)
+                    .modifier(ArcadePulseCreatePublishFieldStyle())
+                    .onChange(of: ideaText) { _, newValue in
+                        let bounded = CreateMakePolicy.bounded(newValue)
+                        if bounded != newValue { ideaText = bounded }
                     }
-                }
-                // The empty artwork placeholder is secondary to informed upload
-                // consent. Keep it compact on iPhone so the full disclosure stays
-                // above the tab bar at initial load; retain the large iPad stage.
-                .frame(height: horizontalSizeClass == .regular ? 320 : 160)
-                .overlay {
-                    RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
-                        .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+                    .accessibilityLabel("Your game idea")
+                    .accessibilityHint("Who is the hero, what do they catch, and what do they dodge?")
+                    .accessibilityIdentifier("create.idea")
+                    Text("Say who the hero is, what they catch and what they dodge.")
+                        .font(.caption)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                PhotosPicker(selection: $pickerItem, matching: .images) {
-                    Label(previewImage == nil ? "Choose a drawing" : "Change drawing",
+                PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos])) {
+                    Label(previewImage == nil ? "Add a drawing, photo or video" : "Change picture",
                           systemImage: "photo.badge.plus")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.black)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(ArcadePulseTheme.playGradient(),
+                        .background(ArcadePulseTheme.raisedSurface,
                                     in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius)
+                                .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("create.pick.chooseDrawing")
@@ -436,29 +498,78 @@ struct CreateView: View {
                     previewImage = nil
                     photoSelectionError = nil
 
+                    subjectCutout = nil
+                    useSubjectCutout = true
+                    sourceNote = nil
+                    isPreparingSource = false
+
                     guard let newItem else { return }
+                    let kind = CreateSourceKind.from(contentTypes: newItem.supportedContentTypes)
+                    isPreparingSource = true
                     photoLoadTask = Task {
-                        let data = try? await newItem.loadTransferable(type: Data.self)
-                        let preview = data.flatMap { UIImage(data: $0) }
+                        let loaded = await loadSource(newItem, kind: kind)
                         // A stale or cancelled transfer must never put an
                         // earlier private image behind the current consent.
                         guard requestEpoch == photoSelectionEpoch, !Task.isCancelled else {
                             return
                         }
                         photoLoadTask = nil
+                        isPreparingSource = false
                         guard CreatePhotoSelectionPolicy.mayCommitLoadedImage(
                             requestEpoch: requestEpoch,
                             currentEpoch: photoSelectionEpoch,
-                            hasBytes: data != nil,
-                            hasDecodedPreview: preview != nil,
+                            hasBytes: loaded?.data != nil,
+                            hasDecodedPreview: loaded?.preview != nil,
                             wasCancelled: Task.isCancelled
-                        ), let data, let preview else {
-                            photoSelectionError = "Couldn't open this drawing. Choose another image."
+                        ), let loaded else {
+                            photoSelectionError = kind == .video
+                                ? "Couldn't read a frame from this video. Choose another."
+                                : "Couldn't open this drawing. Choose another image."
                             return
                         }
-                        imageData = data
-                        previewImage = preview
+                        imageData = loaded.data
+                        previewImage = loaded.preview
+                        sourceNote = loaded.note
+                        subjectCutout = loaded.cutout
                     }
+                }
+                if isPreparingSource || uploadPreview != nil {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
+                            .fill(LinearGradient(
+                                colors: [ArcadePulseTheme.raisedSurface,
+                                         ArcadePulseTheme.electricViolet.opacity(0.28),
+                                         ArcadePulseTheme.canvas],
+                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                        if isPreparingSource {
+                            ProgressView("Preparing your picture…")
+                                .foregroundStyle(.white)
+                        } else if let previewImage = uploadPreview {
+                            Image(uiImage: previewImage)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(12)
+                                .accessibilityLabel("Selected picture preview")
+                        }
+                    }
+                    .frame(height: horizontalSizeClass == .regular ? 320 : 200)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
+                            .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+                    }
+                }
+                if let sourceNote {
+                    Label(sourceNote, systemImage: "film")
+                        .font(.footnote)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("create.pick.sourceNote")
+                }
+                if subjectCutout != nil {
+                    Toggle("Use just the subject, cut out of the background", isOn: $useSubjectCutout)
+                        .tint(ArcadePulseTheme.electricViolet)
+                        .foregroundStyle(.white)
+                        .accessibilityIdentifier("create.pick.subjectCutout")
                 }
                 if let photoSelectionError {
                     Text(photoSelectionError)
@@ -468,45 +579,40 @@ struct CreateView: View {
                         .accessibilityIdentifier("create.pick.selectionError")
                 }
 
-                VStack(alignment: .leading, spacing: 14) {
-                    Label("Before we start", systemImage: "checkmark.shield")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Toggle("I have permission to use this image and agree to upload it for game generation", isOn: $hasSourceConsent)
-                        .tint(ArcadePulseTheme.electricViolet)
-                        .accessibilityIdentifier("create.sourceConsent")
-                    Text("Your image is sent to the service for analysis and game generation. Public sharing requires separate consent later.")
-                        .font(.caption)
-                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("create.sourceConsent.disclosure")
-                    TextField(
-                        "Optional keywords, separated by commas",
-                        text: $keywordsText,
-                        prompt: Text("Optional keywords, separated by commas")
-                            .foregroundColor(.white.opacity(0.84))
-                    )
-                        .font(.body)
-                        .foregroundStyle(ArcadePulseTheme.textPrimary)
-                        .tint(ArcadePulseTheme.electricViolet)
-                        .textFieldStyle(.plain)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 48)
-                        .background(
-                            ArcadePulseTheme.canvas,
-                            in: RoundedRectangle(cornerRadius: 10)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(.white.opacity(0.60), lineWidth: 1)
-                        }
-                        // An explicit custom prompt is not automatically
-                        // the field's VoiceOver label on every iOS release.
-                        .accessibilityLabel("Optional keywords, separated by commas")
-                        .accessibilityHint("Describe your game using optional keywords")
-                        .accessibilityIdentifier("create.pick.keywords")
+                if imageData != nil {
+                    // Upload consent appears with the picture it is about; a
+                    // game made from words alone uploads no picture.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("I have permission to use this image and agree to upload it for game generation", isOn: $hasSourceConsent)
+                            .tint(ArcadePulseTheme.electricViolet)
+                            .accessibilityIdentifier("create.sourceConsent")
+                        Text("Your image is sent to the service for analysis and game generation. Public sharing requires separate consent later.")
+                            .font(.caption)
+                            .foregroundStyle(ArcadePulseTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("create.sourceConsent.disclosure")
+                    }
+                    .padding(16)
+                    .background(ArcadePulseTheme.surface,
+                                in: RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius))
+                    .foregroundStyle(.white)
+                }
+
+                if let genreCatalog {
+                    DisclosureGroup {
+                        GenreStylePicker(catalog: genreCatalog, selection: $genreSelection)
+                            .padding(.top, 8)
+                    } label: {
+                        Label("Game type and look (optional)", systemImage: "wand.and.stars")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(minHeight: 44)
+                    }
+                    .tint(ArcadePulseTheme.electricViolet)
+                    .accessibilityIdentifier("create.genreStyle")
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
                     if let warning = CreateDrawingRecoveryPolicy.manualRetryNotice(
                         priorAnalysisOutcomeUnconfirmed: priorAnalysisOutcomeUnconfirmed,
                         hasSourceImage: imageData != nil
@@ -518,27 +624,30 @@ struct CreateView: View {
                             .accessibilityIdentifier("create.pick.analysisRetryNotice")
                     }
                     Button {
-                        Task { await analyze() }
+                        Task { await make() }
                     } label: {
-                        Label("Analyze my drawing", systemImage: "sparkles")
-                            .font(.headline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 48)
+                        Label("Make my game", systemImage: "sparkles")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(ArcadePulseTheme.playGradient(),
+                                        in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(ArcadePulseTheme.electricViolet)
-                    .disabled(!PlayableExpression.canSubmitSource(hasImage: imageData != nil,
-                                                                  hasConsent: hasSourceConsent))
-                    .accessibilityIdentifier("create.pick.analyze")
+                    .buttonStyle(.plain)
+                    .disabled(!canMake)
+                    .opacity(canMake ? 1 : 0.45)
+                    .accessibilityIdentifier("create.make")
+                    Text(makeHint)
+                        .font(.caption)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("create.make.hint")
                 }
-                .padding(18)
-                .background(ArcadePulseTheme.surface,
-                            in: RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius))
-                .foregroundStyle(.white)
 
                 HStack(spacing: 8) {
-                    stepChip("1 • Add art", icon: "photo")
-                    stepChip("2 • Shape game", icon: "wand.and.stars")
-                    stepChip("3 • Play", icon: "gamecontroller")
+                    stepChip("1 • Idea or picture", icon: "lightbulb")
+                    stepChip("2 • Play", icon: "gamecontroller")
+                    stepChip("3 • Share", icon: "paperplane")
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -550,6 +659,23 @@ struct CreateView: View {
         .background(ArcadePulseTheme.canvas)
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("create.pick.root")
+        .task { await loadGenreCatalog() }
+    }
+
+    private var canMake: Bool {
+        CreateMakePolicy.canMake(idea: ideaText, hasImage: imageData != nil,
+                                 hasSourceConsent: hasSourceConsent,
+                                 isPreparingSource: isPreparingSource)
+    }
+
+    private var makeHint: String {
+        if imageData != nil && !hasSourceConsent {
+            return "Turn on upload permission above to use your picture."
+        }
+        if imageData == nil && CreateMakePolicy.trimmedIdea(ideaText).isEmpty {
+            return "Type an idea or add a picture to start."
+        }
+        return "Your game opens to play as soon as it's ready."
     }
 
     private func stepChip(_ label: String, icon: String) -> some View {
@@ -561,158 +687,39 @@ struct CreateView: View {
                         in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
     }
 
-    private func reviewView(result: IngestResult, image: UIImage) -> some View {
-        Group {
-            if horizontalSizeClass == .regular {
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(spacing: 12) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 560)
-                            .frame(maxWidth: .infinity)
-                        Text("Your drawing")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-
-                    List {
-                        Section("Elements found") {
-                            ForEach(result.elements, id: \.name) { el in
-                                HStack {
-                                    Text(el.name)
-                                    Spacer()
-                                    Text(el.role).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        Section("What should the game be about?") {
-                            TextField("Intent", text: $intentText, axis: .vertical)
-                                .lineLimit(3...6)
-                        }
-                        Section {
-                            Button("Generate game") {
-                                Task { await generate(result: result) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .frame(maxWidth: 620)
-                }
-                .padding(.horizontal, 24)
-                .accessibilityIdentifier("create.review.regular")
-            } else {
-                List {
-                    Section("Drawing") {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 180)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    Section("Elements found") {
-                        ForEach(result.elements, id: \.name) { el in
-                            HStack {
-                                Text(el.name)
-                                Spacer()
-                                Text(el.role).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    Section("What should the game be about?") {
-                        TextField("Intent", text: $intentText)
-                    }
-                    Section {
-                        Button("Generate game") {
-                            Task { await generate(result: result) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-        }
+    private func loadGenreCatalog() async {
+        guard genreCatalog == nil else { return }
+        genreCatalog = try? await BackendAPI.shared.fetchGenres()
     }
 
-    private func confirmingView(job: JobStatus) -> some View {
-        Group {
-            if horizontalSizeClass == .regular {
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(spacing: 12) {
-                        if let previewImage {
-                            Image(uiImage: previewImage)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxHeight: 560)
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color.secondary.opacity(0.15))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 320)
-                                .overlay {
-                                    Image(systemName: "photo")
-                                        .font(.largeTitle)
-                                        .foregroundStyle(.secondary)
-                                }
-                        }
-                        Text("Your drawing")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
-
-                    List {
-                        Section("Design doc") {
-                            if let doc = job.design_doc {
-                                Text(doc.title).font(.headline)
-                                if let plot = doc.plot { Text(plot) }
-                                if let mechanics = doc.mechanics {
-                                    Text("How it plays: \(mechanics)")
-                                        .foregroundStyle(.secondary)
-                                }
-                            } else {
-                                Text("The design is ready to review.")
-                            }
-                        }
-                        Section {
-                            Button("Looks good — build it") {
-                                Task { await confirm(job: job) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .frame(maxWidth: 620)
-                }
-                .padding(.horizontal, 24)
-                .accessibilityIdentifier("create.confirming.regular")
-            } else {
-                List {
-                    Section("Design doc") {
-                        if let doc = job.design_doc {
-                            Text(doc.title).font(.headline)
-                            if let plot = doc.plot { Text(plot) }
-                            if let mechanics = doc.mechanics {
-                                Text("How it plays: \(mechanics)")
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("The design is ready to review.")
-                        }
-                    }
-                    Section {
-                        Button("Looks good — build it") {
-                            Task { await confirm(job: job) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-            }
+    /// Loads the picked item on device. A video becomes its sharpest frame;
+    /// a picture is made upright and bounded. Either way the subject is
+    /// lifted out when that helps. Nothing here touches the network.
+    private func loadSource(_ item: PhotosPickerItem, kind: CreateSourceKind)
+        async -> (data: Data, preview: UIImage, note: String?, cutout: SubjectCutout?)? {
+        let still: CGImage?
+        var note: String?
+        switch kind {
+        case .video:
+            guard let movie = try? await item.loadTransferable(type: CreatePickedMovie.self) else { return nil }
+            defer { try? FileManager.default.removeItem(at: movie.url) }
+            still = try? await Task.detached(priority: .userInitiated) {
+                try await VideoKeyframePicker.pickFrame(from: movie.url)
+            }.value
+            note = "Using the sharpest frame from your video."
+        case .image:
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let picked = UIImage(data: data) else { return nil }
+            still = CreateSourceImage.upright(picked)
         }
+        guard let still, let jpeg = UIImage(cgImage: still).jpegData(compressionQuality: 0.9) else { return nil }
+        let lifted = await Task.detached(priority: .userInitiated) {
+            SubjectLifter.lift(from: still)
+        }.value
+        let cutout = lifted.map {
+            SubjectCutout(image: UIImage(cgImage: $0.image), jpeg: $0.jpeg, subjectFraction: $0.fraction)
+        }
+        return (jpeg, UIImage(cgImage: still), note, cutout)
     }
 
     private func doneView(gameID: String) -> some View {
@@ -721,6 +728,7 @@ struct CreateView: View {
                 .font(.system(size: 64))
                 .foregroundStyle(.green)
             Text("Your game is ready!").font(.title2)
+                .accessibilityIdentifier("create.done.title")
             ArcadePulsePlayCTA {
                 playerRequest = PixiPlayerRequest(gameID: gameID, title: "Your game")
             }
@@ -728,6 +736,24 @@ struct CreateView: View {
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 Text("Share it with the community").font(.headline)
+                TextField(
+                    "Idea line",
+                    text: $publishIdea,
+                    prompt: Text("Your idea, shown on the game's card").foregroundColor(
+                        .white.opacity(ArcadePulseCreateFieldTokens.promptOpacity)
+                    )
+                )
+                .onChange(of: publishIdea) { _, newValue in
+                    let bounded = CreateMakePolicy.bounded(newValue)
+                    if bounded != newValue { publishIdea = bounded }
+                }
+                .modifier(ArcadePulseCreatePublishFieldStyle())
+                .accessibilityLabel("Idea line")
+                .accessibilityHint("Shown on your game's card. Clear it to leave it off.")
+                .accessibilityIdentifier("create.publish.idea")
+                Text("Your idea line is shown on the game's card. Clear it to leave it off.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 TextField(
                     "Add a caption",
                     text: $publishCaption,
@@ -753,8 +779,11 @@ struct CreateView: View {
                 .modifier(ArcadePulseCreatePublishFieldStyle())
                 .accessibilityLabel("Topics, separated by commas")
                 .accessibilityIdentifier("create.publish.topics")
-                Text("Publishing submits this game, caption, and topics for public distribution. It enters moderation before appearing in feeds.")
+                Text("Publishing submits this game, its idea line, caption, and topics for public distribution. It enters moderation before appearing in feeds.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Let others remix this game", isOn: $allowRemixes)
+                    .disabled(isPublishing || publishAttemptGate.state != .ready)
+                    .accessibilityIdentifier("create.publish.allowRemixes")
                 Toggle("I agree to submit this game for public sharing and moderation", isOn: $hasPublicPublishConsent)
                     .accessibilityIdentifier("create.publicPublishConsent")
                 if let publishMessage {
@@ -804,7 +833,11 @@ struct CreateView: View {
         defer { isPublishing = false }
         let topics = publishTopics.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         do {
-            _ = try await BackendAPI.shared.publishPost(gameID: gameID, caption: publishCaption, topics: topics)
+            let idea = CreateMakePolicy.initialIdeaLine(typedIdea: publishIdea)
+            _ = try await BackendAPI.shared.publishPost(
+                gameID: gameID, caption: publishCaption, topics: topics,
+                allowRemixes: allowRemixes,
+                idea: idea.isEmpty ? nil : idea)
             publishAttemptGate.acknowledge(for: gameID)
             publishMessage = "Submitted for moderation. The post appears in feeds after approval."
         } catch {
@@ -829,54 +862,78 @@ struct CreateView: View {
         pickerItem = nil
         imageData = nil
         previewImage = nil
-        keywordsText = ""
-        intentText = ""
+        ideaText = ""
+        publishIdea = ""
+        autoPlayedGameID = nil
         publishCaption = ""
         publishTopics = ""
         publishMessage = nil
         publishAttemptGate.resetForNewLocalGame()
         hasSourceConsent = false
         hasPublicPublishConsent = false
+        allowRemixes = true
+        isPreparingSource = false
+        sourceNote = nil
+        subjectCutout = nil
+        useSubjectCutout = true
+        genreSelection = GenreStyleSelection()
     }
 
-    private func analyze() async {
-        guard PlayableExpression.canSubmitSource(hasImage: imageData != nil, hasConsent: hasSourceConsent),
-              let imageData else { return }
-        let submittedPhotoEpoch = photoSelectionEpoch
+    /// One tap from the Create screen to a game. With a picture (and its
+    /// upload consent) the picture is read first; with an idea alone the
+    /// game is made from the words. Either way the typed idea is the game's
+    /// intent, and the game is built without a review step.
+    private func make() async {
+        guard CreateMakePolicy.canMake(idea: ideaText, hasImage: imageData != nil,
+                                       hasSourceConsent: hasSourceConsent,
+                                       isPreparingSource: isPreparingSource) else { return }
+        let idea = CreateMakePolicy.trimmedIdea(ideaText)
+        publishIdea = CreateMakePolicy.initialIdeaLine(typedIdea: idea)
+        let picks = genreSelection.requestPicks(catalog: genreCatalog)
         failedDrawingAnalysis = false
-        priorAnalysisOutcomeUnconfirmed = false
-        phase = .analyzing
-        let keywords = keywordsText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        do {
-            let result = try await BackendAPI.shared.ingest(imageData: imageData, keywords: keywords)
-            // An older image's network completion must never replace a newer
-            // drawing, after PhotoKit re-selection or an explicit reset.
-            guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
-            intentText = result.guessed_intent ?? ""
-            if let image = UIImage(data: imageData) {
-                phase = .review(result: result, image: image)
-            } else {
+        if imageData != nil {
+            guard PlayableExpression.canSubmitSource(hasImage: true, hasConsent: hasSourceConsent),
+                  let uploadData = uploadImageData else { return }
+            let submittedPhotoEpoch = photoSelectionEpoch
+            priorAnalysisOutcomeUnconfirmed = false
+            phase = .analyzing
+            let result: IngestResult
+            do {
+                result = try await BackendAPI.shared.ingest(imageData: uploadData, keywords: [])
+            } catch {
+                guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
                 failedDrawingAnalysis = true
                 priorAnalysisOutcomeUnconfirmed = true
-                phase = .failed("Couldn't read the selected image.")
+                phase = .failed(CreateErrorPresentation.message(for: error, stage: .analyze))
+                return
             }
-        } catch {
+            // An older picture's network completion must never replace a
+            // newer one, after PhotoKit re-selection or an explicit reset.
             guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
-            failedDrawingAnalysis = true
-            priorAnalysisOutcomeUnconfirmed = true
-            phase = .failed(CreateErrorPresentation.message(for: error, stage: .analyze))
+            phase = .starting
+            do {
+                let resp = try await BackendAPI.shared.createGame(
+                    ingestID: result.ingest_id,
+                    elements: result.elements,
+                    intent: idea.isEmpty ? (result.guessed_intent ?? "") : idea,
+                    genre: picks.genre,
+                    style: picks.style
+                )
+                phase = .generating(resp.job)
+            } catch {
+                phase = .failed(CreateErrorPresentation.message(for: error, stage: .generate))
+            }
+            return
         }
-    }
-
-    private func generate(result: IngestResult) async {
+        guard !idea.isEmpty else { return }
+        phase = .starting
         do {
             let resp = try await BackendAPI.shared.createGame(
-                ingestID: result.ingest_id,
-                elements: result.elements,
-                intent: intentText
+                ingestID: nil,
+                elements: [],
+                intent: idea,
+                genre: picks.genre,
+                style: picks.style
             )
             phase = .generating(resp.job)
         } catch {
@@ -884,16 +941,26 @@ struct CreateView: View {
         }
     }
 
+    /// Polls the job until it is playable. Games are created with
+    /// `auto_confirm`, so the backend builds straight through; a backend
+    /// that predates it still pauses at `awaiting_confirm`, and the design
+    /// is confirmed here once, without a review screen.
     private func pollJob(_ jobID: String) async {
         failedDrawingAnalysis = false
+        var confirmed = false
+        var interval = Duration.milliseconds(750)
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: interval)
+            interval = .seconds(2)
             do {
                 let job = try await BackendAPI.shared.fetchJob(id: jobID)
                 switch job.status {
                 case "awaiting_confirm":
-                    phase = .confirming(job)
-                    return
+                    if !confirmed {
+                        confirmed = true
+                        try await BackendAPI.shared.confirmGame(id: job.game_id)
+                    }
+                    phase = .generating(job)
                 case "done":
                     phase = .done(gameID: job.game_id)
                     return
@@ -904,19 +971,9 @@ struct CreateView: View {
                     phase = .generating(job)
                 }
             } catch {
-                phase = .failed(CreateErrorPresentation.message(for: error, stage: .poll))
+                phase = .failed(CreateErrorPresentation.message(for: error, stage: confirmed ? .confirm : .poll))
                 return
             }
-        }
-    }
-
-    private func confirm(job: JobStatus) async {
-        failedDrawingAnalysis = false
-        do {
-            try await BackendAPI.shared.confirmGame(id: job.game_id)
-            phase = .generating(job)
-        } catch {
-            phase = .failed(CreateErrorPresentation.message(for: error, stage: .confirm))
         }
     }
 }
