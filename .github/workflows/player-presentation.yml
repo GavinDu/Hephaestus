@@ -257,6 +257,10 @@ jobs:
           ) > /tmp/player-presentation-iphone-comments-presenter.log 2>&1 || show_status=$?
           printf 'show-exit=%s\n' "$show_status" > /tmp/player-presentation-iphone-comments-show-status.txt
           grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-iphone-comments-presenter.log | tail -n 30 || true
+          # `log show` can drop the last test's markers; the live stream keeps
+          # the tap, cancel and sheet markers in the order they happened.
+          echo '--- live stream (last 40 marker lines) ---'
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_' /tmp/player-presentation-iphone-comments-presenter-stream.log 2>/dev/null | tail -n 40 || true
       - name: Package standalone iPhone Player Presentation Comments evidence
         if: always()
         shell: bash
@@ -478,6 +482,10 @@ jobs:
           ) > /tmp/player-presentation-ipad-comments-presenter.log 2>&1 || show_status=$?
           printf 'show-exit=%s\n' "$show_status" > /tmp/player-presentation-ipad-comments-show-status.txt
           grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-ipad-comments-presenter.log | tail -n 30 || true
+          # `log show` can drop the last test's markers; the live stream keeps
+          # the tap, cancel and sheet markers in the order they happened.
+          echo '--- live stream (last 40 marker lines) ---'
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_' /tmp/player-presentation-ipad-comments-presenter-stream.log 2>/dev/null | tail -n 40 || true
       - name: Package standalone iPad Player Presentation Comments evidence
         if: always()
         shell: bash
