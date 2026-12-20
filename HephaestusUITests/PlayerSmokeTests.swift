@@ -3278,6 +3278,16 @@ final class PlayerSmokeTests: XCTestCase {
         landscape.lifetime = .keepAlways
         add(landscape)
         XCUIDevice.shared.orientation = .portrait
+        // Wait for the real window to finish turning back to portrait. A
+        // touch that lands while UIKit is still laying out the rotated grid
+        // is cancelled by the system (#679 native trace: BEGIN, then CANCEL,
+        // no END or primary action), which no real user could produce.
+        let portraitDeadline = Date().addingTimeInterval(10)
+        while window.frame.width >= window.frame.height && Date() < portraitDeadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTAssertLessThan(window.frame.width, window.frame.height,
+                          "The real window must return to portrait before the Comments tap.")
 
         // Do not silently skip the actual navigation gate because SwiftUI
         // virtualizes this real grid card during landscape→portrait rotation.
@@ -3297,6 +3307,24 @@ final class PlayerSmokeTests: XCTestCase {
         }
         XCTAssertTrue(comments.waitForExistence(timeout: 5) && comments.isHittable,
                       "The genuine Comments button must remain reachable after returning to portrait.")
+        // Tap only once the same real control has stopped moving: its frame
+        // must read the same twice in a row, a short beat apart. This waits
+        // for the grid's own layout to settle; it never replaces the strict
+        // after-tap header assertion below.
+        var settledFrame = comments.frame
+        var settled = false
+        let settleDeadline = Date().addingTimeInterval(5)
+        while Date() < settleDeadline {
+            Thread.sleep(forTimeInterval: 0.4)
+            let current = comments.frame
+            if current == settledFrame && comments.isHittable {
+                settled = true
+                break
+            }
+            settledFrame = current
+        }
+        XCTAssertTrue(settled,
+                      "The genuine Comments button must come to rest after returning to portrait.")
         // Keep original before-tap pixels and actual native element geometry.
         let beforeCommentsTap = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         beforeCommentsTap.name = "arcade-pulse-real-grid-before-comments-tap"
