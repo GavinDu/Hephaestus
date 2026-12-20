@@ -94,6 +94,17 @@ struct FeedGame: Codable, Identifiable {
         case gameIR = "game_ir"
         case viewerLiked = "viewer_liked", viewerSaved = "viewer_saved", viewerFollowing = "viewer_following"
         case howItPlays = "how_it_plays", recipe, playCheck = "play_check"
+        case preview
+    }
+
+    /// Game objects (creator profile posts, saved games) carry their preview
+    /// as a nested object rather than the feed card's flat fields.
+    private struct NestedPreview: Decodable {
+        var poster_url: String?
+        var clip_url: String?
+        var aspect: Double?
+        var dominant_color: String?
+        var status: String?
     }
 
     // The backend has used both "id" and "game_id" for games; accept either.
@@ -125,6 +136,14 @@ struct FeedGame: Codable, Identifiable {
         previewDurationMS = try? c.decode(Int.self, forKey: .previewDurationMS)
         previewDominantColor = try? c.decode(String.self, forKey: .previewDominantColor)
         previewStatus = try? c.decode(String.self, forKey: .previewStatus)
+        if previewPosterURL == nil, previewClipURL == nil,
+           let nested = try? c.decode(NestedPreview.self, forKey: .preview) {
+            previewPosterURL = Self.resolvePreviewURL(nested.poster_url)
+            previewClipURL = Self.resolvePreviewURL(nested.clip_url)
+            previewAspect = previewAspect ?? nested.aspect
+            previewDominantColor = previewDominantColor ?? nested.dominant_color
+            previewStatus = previewStatus ?? nested.status
+        }
         likeCount = try? c.decode(Int.self, forKey: .likeCount)
         playStarts = try? c.decode(Int.self, forKey: .playStarts)
         completions = try? c.decode(Int.self, forKey: .completions)

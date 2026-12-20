@@ -112,8 +112,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-          cache: false
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
       - name: Start the local fake backend
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
@@ -130,12 +134,16 @@ jobs:
           # SpringBoard in two consecutive runs — the retry produced
           # noise, not signal.
           set -o pipefail
-          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/PlayerSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/PlayerSmokeTests -only-testing:HephaestusUITests/HomeFeedSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
       # Phase 2b producer: turn the smoke run into a test-feedback.json
       # artifact for the AI coding feedback loop. Advisory only — it
       # never fails this job (the script exits 0 even when it cannot
       # parse the log, emitting a skip case instead), and the smoke
       # test's own verdict remains the gate.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Build test-feedback artifact
         if: always()
         run: |
@@ -157,6 +165,11 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
+      # Small copies of the Home feed screenshots in the log, readable
+      # without downloading the artifact. Advisory only.
+      - name: Print Home feed review screenshots
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home-
       # A raw app-window PNG may carry an EXIF orientation that makes its
       # stored width/height misleading. Validate the original full-screen
       # landscape attachments with the same byte-preserving verifier used
@@ -222,8 +235,12 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-          cache: false
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
       - name: Start the local fake backend
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
@@ -282,6 +299,10 @@ jobs:
               done
               exit 1
             }
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Build iPad UI test-feedback artifact
         if: always()
         run: |
