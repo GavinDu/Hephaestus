@@ -68,8 +68,10 @@ final class HomeFeedSmokeTests: XCTestCase {
         let bubble = firstElement(app, prefix: "home.creator.", type: .button)
         if bubble.waitForExistence(timeout: 10) {
             bubble.tap()
-            let grid = app.descendants(matching: .any)["creator.profile.grid"].firstMatch
-            XCTAssertTrue(grid.waitForExistence(timeout: 20), "A creator's profile should show their games as a grid.")
+            // The grid's tiles are the real, reliable AX elements (a SwiftUI
+            // grid container is not always exposed with its identifier).
+            let tile = firstElement(app, prefix: "creator.game.play.", type: .button)
+            XCTAssertTrue(tile.waitForExistence(timeout: 20), "A creator's profile should show their games as a grid.")
             keep(app, "home-creator-profile-grid")
             app.buttons["Done"].firstMatch.tap()
         }
