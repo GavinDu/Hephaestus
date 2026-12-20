@@ -3770,7 +3770,7 @@ enum CreatorMetricLayout {
     }
 }
 
-private struct CreatorProfileSheet: View {
+struct CreatorProfileSheet: View {
     let creatorID: String
     let onRequestSignIn: (() -> Void)?
 
@@ -3822,12 +3822,11 @@ private struct CreatorProfileSheet: View {
                                     .tracking(1)
                                     .foregroundStyle(ArcadePulseTheme.neonMagenta)
                                 HStack(alignment: .center, spacing: 14) {
-                                    Image(systemName: "person.crop.circle.fill")
-                                        .resizable()
-                                        .scaledToFit()
-                                        .foregroundStyle(ArcadePulseTheme.electricViolet)
-                                        .frame(width: 64, height: 64)
-                                        .accessibilityHidden(true)
+                                    HomeAvatar(
+                                        name: CommentAuthorLabelPolicy.creatorTitle(
+                                            creatorID: profile.creator_id,
+                                            displayName: profile.display_name),
+                                        avatarURL: profile.avatar_url, size: 64, ringed: true)
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(CommentAuthorLabelPolicy.creatorTitle(
                                             creatorID: profile.creator_id,
@@ -3933,10 +3932,13 @@ private struct CreatorProfileSheet: View {
                                     systemImage: "gamecontroller",
                                     description: Text("Published games from this creator will appear here."))
                             } else {
-                                LazyVStack(spacing: 12) {
-                                    ForEach(profile.posts) { game in
-                                        creatorGameRow(game)
-                                    }
+                                // Instagram-style profile: the creator's
+                                // games as a poster grid; tap one to play.
+                                CreatorPosterGrid(games: profile.posts,
+                                                  columns: horizontalSizeClass == .regular ? 4 : 3) { game in
+                                    playerRequest = PixiPlayerRequest(
+                                        gameID: game.id, title: game.title,
+                                        tappedAt: Date(), posterURL: game.previewPosterURL)
                                 }
                             }
                         }
@@ -4031,80 +4033,6 @@ private struct CreatorProfileSheet: View {
         .frame(maxWidth: .infinity, minHeight: 52)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(readableCount)")
-    }
-
-    private func creatorGameRow(_ game: FeedGame) -> some View {
-        // A fixed side-by-side 112pt poster used to squeeze genuine backend
-        // titles and Play at XXL/XXXL, especially on compact iPads.
-        let stacked = CreatorGameRowLayout.prefersStacked(
-            isIPad: UIDevice.current.userInterfaceIdiom == .pad,
-            isRegularWidth: horizontalSizeClass == .regular,
-            isEnlargedText: dynamicTypeSize >= .xxLarge,
-            isAccessibilityText: dynamicTypeSize.isAccessibilitySize
-        )
-        let layout: AnyLayout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return layout {
-            ZStack {
-                LinearGradient(colors: ArcadePulseTheme.fallbackPalette(gameID: game.id),
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                if let poster = game.previewPosterURL, let url = URL(string: poster) {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFit()
-                        } else {
-                            Image(systemName: "gamecontroller.fill")
-                                .font(.title3)
-                        }
-                    }
-                } else {
-                    Image(systemName: "gamecontroller.fill")
-                        .font(.title3)
-                        .accessibilityLabel("Gameplay preview unavailable")
-                }
-            }
-            .frame(width: stacked ? nil : 112, height: stacked ? 152 : 116)
-            .frame(maxWidth: stacked ? .infinity : nil)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(game.title)
-                    .font(.headline)
-                    .lineLimit(2)
-                if let caption = game.caption, !caption.isEmpty {
-                    Text(caption)
-                        .font(.caption)
-                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        .lineLimit(3)
-                }
-                if let parent = game.remixParentID, !parent.isEmpty {
-                    Label("Published remix", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(ArcadePulseTheme.neonMagenta)
-                }
-                Button {
-                    playerRequest = PixiPlayerRequest(gameID: game.id, title: game.title)
-                } label: {
-                    Label("Play game", systemImage: "play.fill")
-                        .font(.subheadline.weight(.bold))
-                        // Existing deep orange is not AA-readable with
-                        // white normal-size text. Black is approximately 8:1.
-                        .foregroundStyle(.black)
-                        .frame(minWidth: stacked ? nil : 110,
-                               maxWidth: stacked ? .infinity : nil,
-                               minHeight: 48)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(ArcadePulseTheme.playOrangeDeep)
-                .accessibilityIdentifier("creator.game.play.\(game.id)")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ArcadePulseTheme.surface,
-                    in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
     }
 
     private func load(confirmingFollow: Bool = false) async {
@@ -4202,8 +4130,12 @@ enum ReportGameViewerLeasePolicy {
     }
 }
 
-private struct ReportGameSheet: View {
+struct ReportGameSheet: View {
     let game: FeedGame
+
+    init(game: FeedGame) {
+        self.game = game
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var selectedReason = "Unsafe or inappropriate content"
     @State private var details = ""
@@ -4430,8 +4362,12 @@ enum CommentsHeaderTitleLayout {
     }
 }
 
-private struct CommentsSheet: View {
+struct CommentsSheet: View {
     let game: FeedGame
+
+    init(game: FeedGame) {
+        self.game = game
+    }
     @ObservedObject private var names = CreatorNameDirectory.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

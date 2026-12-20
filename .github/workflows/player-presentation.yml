@@ -145,7 +145,7 @@ jobs:
   ios-player-smoke:
     name: iPhone WebView player smoke
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     needs: ios-build-and-unit
     steps:
       - name: Check out iOS app
@@ -173,9 +173,13 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-          cache: false
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
 
       - name: Start the local fake backend
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
@@ -228,6 +232,10 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Capture iPhone first-scene trace evidence
         if: always()
         shell: bash
@@ -357,7 +365,7 @@ jobs:
   ios-ipad-smoke:
     name: Required iPad feed and player smoke
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     needs: ios-build-and-unit
     steps:
       - name: Check out iOS app
@@ -385,9 +393,13 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-          cache: false
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
 
       - name: Start the local fake backend
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
@@ -430,6 +442,7 @@ jobs:
             -scheme "$XCODE_SCHEME" \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
             -only-testing:HephaestusUITests/PlayerSmokeTests \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests \
             -parallel-testing-enabled NO \
             -resultBundlePath /tmp/player-presentation-ipad.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/player-presentation-ipad.log
@@ -440,6 +453,10 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Capture iPad first-scene trace evidence
         if: always()
         shell: bash
@@ -535,6 +552,10 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
+      - name: Print Home feed review screenshots
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home-
+
       - name: Package iPad result bundle
         if: always()
         shell: bash

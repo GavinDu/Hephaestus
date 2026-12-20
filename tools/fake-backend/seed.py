@@ -31,14 +31,16 @@ GAMES = [
      "My first game! Catch every carrot.", ["animals", "casual"]),
     ("fake-juno", "a rocket dodges asteroids in space and collects stars",
      "How long can you last out there?", ["space", "arcade"]),
-    ("fake-otto", "a frog taps flies over the pond",
-     "Tap fast. The flies get quicker.", ["animals", "tap"]),
     ("fake-rae", "a cat catches falling fish and avoids rain clouds",
      "Drew this on the bus this morning.", ["animals", "cozy"]),
     ("fake-mika", "a dragon collects gems and dodges fireballs",
      "Gem hunting with my dragon.", ["fantasy", "arcade"]),
     ("fake-juno", "a penguin slides to catch snowflakes and dodges icicles",
      "Winter mood.", ["winter", "casual"]),
+    # Seeded last, so it is the newest post and leads the feed. Its title
+    # ("Frog's Tap Party") types cleanly in the search tests.
+    ("fake-otto", "a frog taps flies over the pond",
+     "Tap fast. The flies get quicker.", ["animals", "tap"]),
 ]
 
 COMMENTS = [
