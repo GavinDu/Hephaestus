@@ -73,7 +73,7 @@ final class PlayerSmokeTests: XCTestCase {
 
     @MainActor
     func testDiscoverLaunchesPlayer() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         print("SMOKE: app launched")
@@ -287,7 +287,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseCreatorProfileRendersLiveData() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         guard let creator = awaitLiveFeedCreator(app) else { return }
@@ -312,7 +312,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testArcadePulseCreatorGuestSignInRoutesToProfileAfterDismiss() throws {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         guard let creator = awaitLiveFeedCreator(app) else { return }
@@ -349,7 +349,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseCreatorDirectoryNormalDoneKeepsFeedDestination() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         // Deterministic live-feed ERROR state only, not a fake Creator API.
         app.launchArguments.append("--ui-test-feed-error-state")
@@ -427,7 +427,7 @@ final class PlayerSmokeTests: XCTestCase {
     /// a reachable photo picker and blocks upload before consent and art.
     @MainActor
     func testArcadePulseCreateEntryConsentAndControls() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         // Capture the actual iPad Create destination without bypassing any
@@ -503,7 +503,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseCreatorTopicSearchKeyboardAndApplyAreReachable() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-feed-error-state")
         app.launch()
@@ -619,7 +619,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseCreateIdeaAccessibility5ContrastAndInput() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
@@ -732,7 +732,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseFeedPreferencesFailureStaysEditable() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-feed-preferences-failure-state")
         app.launch()
@@ -755,6 +755,13 @@ final class PlayerSmokeTests: XCTestCase {
         saveShot.name = "arcade-pulse-feed-preferences-save-failed"
         saveShot.lifetime = .keepAlways
         add(saveShot)
+        // A real feed can offer more topics than fit in the iPad form
+        // sheet, which pushes Reset below the fold. Scroll the actual
+        // list to it, as a person would; it must still be hittable.
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<6 where !(reset.exists && reset.isHittable) && list.exists {
+            list.swipeUp()
+        }
         XCTAssertTrue(reset.exists && reset.isHittable)
         reset.tap()
         XCTAssertTrue(error.waitForExistence(timeout: 10))
@@ -778,7 +785,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseSocialWriteFailureDoesNotHideLiveGame() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-social-action-error-state")
         app.launch()
@@ -852,7 +859,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testArcadePulseSlowLiveFeedCanOpenLibraryBeforeTimeout() throws {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-stalled-feed-early-hint")
         app.launch()
@@ -960,7 +967,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testArcadePulseStalledTransportReachesHonestRecovery() throws {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-stalled-feed")
         app.launch()
@@ -1001,7 +1008,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseFeedUnavailableRecoveryToLibrary() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-feed-error-state")
         app.launch()
@@ -1118,7 +1125,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("iPad uses the adaptive NavigationSplitView sidebar.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         let libraryTab = app.tabBars.buttons["Library"].firstMatch
@@ -1165,7 +1172,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseLibraryClearRecentToolbarHasReal44ptTarget() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-library-entry")
         app.launch()
@@ -1238,7 +1245,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("iPhone tab bar overlap regression.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         let libraryTab = app.tabBars.buttons["Library"].firstMatch
@@ -1277,7 +1284,7 @@ final class PlayerSmokeTests: XCTestCase {
         }
 
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "--ui-test-library-entry",
@@ -1390,7 +1397,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("The expanded Library screenshot is iPad-only.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-library-entry")
         app.launch()
@@ -1441,7 +1448,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseGameDetailsFromLiveFeed() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         let more = app.descendants(matching: .any)["More game actions"].firstMatch
@@ -1522,7 +1529,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("Adaptive two-column details are iPad-only.")
         }
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         let window = app.windows.firstMatch
@@ -1650,7 +1657,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseCommentsSheetAndSafeAreaComposer() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
         let commentAction = app.buttons["View comments"].firstMatch
@@ -1794,7 +1801,7 @@ final class PlayerSmokeTests: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("Creator Studio is a native iPad sidebar destination.")
         }
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments.append("--ui-test-studio")
         app.launch()
@@ -1866,7 +1873,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseDiscoverToolbarButtonsOwnFull44ptTargets() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
 
@@ -1941,7 +1948,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseDiscoverToolbarAccessibilityFiveKeepsNative44ptActions() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
@@ -2025,7 +2032,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("Distinct compact-landscape floating toolbar is iPhone-only.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
@@ -2155,7 +2162,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("Expanded sidebar sizing is iPad-only.")
         }
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "--ui-test-sidebar-open", "--ui-test-library-entry",
@@ -2223,7 +2230,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("The adaptive sidebar is only presented on regular-width iPad.")
         }
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "--ui-test-sidebar-open", "--ui-test-library-entry",
@@ -2301,7 +2308,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("Compact iPhone Profile layout only.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
@@ -2390,7 +2397,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("iPhone tab bar and compact landscape regression.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",
@@ -2440,7 +2447,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("Creator Studio is an iPad-only sidebar destination.")
         }
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "--ui-test-studio",
@@ -2519,7 +2526,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseRealGridMoreMenuReadOnly() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
 
@@ -2629,7 +2636,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testArcadePulseRealExplicitApplySearchRetainsPublishedTitle() throws {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
 
@@ -2797,7 +2804,7 @@ final class PlayerSmokeTests: XCTestCase {
     @MainActor
     func testArcadePulseGameGridSocialActionsHaveTrue44ptTargets() throws {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
 
@@ -3153,7 +3160,7 @@ final class PlayerSmokeTests: XCTestCase {
             throw XCTSkip("Centering one filtered game applies to regular-width iPad.")
         }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launch()
 
@@ -3261,7 +3268,7 @@ final class PlayerSmokeTests: XCTestCase {
 
     @MainActor
     func testDiscoverFeedUIEvaluationAndSwipe() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         let profiles: [(UIDeviceOrientation, String)] = [
             (.portrait, "portrait"),
@@ -3744,7 +3751,7 @@ final class PlayerSmokeTests: XCTestCase {
     /// or make the Play/Save/Like/Comments targets unreachable.
     @MainActor
     func testDiscoverFeedSupportsAccessibilityDynamicType() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.hephaestus()
         self.app = app
         app.launchArguments += [
             "-UIPreferredContentSizeCategoryName",

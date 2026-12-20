@@ -11,6 +11,7 @@ on:
       - "Hephaestus.xcodeproj/**"
       - ".github/workflows/player-presentation.yml"
       - ".github/workflows/ios.yml"
+      - "tools/fake-backend/**"
       - "tools/test-feedback/verify-live-game-fixture.py"
       - "tools/test-feedback/test_verify_live_game_fixture.py"
       - "tools/test-feedback/observe-public-package-failure.py"
@@ -32,6 +33,7 @@ on:
       - "Hephaestus.xcodeproj/**"
       - ".github/workflows/player-presentation.yml"
       - ".github/workflows/ios.yml"
+      - "tools/fake-backend/**"
       - "tools/test-feedback/verify-live-game-fixture.py"
       - "tools/test-feedback/test_verify_live_game_fixture.py"
       - "tools/test-feedback/observe-public-package-failure.py"
@@ -58,7 +60,6 @@ concurrency:
 env:
   XCODE_PROJECT: Hephaestus.xcodeproj
   XCODE_SCHEME: Hephaestus
-  BACKEND_HEALTH_URL: https://html-5-game-generator.replit.app/v1/feed
 
 jobs:
   ios-build-and-unit:
@@ -144,30 +145,11 @@ jobs:
   ios-player-smoke:
     name: iPhone WebView player smoke
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     needs: ios-build-and-unit
     steps:
       - name: Check out iOS app
         uses: actions/checkout@v4
-
-      - name: Warm production backend
-        shell: bash
-        run: |
-          set -u
-          ready=0
-          for attempt in $(seq 1 18); do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$BACKEND_HEALTH_URL" || true)"
-            echo "backend warm-up attempt $attempt: HTTP $code"
-            if [[ "$code" == "200" ]]; then
-              ready=1
-              break
-            fi
-            sleep 5
-          done
-          if [[ "$ready" -ne 1 ]]; then
-            echo "Production backend did not become ready"
-            exit 1
-          fi
 
       - name: Boot iPhone simulator
         id: iphone
@@ -186,6 +168,23 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go for the fake backend
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
+
+      - name: Start the local fake backend
+        timeout-minutes: 8
+        # Fake creators, games, likes and comments on https://localhost:8443,
+        # built from the pinned generator commit in tools/fake-backend.
+        # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
+        # CI never depends on the live Replit deployment.
+        run: tools/fake-backend/run.sh --simulator "${{ steps.iphone.outputs.udid }}"
 
       - name: Run WebView player smoke test
         shell: bash
@@ -233,6 +232,10 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Capture iPhone first-scene trace evidence
         if: always()
         shell: bash
@@ -362,7 +365,7 @@ jobs:
   ios-ipad-smoke:
     name: Required iPad feed and player smoke
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     needs: ios-build-and-unit
     steps:
       - name: Check out iOS app
@@ -385,6 +388,23 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go for the fake backend
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
+
+      - name: Start the local fake backend
+        timeout-minutes: 8
+        # Fake creators, games, likes and comments on https://localhost:8443,
+        # built from the pinned generator commit in tools/fake-backend.
+        # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
+        # CI never depends on the live Replit deployment.
+        run: tools/fake-backend/run.sh --simulator "${{ steps.ipad.outputs.udid }}"
 
       - name: Run iPad player smoke test
         shell: bash
@@ -422,6 +442,7 @@ jobs:
             -scheme "$XCODE_SCHEME" \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
             -only-testing:HephaestusUITests/PlayerSmokeTests \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests \
             -parallel-testing-enabled NO \
             -resultBundlePath /tmp/player-presentation-ipad.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/player-presentation-ipad.log
@@ -432,6 +453,10 @@ jobs:
       # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
       # retain when the native smoke fails without leaking published IDs,
       # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Capture iPad first-scene trace evidence
         if: always()
         shell: bash
@@ -527,6 +552,10 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
+      - name: Print Home feed review screenshots
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home-
+
       - name: Package iPad result bundle
         if: always()
         shell: bash

@@ -1,0 +1,22 @@
+import XCTest
+
+extension XCUIApplication {
+    /// The app under test, pointed at the local fake backend when CI (or a
+    /// developer) set `HEPHAESTUS_BACKEND_URL` for the test runner, e.g. with
+    /// `TEST_RUNNER_HEPHAESTUS_BACKEND_URL=https://localhost:8443 xcodebuild test ...`.
+    /// Without it the app uses its normal backend.
+    ///
+    /// The app opens on Home. The older smoke tests were written for the
+    /// Discover feed, so by default they still start there; pass
+    /// `startOnHome: true` for the Home feed tests.
+    static func hephaestus(startOnHome: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        if let url = ProcessInfo.processInfo.environment["HEPHAESTUS_BACKEND_URL"], !url.isEmpty {
+            app.launchEnvironment["HEPHAESTUS_BACKEND_URL"] = url
+        }
+        if !startOnHome {
+            app.launchArguments.append("--ui-test-start-discover")
+        }
+        return app
+    }
+}
