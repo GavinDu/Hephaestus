@@ -242,12 +242,19 @@ struct HomePostCard: View {
 
 /// The post photo: the server-made poster when there is one, otherwise the
 /// game's stable fallback gradient with its title. Never a fake screenshot.
+/// Once the poster has loaded it is an image for VoiceOver ("Poster for
+/// <title>", identifier `home.poster.<id>`); the fallback stays hidden.
 struct HomePoster: View {
     let game: FeedGame
     /// Feed posts show the whole poster (games are tall, and the hero is
     /// often at the bottom) over a blurred copy of itself; profile grid
     /// tiles crop to fill, like Instagram thumbnails.
     var showsWholePoster = false
+    /// Told whether the real poster is on screen (true once it loads,
+    /// false when there is none or it failed), so a tile can say so.
+    var onPosterShown: ((Bool) -> Void)? = nil
+
+    @State private var posterShown = false
 
     var body: some View {
         LinearGradient(colors: ArcadePulseTheme.fallbackPalette(gameID: game.id),
@@ -265,24 +272,38 @@ struct HomePoster: View {
                 if let raw = game.previewPosterURL, let url = URL(string: raw) {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image {
-                            if showsWholePoster {
-                                ZStack {
+                            Group {
+                                if showsWholePoster {
+                                    ZStack {
+                                        image.resizable().scaledToFill()
+                                            .blur(radius: 28)
+                                            .overlay(Color.black.opacity(0.35))
+                                        image.resizable().scaledToFit()
+                                    }
+                                } else {
                                     image.resizable().scaledToFill()
-                                        .blur(radius: 28)
-                                        .overlay(Color.black.opacity(0.35))
-                                    image.resizable().scaledToFit()
                                 }
-                            } else {
-                                image.resizable().scaledToFill()
                             }
+                            .onAppear { setPosterShown(true) }
                         } else {
                             Color.clear
+                                .onAppear { if phase.error != nil { setPosterShown(false) } }
                         }
                     }
                 }
             }
             .clipped()
-            .accessibilityHidden(true)
+            .onAppear { if game.previewPosterURL == nil { setPosterShown(false) } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(HomePostPolicy.posterLabel(title: game.title))
+            .accessibilityAddTraits(.isImage)
+            .accessibilityIdentifier("home.poster.\(game.id)")
+            .accessibilityHidden(!posterShown)
+    }
+
+    private func setPosterShown(_ shown: Bool) {
+        posterShown = shown
+        onPosterShown?(shown)
     }
 }
 

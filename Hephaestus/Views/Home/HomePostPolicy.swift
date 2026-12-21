@@ -47,6 +47,17 @@ enum HomePostPolicy {
         return letters.isEmpty ? "?" : letters.joined()
     }
 
+    /// What VoiceOver reads for a loaded server-made poster.
+    static func posterLabel(title: String) -> String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Game poster" : "Poster for \(name)"
+    }
+
+    /// A profile grid tile's value: whether its real poster is on screen.
+    static func posterValue(shown: Bool) -> String {
+        shown ? "Poster displayed" : "No poster"
+    }
+
     /// Instagram crops tall photos to 4:5 and wide ones to 1.91:1. Games are
     /// mostly portrait, so posts keep 4:5 unless the poster is wider.
     static func mediaAspect(_ previewAspect: Double?) -> CGFloat {

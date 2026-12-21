@@ -6,7 +6,8 @@ Runs the app and its UI tests without the live Replit deployment.
 with fresh in-memory state, and fills it with fake data from `seed.py`:
 
 - the four shipped sample games (Bobo's Rainbow, Ribbon Mends the Sky, Penguin's
-  Heartlight Rescue, Escape from the Injection);
+  Heartlight Rescue, Escape from the Injection), each with a poster the server
+  draws at startup;
 - four made-up creators (Mika Draws, Juno Plays, Otto Makes Games, Rae Pixel),
   each with display names, follows between them, and six games made from
   one-line ideas by the free heuristic generator, with posters;

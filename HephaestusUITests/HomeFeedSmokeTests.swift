@@ -59,6 +59,10 @@ final class HomeFeedSmokeTests: XCTestCase {
             XCTAssertTrue(firstElement(app, prefix: prefix).waitForExistence(timeout: 10),
                           "Missing \(prefix) on the first post.")
         }
+        // Posts show the server-made poster, not the fallback art. Every
+        // game on the fake backend has one, the shipped samples included.
+        XCTAssertTrue(firstElement(app, prefix: "home.poster.").waitForExistence(timeout: 20),
+                      "The first post should show its server-made poster.")
         let like = firstElement(app, prefix: "home.post.like.", type: .button)
         XCTAssertGreaterThanOrEqual(like.frame.width, 44)
         XCTAssertGreaterThanOrEqual(like.frame.height, 44)
@@ -72,6 +76,9 @@ final class HomeFeedSmokeTests: XCTestCase {
             // grid container is not always exposed with its identifier).
             let tile = firstElement(app, prefix: "creator.game.play.", type: .button)
             XCTAssertTrue(tile.waitForExistence(timeout: 20), "A creator's profile should show their games as a grid.")
+            let posterTile = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND value == %@", "creator.game.play.", "Poster displayed")).firstMatch
+            XCTAssertTrue(posterTile.waitForExistence(timeout: 20), "Profile grid tiles should show their posters.")
             keep(app, "home-creator-profile-grid")
             app.buttons["Done"].firstMatch.tap()
         }
