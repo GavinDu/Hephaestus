@@ -101,4 +101,11 @@ struct HomePostPolicyTests {
         let insecure = try game(#"{"game_id":"g2","preview":{"poster_url":"http://cdn.example.test/p.jpg"}}"#)
         #expect(insecure.previewPosterURL == nil)
     }
+
+    @Test func posterIsDescribedOnlyByItsGame() {
+        #expect(HomePostPolicy.posterLabel(title: "Dragon Dodges") == "Poster for Dragon Dodges")
+        #expect(HomePostPolicy.posterLabel(title: "  ") == "Game poster")
+        #expect(HomePostPolicy.posterValue(shown: true) == "Poster displayed")
+        #expect(HomePostPolicy.posterValue(shown: false) == "No poster")
+    }
 }
