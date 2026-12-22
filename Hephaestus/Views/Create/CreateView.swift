@@ -11,7 +11,7 @@ enum ArcadePulseCreateFieldTokens {
     static let minimumHeight: CGFloat = 48
 }
 
-private struct ArcadePulseCreatePublishFieldStyle: ViewModifier {
+struct ArcadePulseCreatePublishFieldStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.body)
@@ -243,12 +243,18 @@ struct CreateView: View {
     }
 
     @State private var phase: Phase = .pick
-    @State private var pickerItem: PhotosPickerItem?
+    @State private var pickerItems: [PhotosPickerItem] = []
     @State private var photoSelectionEpoch = 0
     @State private var photoLoadTask: Task<Void, Never>?
     @State private var photoSelectionError: String?
-    @State private var imageData: Data?
-    @State private var previewImage: UIImage?
+    /// The creator's pictures, in the order they were added. A backend
+    /// that can't read content kits gets at most one.
+    @State private var pictures: [CreatePicture] = []
+    @State private var story = CreateStoryDraft()
+    @State private var showsStory = false
+    @State private var kitSupport = ContentKitSupport.unknown
+    /// The last Make sent a content kit; its pieces are still here to edit.
+    @State private var lastMakeUsedKit = false
     @State private var hasSourceConsent = false
     @State private var hasPublicPublishConsent = false
     /// Sent with publish as allow_remixes. The backend only lets other
@@ -272,23 +278,20 @@ struct CreateView: View {
     @State private var showsDiscardDrawingConfirmation = false
     @State private var genreCatalog: GenreCatalog?
     @State private var genreSelection = GenreStyleSelection()
-    /// On-device preparation of the picked source: a video's sharpest
-    /// frame, and the photo's subject lifted onto white when that helps.
+    /// On-device preparation of the picked sources: a video's sharpest
+    /// frame, and a photo's subject lifted onto white when that helps.
     @State private var isPreparingSource = false
-    @State private var sourceNote: String?
-    @State private var subjectCutout: SubjectCutout?
-    @State private var useSubjectCutout = true
 
-    /// The still that is uploaded: the lifted subject when the creator
-    /// keeps it, otherwise the picked picture (or video frame).
-    private var uploadImageData: Data? {
-        if useSubjectCutout, let subjectCutout { return subjectCutout.jpeg }
-        return imageData
+    private var acceptsKit: Bool { kitSupport == .supported }
+
+    private var usesKit: Bool {
+        acceptsKit && CreateContentPolicy.usesKit(pictures: pictures, draft: story)
     }
 
-    private var uploadPreview: UIImage? {
-        if useSubjectCutout, let subjectCutout { return subjectCutout.image }
-        return previewImage
+    /// How many more pictures may be picked now. Without kits a new pick
+    /// replaces the one picture, as before.
+    private var pickLimit: Int {
+        acceptsKit ? max(1, CreateContentPolicy.maxPictures - pictures.count) : 1
     }
 
     var body: some View {
@@ -326,8 +329,8 @@ struct CreateView: View {
                                 .accessibilityIdentifier("create.error.message")
                             if CreateDrawingRecoveryPolicy.canEditOriginalDrawing(
                                 after: failedDrawingAnalysis ? .imageAnalysis : .uncertainRemoteWork,
-                                hasImageData: imageData != nil,
-                                hasDecodedPreview: previewImage != nil
+                                hasImageData: !pictures.isEmpty,
+                                hasDecodedPreview: !pictures.isEmpty
                             ) {
                                 Text("Your drawing and its settings are still available on this device.")
                                     .font(.footnote)
@@ -342,7 +345,18 @@ struct CreateView: View {
                                 .frame(minWidth: 180, minHeight: 48)
                                 .accessibilityIdentifier("create.failure.keepDrawing")
                             }
-                            if imageData == nil && !CreateMakePolicy.trimmedIdea(ideaText).isEmpty {
+                            if lastMakeUsedKit {
+                                // Pictures, names and story are a lot to lose.
+                                // This only goes back to them; it sends nothing.
+                                Text("Your pictures and story are still here.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Button("Edit and try again") { phase = .pick }
+                                    .buttonStyle(.borderedProminent)
+                                    .frame(minWidth: 180, minHeight: 48)
+                                    .accessibilityIdentifier("create.failure.editContent")
+                            } else if pictures.isEmpty && !CreateMakePolicy.trimmedIdea(ideaText).isEmpty {
                                 // A game made from words keeps the words: go
                                 // back to Create with the idea still typed.
                                 Button("Edit idea and try again") { phase = .pick }
@@ -350,9 +364,8 @@ struct CreateView: View {
                                     .frame(minWidth: 180, minHeight: 48)
                                     .accessibilityIdentifier("create.failure.editIdea")
                             }
-                            Button(imageData == nil ? "Start over" : "Discard drawing and start over",
-                                   role: .destructive) {
-                                if imageData == nil { reset() }
+                            Button(discardTitle, role: .destructive) {
+                                if pictures.isEmpty && !lastMakeUsedKit { reset() }
                                 else { showsDiscardDrawingConfirmation = true }
                             }
                             .buttonStyle(.bordered)
@@ -367,14 +380,15 @@ struct CreateView: View {
                     // root presenter as the real Studio sheet can swallow
                     // the normal Projects tap on iPhone.
                     .confirmationDialog(
-                        "Discard your selected drawing and settings?",
+                        lastMakeUsedKit ? "Discard your pictures and story?"
+                            : "Discard your selected drawing and settings?",
                         isPresented: $showsDiscardDrawingConfirmation,
                         titleVisibility: .visible
                     ) {
                         Button("Discard and start over", role: .destructive) { reset() }
-                        Button("Keep drawing", role: .cancel) {}
+                        Button(lastMakeUsedKit ? "Keep them" : "Keep drawing", role: .cancel) {}
                     } message: {
-                        Text("This removes your local image and inputs. A request already sent to the service may still exist.")
+                        Text("This removes your pictures and inputs from Create. A request already sent to the service may still exist.")
                     }
                 }
             }
@@ -399,8 +413,14 @@ struct CreateView: View {
         }
     }
 
-    /// One screen: type an idea, optionally add a picture (uploaded only
-    /// with consent), and Make goes straight to a playable game. Publishing,
+    private var discardTitle: String {
+        if lastMakeUsedKit { return "Discard and start over" }
+        return pictures.isEmpty ? "Start over" : "Discard drawing and start over"
+    }
+
+    /// One screen: type an idea, optionally add pictures (uploaded only
+    /// with consent) and a story, and Make goes straight to a playable
+    /// game. Publishing,
     /// with the idea line, is a separate consented step after playing.
     private var pickView: some View {
         ScrollView {
@@ -436,7 +456,9 @@ struct CreateView: View {
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Type an idea, add a picture if you like, and play it right away. You choose when to publish.")
+                    Text(acceptsKit
+                         ? "Type an idea, add your own pictures and story, and play it right away. You choose when to publish."
+                         : "Type an idea, add a picture if you like, and play it right away. You choose when to publish.")
                         .font(.subheadline)
                         .foregroundStyle(ArcadePulseTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -471,71 +493,45 @@ struct CreateView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos])) {
-                    Label(previewImage == nil ? "Add a drawing, photo or video" : "Change picture",
-                          systemImage: "photo.badge.plus")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(ArcadePulseTheme.raisedSurface,
-                                    in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius)
-                                .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("create.pick.chooseDrawing")
-                .onChange(of: pickerItem) { _, newItem in
-                    // Revocation happens BEFORE any await. Never keep the
-                    // former drawing visible/consented while loading a
-                    // newly chosen private photo.
-                    photoLoadTask?.cancel()
-                    photoSelectionEpoch &+= 1
-                    let requestEpoch = photoSelectionEpoch
-                    hasSourceConsent = false
-                    priorAnalysisOutcomeUnconfirmed = false
-                    failedDrawingAnalysis = false
-                    imageData = nil
-                    previewImage = nil
-                    photoSelectionError = nil
-
-                    subjectCutout = nil
-                    useSubjectCutout = true
-                    sourceNote = nil
-                    isPreparingSource = false
-
-                    guard let newItem else { return }
-                    let kind = CreateSourceKind.from(contentTypes: newItem.supportedContentTypes)
-                    isPreparingSource = true
-                    photoLoadTask = Task {
-                        let loaded = await loadSource(newItem, kind: kind)
-                        // A stale or cancelled transfer must never put an
-                        // earlier private image behind the current consent.
-                        guard requestEpoch == photoSelectionEpoch, !Task.isCancelled else {
-                            return
-                        }
-                        photoLoadTask = nil
-                        isPreparingSource = false
-                        guard CreatePhotoSelectionPolicy.mayCommitLoadedImage(
-                            requestEpoch: requestEpoch,
-                            currentEpoch: photoSelectionEpoch,
-                            hasBytes: loaded?.data != nil,
-                            hasDecodedPreview: loaded?.preview != nil,
-                            wasCancelled: Task.isCancelled
-                        ), let loaded else {
-                            photoSelectionError = kind == .video
-                                ? "Couldn't read a frame from this video. Choose another."
-                                : "Couldn't open this drawing. Choose another image."
-                            return
-                        }
-                        imageData = loaded.data
-                        previewImage = loaded.preview
-                        sourceNote = loaded.note
-                        subjectCutout = loaded.cutout
+                if acceptsKit {
+                    ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
+                        CreatePictureCard(
+                            picture: binding(to: picture),
+                            number: index + 1,
+                            canPick: { CreateContentPolicy.canPick($0, for: picture.id, in: pictures) },
+                            onPickRole: { CreateContentPolicy.setRole($0, for: picture.id, in: &pictures) },
+                            onRemove: { removePicture(picture.id) }
+                        )
                     }
                 }
-                if isPreparingSource || uploadPreview != nil {
+
+                if !acceptsKit || pictures.count < CreateContentPolicy.maxPictures {
+                    PhotosPicker(selection: $pickerItems, maxSelectionCount: pickLimit,
+                                 matching: .any(of: [.images, .videos])) {
+                        Label(pickerTitle, systemImage: "photo.badge.plus")
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(ArcadePulseTheme.raisedSurface,
+                                        in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius)
+                                    .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    // Another pick now would drop the ones still loading.
+                    .disabled(acceptsKit && isPreparingSource)
+                    .accessibilityIdentifier("create.pick.chooseDrawing")
+                    .onChange(of: pickerItems) { _, picked in
+                        guard !picked.isEmpty else { return }
+                        // The picker starts empty next time: what was picked
+                        // now lives in `pictures`.
+                        pickerItems = []
+                        addPictures(picked)
+                    }
+                }
+                if isPreparingSource || (!acceptsKit && !pictures.isEmpty) {
                     ZStack {
                         RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
                             .fill(LinearGradient(
@@ -544,10 +540,17 @@ struct CreateView: View {
                                          ArcadePulseTheme.canvas],
                                 startPoint: .topLeading, endPoint: .bottomTrailing))
                         if isPreparingSource {
-                            ProgressView("Preparing your picture…")
-                                .foregroundStyle(.white)
-                        } else if let previewImage = uploadPreview {
-                            Image(uiImage: previewImage)
+                            VStack(spacing: 12) {
+                                ProgressView("Preparing your picture…")
+                                    .foregroundStyle(.white)
+                                // A photo still in iCloud can take a while.
+                                Button("Cancel") { cancelPreparing() }
+                                    .buttonStyle(.bordered)
+                                    .frame(minHeight: ArcadePulseTheme.minimumTarget)
+                                    .accessibilityIdentifier("create.pick.cancelPreparing")
+                            }
+                        } else if let picture = pictures.first {
+                            Image(uiImage: picture.uploadPreview)
                                 .resizable()
                                 .scaledToFit()
                                 .padding(12)
@@ -560,18 +563,20 @@ struct CreateView: View {
                             .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
                     }
                 }
-                if let sourceNote {
-                    Label(sourceNote, systemImage: "film")
-                        .font(.footnote)
-                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("create.pick.sourceNote")
-                }
-                if subjectCutout != nil {
-                    Toggle("Use just the subject, cut out of the background", isOn: $useSubjectCutout)
-                        .tint(ArcadePulseTheme.electricViolet)
-                        .foregroundStyle(.white)
-                        .accessibilityIdentifier("create.pick.subjectCutout")
+                if !acceptsKit, let picture = pictures.first {
+                    if let sourceNote = picture.sourceNote {
+                        Label(sourceNote, systemImage: "film")
+                            .font(.footnote)
+                            .foregroundStyle(ArcadePulseTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("create.pick.sourceNote")
+                    }
+                    if picture.cutout != nil {
+                        Toggle("Use just the subject, cut out of the background", isOn: firstPictureUsesCutout)
+                            .tint(ArcadePulseTheme.electricViolet)
+                            .foregroundStyle(.white)
+                            .accessibilityIdentifier("create.pick.subjectCutout")
+                    }
                 }
                 if let photoSelectionError {
                     Text(photoSelectionError)
@@ -581,14 +586,19 @@ struct CreateView: View {
                         .accessibilityIdentifier("create.pick.selectionError")
                 }
 
-                if imageData != nil {
+                if !pictures.isEmpty {
                     // Upload consent appears with the picture it is about; a
                     // game made from words alone uploads no picture.
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle("I have permission to use this image and agree to upload it for game generation", isOn: $hasSourceConsent)
+                        Toggle(pictures.count > 1
+                               ? "I have permission to use these images and agree to upload them for game generation"
+                               : "I have permission to use this image and agree to upload it for game generation",
+                               isOn: $hasSourceConsent)
                             .tint(ArcadePulseTheme.electricViolet)
                             .accessibilityIdentifier("create.sourceConsent")
-                        Text("Your image is sent to the service for analysis and game generation. Public sharing requires separate consent later.")
+                        Text(pictures.count > 1
+                             ? "Your images are sent to the service for analysis and game generation. Public sharing requires separate consent later."
+                             : "Your image is sent to the service for analysis and game generation. Public sharing requires separate consent later.")
                             .font(.caption)
                             .foregroundStyle(ArcadePulseTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -598,6 +608,21 @@ struct CreateView: View {
                     .background(ArcadePulseTheme.surface,
                                 in: RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius))
                     .foregroundStyle(.white)
+                }
+
+                if acceptsKit {
+                    DisclosureGroup(isExpanded: $showsStory) {
+                        CreateStoryEditor(draft: $story, hasPictures: !pictures.isEmpty)
+                            .padding(.top, 8)
+                    } label: {
+                        Label(CreateContentPolicy.storySummary(story, hasPictures: !pictures.isEmpty),
+                              systemImage: "text.book.closed")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("create.story")
+                    }
+                    .tint(ArcadePulseTheme.electricViolet)
                 }
 
                 if let genreCatalog {
@@ -617,7 +642,7 @@ struct CreateView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if let warning = CreateDrawingRecoveryPolicy.manualRetryNotice(
                         priorAnalysisOutcomeUnconfirmed: priorAnalysisOutcomeUnconfirmed,
-                        hasSourceImage: imageData != nil
+                        hasSourceImage: !pictures.isEmpty
                     ) {
                         Label(warning, systemImage: "exclamationmark.triangle")
                             .font(.footnote)
@@ -658,23 +683,39 @@ struct CreateView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 20)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(ArcadePulseTheme.canvas)
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("create.pick.root")
         .task { await loadGenreCatalog() }
+        .task { await loadKitSupport() }
+        .onReceive(NotificationCenter.default.publisher(for: .hephaestusBackendSessionDidChange)) { _ in
+            // A signed-out person can't be told; ask again after sign-in.
+            Task { await loadKitSupport() }
+        }
     }
 
     private var canMake: Bool {
-        CreateMakePolicy.canMake(idea: ideaText, hasImage: imageData != nil,
-                                 hasSourceConsent: hasSourceConsent,
-                                 isPreparingSource: isPreparingSource)
+        if usesKit {
+            // Pictures are only ever uploaded with consent.
+            return !isPreparingSource && (pictures.isEmpty || hasSourceConsent) &&
+                CreateContentPolicy.problem(hasPictures: !pictures.isEmpty, draft: story) == nil
+        }
+        return CreateMakePolicy.canMake(idea: ideaText, hasImage: !pictures.isEmpty,
+                                        hasSourceConsent: hasSourceConsent,
+                                        isPreparingSource: isPreparingSource)
     }
 
     private var makeHint: String {
-        if imageData != nil && !hasSourceConsent {
-            return "Turn on upload permission above to use your picture."
+        if !pictures.isEmpty && !hasSourceConsent {
+            return pictures.count > 1
+                ? "Turn on upload permission above to use your pictures."
+                : "Turn on upload permission above to use your picture."
         }
-        if imageData == nil && CreateMakePolicy.trimmedIdea(ideaText).isEmpty {
+        if usesKit, let problem = CreateContentPolicy.problem(hasPictures: !pictures.isEmpty, draft: story) {
+            return problem
+        }
+        if !usesKit && pictures.isEmpty && CreateMakePolicy.trimmedIdea(ideaText).isEmpty {
             return "Type an idea or add a picture to start."
         }
         return "Your game opens to play as soon as it's ready."
@@ -694,11 +735,111 @@ struct CreateView: View {
         genreCatalog = try? await BackendAPI.shared.fetchGenres()
     }
 
+    /// Asks once whether this backend reads content kits. Until it says so
+    /// (an older one, no network, signed out) Create stays as it was: an
+    /// idea and one picture.
+    private func loadKitSupport() async {
+        guard kitSupport == .unknown else { return }
+        let support = await BackendAPI.shared.fetchContentKitSupport()
+        guard kitSupport == .unknown, !Task.isCancelled else { return }
+        kitSupport = support
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-test-create-sample-pictures"),
+           pictures.isEmpty {
+            // Two drawings made here stand in for picks from the photo
+            // library, which UI tests can't drive reliably. Everything
+            // after the pick is the real flow.
+            pictures = CreateSamplePictures.make()
+        }
+        #endif
+    }
+
+    private var pickerTitle: String {
+        if pictures.isEmpty { return "Add a drawing, photo or video" }
+        return acceptsKit ? "Add another picture" : "Change picture"
+    }
+
+    private var firstPictureUsesCutout: Binding<Bool> {
+        Binding(
+            get: { pictures.first?.usesCutout ?? true },
+            set: { newValue in
+                if !pictures.isEmpty { pictures[0].usesCutout = newValue }
+            })
+    }
+
+    /// Found by id, so a removed picture's card can never write into the
+    /// one that took its place.
+    private func binding(to picture: CreatePicture) -> Binding<CreatePicture> {
+        Binding(
+            get: { pictures.first { $0.id == picture.id } ?? picture },
+            set: { newValue in
+                guard let i = pictures.firstIndex(where: { $0.id == picture.id }) else { return }
+                pictures[i] = newValue
+            })
+    }
+
+    private func cancelPreparing() {
+        photoLoadTask?.cancel()
+        photoLoadTask = nil
+        photoSelectionEpoch &+= 1
+        isPreparingSource = false
+    }
+
+    private func removePicture(_ id: UUID) {
+        pictures.removeAll { $0.id == id }
+        if pictures.isEmpty { hasSourceConsent = false }
+        priorAnalysisOutcomeUnconfirmed = false
+    }
+
+    private func addPictures(_ items: [PhotosPickerItem]) {
+        // Revocation happens BEFORE any await: consent given for the
+        // pictures on screen never covers one that is still loading.
+        photoLoadTask?.cancel()
+        photoSelectionEpoch &+= 1
+        let requestEpoch = photoSelectionEpoch
+        hasSourceConsent = false
+        priorAnalysisOutcomeUnconfirmed = false
+        failedDrawingAnalysis = false
+        photoSelectionError = nil
+        // Never keep a former single drawing visible while its
+        // replacement loads.
+        if !acceptsKit { pictures = [] }
+        let room = acceptsKit ? CreateContentPolicy.maxPictures - pictures.count : 1
+        isPreparingSource = true
+        photoLoadTask = Task {
+            for item in items.prefix(room) {
+                let kind = CreateSourceKind.from(contentTypes: item.supportedContentTypes)
+                let loaded = await loadSource(item, kind: kind)
+                // A stale or cancelled transfer must never put an
+                // earlier private image behind the current consent.
+                guard requestEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
+                guard CreatePhotoSelectionPolicy.mayCommitLoadedImage(
+                    requestEpoch: requestEpoch,
+                    currentEpoch: photoSelectionEpoch,
+                    hasBytes: loaded != nil,
+                    hasDecodedPreview: loaded != nil,
+                    wasCancelled: Task.isCancelled
+                ), let picture = loaded else {
+                    photoSelectionError = kind == .video
+                        ? "Couldn't read a frame from this video. Choose another."
+                        : "Couldn't open this drawing. Choose another image."
+                    continue
+                }
+                // Consent may have been given for the pictures already
+                // shown while this one was loading; it doesn't cover it.
+                hasSourceConsent = false
+                pictures.append(picture)
+            }
+            photoLoadTask = nil
+            isPreparingSource = false
+        }
+    }
+
     /// Loads the picked item on device. A video becomes its sharpest frame;
     /// a picture is made upright and bounded. Either way the subject is
     /// lifted out when that helps. Nothing here touches the network.
     private func loadSource(_ item: PhotosPickerItem, kind: CreateSourceKind)
-        async -> (data: Data, preview: UIImage, note: String?, cutout: SubjectCutout?)? {
+        async -> CreatePicture? {
         let still: CGImage?
         var note: String?
         switch kind {
@@ -721,7 +862,7 @@ struct CreateView: View {
         let cutout = lifted.map {
             SubjectCutout(image: UIImage(cgImage: $0.image), jpeg: $0.jpeg, subjectFraction: $0.fraction)
         }
-        return (jpeg, UIImage(cgImage: still), note, cutout)
+        return CreatePicture(data: jpeg, preview: UIImage(cgImage: still), sourceNote: note, cutout: cutout)
     }
 
     private func doneView(gameID: String) -> some View {
@@ -867,9 +1008,11 @@ struct CreateView: View {
         photoSelectionEpoch &+= 1
         photoSelectionError = nil
         phase = .pick
-        pickerItem = nil
-        imageData = nil
-        previewImage = nil
+        pickerItems = []
+        pictures = []
+        story = CreateStoryDraft()
+        showsStory = false
+        lastMakeUsedKit = false
         ideaText = ""
         publishIdea = ""
         autoPlayedGameID = nil
@@ -881,27 +1024,41 @@ struct CreateView: View {
         hasPublicPublishConsent = false
         allowRemixes = true
         isPreparingSource = false
-        sourceNote = nil
-        subjectCutout = nil
-        useSubjectCutout = true
         genreSelection = GenreStyleSelection()
     }
 
     /// One tap from the Create screen to a game. With a picture (and its
     /// upload consent) the picture is read first; with an idea alone the
     /// game is made from the words. Either way the typed idea is the game's
-    /// intent, and the game is built without a review step.
+    /// intent, and the game is built without a review step. Several
+    /// pictures, their names and roles, and the story go together as a
+    /// content kit, whose pictures are read while the game is made.
     private func make() async {
-        guard CreateMakePolicy.canMake(idea: ideaText, hasImage: imageData != nil,
-                                       hasSourceConsent: hasSourceConsent,
-                                       isPreparingSource: isPreparingSource) else { return }
+        guard canMake else { return }
         let idea = CreateMakePolicy.trimmedIdea(ideaText)
         publishIdea = CreateMakePolicy.initialIdeaLine(typedIdea: idea)
         let picks = genreSelection.requestPicks(catalog: genreCatalog)
         failedDrawingAnalysis = false
-        if imageData != nil {
-            guard PlayableExpression.canSubmitSource(hasImage: true, hasConsent: hasSourceConsent),
-                  let uploadData = uploadImageData else { return }
+        lastMakeUsedKit = usesKit
+        if usesKit {
+            let submittedPhotoEpoch = photoSelectionEpoch
+            playCheck = nil
+            phase = .starting
+            let kit = CreateContentPolicy.kit(pictures: pictures, draft: story)
+            do {
+                let resp = try await BackendAPI.shared.createGame(
+                    content: kit, intent: idea, genre: picks.genre, style: picks.style)
+                guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
+                phase = .generating(resp.job)
+            } catch {
+                guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
+                phase = .failed((error as? ContentKitRejection)?.message
+                                ?? CreateErrorPresentation.message(for: error, stage: .generate))
+            }
+            return
+        }
+        if let uploadData = pictures.first?.uploadData {
+            guard PlayableExpression.canSubmitSource(hasImage: true, hasConsent: hasSourceConsent) else { return }
             let submittedPhotoEpoch = photoSelectionEpoch
             priorAnalysisOutcomeUnconfirmed = false
             phase = .analyzing

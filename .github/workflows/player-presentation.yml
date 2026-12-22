@@ -447,6 +447,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
             -only-testing:HephaestusUITests/PlayerSmokeTests \
             -only-testing:HephaestusUITests/HomeFeedSmokeTests \
+            -only-testing:HephaestusUITests/CreateContentSmokeTests \
             -parallel-testing-enabled NO \
             -resultBundlePath /tmp/player-presentation-ipad.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/player-presentation-ipad.log
@@ -560,9 +561,9 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
-      - name: Print Home feed review screenshots
+      - name: Print Home feed and Create review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home-
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home- --prefix create-content- --limit 12
 
       - name: Package iPad result bundle
         if: always()

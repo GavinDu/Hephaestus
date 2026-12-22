@@ -27,6 +27,7 @@ POST /v1/ingest → POST /v1/games → (job runs) → POST /v1/games/{id}/confir
 |---|---|---|
 | POST | `/v1/ingest` | `{images: [base64…], keywords: [str]}` → `{ingest_id, elements: [{name, role}], guessed_intent}` |
 | POST | `/v1/games` | `{ingest_id?, elements: [{name, role}], intent?, keywords?}` → `202 {game, job}` (job runs async, pauses for confirm) |
+| POST | `/v1/games` | `{content: {assets: [{image: {data_url}, caption?, role?} \| {text, role?}], story?: [str], title?, mood?}, intent?, auto_confirm}` → `202 {game, job}`. A game from the creator's own pictures, notes and story; replaces `ingest_id` and `elements`. Create sends it only after an empty kit is refused as `invalid_content`, which shows the backend reads kits (`ContentKitSupport`) |
 | GET | `/v1/games/{id}` | → game object (status, title, elements, job_id, visibility) |
 | POST | `/v1/games/{id}/confirm` | confirm the design doc; generation resumes |
 | GET | `/v1/jobs/{id}` | → job status for polling |
