@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [trace, control]
+        shard: [a, b]
     env:
       HEPHAESTUS_BACKEND_URL: https://localhost:8443
       TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
@@ -44,50 +44,28 @@ jobs:
             CODE_SIGNING_ALLOWED=NO > /tmp/build.log 2>&1 || { grep -E "error:" /tmp/build.log | sort -u | head -30; tail -5 /tmp/build.log; exit 1; }
       - name: Repeat
         run: |
-          rm -f /tmp/diag849.log
           UDID="${{ steps.ipad.outputs.udid }}"
-          xcrun simctl spawn "$UDID" log stream --level debug --style compact \
-            --predicate 'process == "backboardd" OR process == "SpringBoard" OR (process == "Hephaestus" AND subsystem BEGINSWITH "com.apple.UIKit")' > /tmp/sys.log 2>&1 &
+          xcrun simctl spawn "$UDID" log stream --level info --style compact \
+            --predicate 'process == "backboardd" AND (eventMessage CONTAINS "unknown senderID" OR eventMessage CONTAINS "digitizer did disappear")' > /tmp/sys.log 2>&1 &
           STREAM=$!
-          if [ "${{ matrix.shard }}" = trace ]; then
-            SEL="-only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets -test-iterations 10"
-          else
-            SEL="-only-testing:HephaestusUITests/Diag849Tests"
-          fi
           xcodebuild test-without-building -project Hephaestus.xcodeproj -scheme Hephaestus \
-            -destination "platform=iOS Simulator,id=$UDID" $SEL -parallel-testing-enabled NO \
-            -resultBundlePath /tmp/diag.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/diag.log 2>&1 || true
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets \
+            -test-iterations 12 -parallel-testing-enabled NO \
+            -resultBundlePath /tmp/diag.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/diag.log 2>&1 && echo "REPEAT all passed" || echo "REPEAT had failures"
           kill $STREAM || true
-          grep -E "error:|UI_GRID_COMMENTS_|C849|Test Case .*(passed|failed)" /tmp/diag.log | cut -c1-260
-          grep -A90 "SETTINGS-TREE" /tmp/diag.log | cut -c1-200 | head -90 || true
-      - name: Trace
-        if: always()
-        run: grep -vE "  (V|G|[|]) " /tmp/diag849.log | cut -c1-420 | head -n 8000
-      - name: System log around cancelled and normal taps
-        if: always()
+          grep -E "error:|UI_GRID_COMMENTS_|UI_TAP_RECORD|Test Case .*(passed|failed)|Synthesize event" /tmp/diag.log | cut -c1-260
+          echo "SYSTEM LOG"; cut -c1-260 /tmp/sys.log
+      - name: The guard must still fail when the button ignores a real tap
+        if: matrix.shard == 'b'
         run: |
-          wc /tmp/sys.log
           python3 - <<'PY'
-          import re,datetime
-          # Touch-downs whose touch was cancelled, plus two normal ones to compare.
-          P=lambda s: datetime.datetime.strptime(s,"%H:%M:%S.%f")
-          down=None; bad=[]; good=[]
-          for l in open("/tmp/diag849.log",errors="ignore"):
-              m=re.match(r"D849 (\S+) .*EVENT phase=(\d).* at=\((-?\d+),(-?\d+)\)",l)
-              if not m: continue
-              if m[2]=="0": down=m[1]
-              elif m[2]=="4" and down: bad.append(down)
-              elif m[2]=="3" and down and m[3]=="403": good.append(down)
-          print("SYS cancelled",len(bad),"normal",len(good))
-          want=[("BAD",t) for t in bad[:4]]+[("GOOD",t) for t in good[1:3]]
-          lines=[]
-          for l in open("/tmp/sys.log",errors="ignore"):
-              m=re.match(r"\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d\.\d+)",l)
-              if m: lines.append((P(m[1][:15]),l.rstrip()))
-          for tag,t in want:
-              t0=P(t); print(f"SYS ==== {tag} down at {t}")
-              n=0
-              for ts,l in lines:
-                  d=(ts-t0).total_seconds()
-                  if -0.15<=d<=0.35 and n<450: print("SYS",tag,f"{d*1000:+.0f}ms",l[24:420]); n+=1
+          p="Hephaestus/Views/Discover/DiscoverView.swift"
+          s=open(p).read(); a="                                        commentsGame = game\n"
+          assert s.count(a)==1; open(p,"w").write(s.replace(a,""))
           PY
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO > /tmp/dead.log 2>&1 && echo "DEAD-BUTTON passed (bad)" || echo "DEAD-BUTTON failed as it should"
+          grep -E "error:|UI_GRID_COMMENTS_|UI_TAP_RECORD|Test Case .*(passed|failed)" /tmp/dead.log | cut -c1-300 | sed 's/^/DEAD /'

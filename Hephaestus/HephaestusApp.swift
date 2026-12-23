@@ -17,7 +17,7 @@ struct HephaestusApp: App {
                                    diskCapacity: 128 * 1024 * 1024)
         DevLog.shared.recordLaunch()
         #if DEBUG
-        TouchTrace849.install()
+        UITestTouchRecord.startIfRequested()
         #endif
     }
 
