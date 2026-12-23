@@ -789,7 +789,12 @@ final class BackendAPI: ObservableObject {
         return req
     }
 
-    private func send<T: Decodable>(_ type: T.Type, _ req: URLRequest, using transport: URLSession? = nil) async throws -> T {
+    /// `rejection` may turn a refused request into a typed error, for the
+    /// few endpoints whose fixed error codes the UI explains.
+    private func send<T: Decodable>(
+        _ type: T.Type, _ req: URLRequest, using transport: URLSession? = nil,
+        rejection: ((Int, Data) -> ContentKitRejection?)? = nil
+    ) async throws -> T {
         let started = Date()
         do {
             let (data, resp) = try await (transport ?? session).data(for: req)
@@ -800,6 +805,7 @@ final class BackendAPI: ObservableObject {
                     httpMethod: req.httpMethod, endpoint: req.url,
                     elapsedMilliseconds: ms, outcome: .rejected(status: status)
                 ))
+                if let refused = rejection?(status, data) { throw refused }
                 throw APIError.badStatus(status)
             }
             DevLog.info(.api, BackendAPIDiagnosticPolicy.message(
@@ -816,6 +822,8 @@ final class BackendAPI: ObservableObject {
                 throw APIError.decoding(error)
             }
         } catch let err as APIError {
+            throw err
+        } catch let err as ContentKitRejection {
             throw err
         } catch {
             let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -1222,6 +1230,35 @@ final class BackendAPI: ObservableObject {
         /// Omitted when nil, so the backend picks as before.
         var genre: String? = nil
         var style: String? = nil
+        /// The creator's own pictures, notes and story beats. Replaces
+        /// `ingest_id` and `elements`; omitted when nil.
+        var content: ContentKit? = nil
+    }
+
+    /// A creator's own material for a game. Whatever is in it is kept, and
+    /// generation fills only what is left open.
+    struct ContentKit: Encodable {
+        var assets: [ContentAsset]
+        /// Plot beats, in order, kept word for word.
+        var story: [String]? = nil
+        var title: String? = nil
+        var mood: String? = nil
+    }
+
+    /// A picture (with an optional caption) or a note, never both.
+    struct ContentAsset: Encodable {
+        struct Image: Encodable {
+            var data_url: String
+
+            init(jpeg: Data) {
+                data_url = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            }
+        }
+
+        var image: Image? = nil
+        var text: String? = nil
+        var caption: String? = nil
+        var role: String? = nil
     }
 
     func createGame(ingestID: String?, elements: [Element], intent: String,
@@ -1230,6 +1267,32 @@ final class BackendAPI: ObservableObject {
                                   genre: genre, style: style)
         let req = try makeRequest("v1/games", method: "POST", body: body)
         return try await send(CreateGameResponse.self, req)
+    }
+
+    /// Makes a game from the creator's own content. Only call this once
+    /// `fetchContentKitSupport` says the backend reads kits.
+    func createGame(content: ContentKit, intent: String,
+                    genre: String? = nil, style: String? = nil) async throws -> CreateGameResponse {
+        let body = CreateGameBody(ingest_id: nil, elements: [], intent: intent,
+                                  genre: genre, style: style, content: content)
+        let req = try makeRequest("v1/games", method: "POST", body: body)
+        return try await send(CreateGameResponse.self, req, rejection: { status, data in
+            ContentKitRejection.from(status: status, body: data)
+        })
+    }
+
+    struct ContentKitProbeBody: Encodable { var content = ContentKit(assets: []) }
+
+    /// Asks the backend whether it reads content kits, with an empty kit.
+    /// No backend can make a game from it, and nothing of the creator's is
+    /// sent; see `ContentKitSupport`.
+    func fetchContentKitSupport() async -> ContentKitSupport {
+        guard let req = try? makeRequest("v1/games", method: "POST", body: ContentKitProbeBody()),
+              let (data, resp) = try? await feedSession.data(for: req),
+              let http = resp as? HTTPURLResponse else { return .unknown }
+        let support = ContentKitSupport.from(status: http.statusCode, body: data)
+        DevLog.info(.api, "content kits -> \(support)")
+        return support
     }
 
     /// The genre and style catalog. A backend without one answers 404,
