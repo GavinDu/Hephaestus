@@ -11,6 +11,7 @@ with fresh in-memory state, and fills it with fake data from `seed.py`:
 - four made-up creators (Mika Draws, Juno Plays, Otto Makes Games, Rae Pixel),
   each with display names, follows between them, and six games made from
   one-line ideas by the free heuristic generator, with posters;
+- a remix of one of them, credited to the original;
 - likes and comments on every game.
 
 `tlsproxy` puts it on `https://localhost:8443` with a throwaway local
@@ -30,6 +31,10 @@ tools/fake-backend/run.sh --simulator booted
 Then run a Debug build with the environment variable
 `HEPHAESTUS_BACKEND_URL=https://localhost:8443` (Xcode: Edit Scheme > Run >
 Arguments > Environment Variables). Release builds ignore it.
+
+Add `HEPHAESTUS_FAKE_USER=fake-mika` (or another creator id from `seed.py`) to be
+signed in as that made-up creator, for example to see their activity inbox. It
+only works in Debug builds running against a fake backend.
 
 UI tests pass it to the app through `XCUIApplication.hephaestus()`; set
 `TEST_RUNNER_HEPHAESTUS_BACKEND_URL` for `xcodebuild test` (CI does this through

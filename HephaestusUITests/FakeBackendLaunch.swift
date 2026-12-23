@@ -9,10 +9,14 @@ extension XCUIApplication {
     /// The app opens on Home. The older smoke tests were written for the
     /// Discover feed, so by default they still start there; pass
     /// `startOnHome: true` for the Home feed tests.
-    static func hephaestus(startOnHome: Bool = false) -> XCUIApplication {
+    ///
+    /// `signedInAs` is a made-up creator from tools/fake-backend/seed.py; it
+    /// has no effect without the fake backend.
+    static func hephaestus(startOnHome: Bool = false, signedInAs fakeUser: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         if let url = ProcessInfo.processInfo.environment["HEPHAESTUS_BACKEND_URL"], !url.isEmpty {
             app.launchEnvironment["HEPHAESTUS_BACKEND_URL"] = url
+            app.launchEnvironment["HEPHAESTUS_FAKE_USER"] = fakeUser
         }
         if !startOnHome {
             app.launchArguments.append("--ui-test-start-discover")
