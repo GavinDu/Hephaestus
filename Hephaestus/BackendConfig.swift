@@ -61,9 +61,31 @@ enum BackendConfig {
     /// Explicit opt-in for local development only. Keep false in shipped builds.
     static let usesDevelopmentIdentity = false
 
+    /// A made-up account to be signed in as while a Debug build runs against
+    /// the local fake backend, from the launch environment variable
+    /// `HEPHAESTUS_FAKE_USER` (for example "fake-mika" from its seed data).
+    /// The fake backend trusts the X-User-ID header; the real one never
+    /// does, and this is always nil when the app talks to it.
+    static let fakeBackendUserID: String? = {
+        #if DEBUG
+        return fakeUserID(ProcessInfo.processInfo.environment["HEPHAESTUS_FAKE_USER"],
+                          usesFakeBackend: usesFakeBackend)
+        #else
+        return nil
+        #endif
+    }()
+
+    static func fakeUserID(_ raw: String?, usesFakeBackend: Bool) -> String? {
+        guard usesFakeBackend, let raw, raw.hasPrefix("fake-"),
+              raw.count <= 64, raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
+        else { return nil }
+        return raw
+    }
+
     /// Best-effort local subject decoding for UI affordances only. The server
     /// remains the authority and verifies the token signature and expiry.
     static var currentUserID: String {
+        if let fakeBackendUserID { return fakeBackendUserID }
         guard let token = loadSessionToken(),
               let encodedPayload = token.split(separator: ".", omittingEmptySubsequences: false).first else {
             return usesDevelopmentIdentity ? userID : ""
@@ -187,7 +209,9 @@ enum BackendConfig {
     /// Attach a verified bearer session; the legacy identity header is
     /// sent only after explicit source-level opt-in for local development.
     static func applyAuthentication(to request: inout URLRequest) {
-        if let token = loadSessionToken() {
+        if let fakeBackendUserID {
+            request.setValue(fakeBackendUserID, forHTTPHeaderField: "X-User-ID")
+        } else if let token = loadSessionToken() {
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         } else if usesDevelopmentIdentity {
             request.setValue(userID, forHTTPHeaderField: "X-User-ID")

@@ -10,6 +10,7 @@ struct HomePostCard: View {
     let isSaved: Bool
     let isFollowing: Bool
     let likeCount: Int?
+    let commentCount: Int?
     let viewerID: String
     let onPlay: () -> Void
     let onToggleLike: () -> Void
@@ -19,6 +20,7 @@ struct HomePostCard: View {
     let onCreator: () -> Void
     let onReport: () -> Void
     let onNotInterested: () -> Void
+    let onPlayOriginal: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var heartBurst = false
@@ -210,6 +212,20 @@ struct HomePostCard: View {
                 .font(.subheadline.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home.post.title.\(game.id)")
+            if let remixLine = HomePostPolicy.remixLine(game.remixOf) {
+                Button(action: onPlayOriginal) {
+                    Label(remixLine, systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                        .frame(minHeight: 32, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Plays the original game")
+                .accessibilityIdentifier("home.post.remixedFrom.\(game.id)")
+            }
             if let caption = HomePostPolicy.caption(caption: game.caption, idea: game.idea) {
                 (Text(creatorName).fontWeight(.semibold) + Text(" ") + Text(caption))
                     .font(.subheadline)
@@ -227,7 +243,7 @@ struct HomePostCard: View {
                     .accessibilityLabel("Topics: \(topics.prefix(4).joined(separator: ", "))")
             }
             Button(action: onComments) {
-                Text("View comments")
+                Text(HomePostPolicy.commentsLine(commentCount))
                     .font(.subheadline)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
                     .frame(minHeight: 32, alignment: .leading)

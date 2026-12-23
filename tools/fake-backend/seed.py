@@ -43,6 +43,10 @@ GAMES = [
      "Tap fast. The flies get quicker.", ["animals", "tap"]),
 ]
 
+# A remix, so a post can say what it was made from and Mika's activity
+# inbox has one: (remixer id, index of the original in GAMES, caption, topics).
+REMIX = ("fake-rae", 0, "Same bunny, twice the speed.", ["animals", "arcade"])
+
 COMMENTS = [
     ("fake-juno", "This is so good, I got 14!"),
     ("fake-otto", "The art is adorable."),
@@ -94,9 +98,11 @@ def wait_ready(client, seconds):
     sys.exit("fake backend did not become healthy")
 
 
-def make_game(client, user, idea):
-    created = client.call("POST", "/v1/games", user=user,
-                          body={"intent": idea, "elements": [], "keywords": [], "auto_confirm": True})
+def make_game(client, user, idea, parent=None):
+    body = {"intent": idea, "elements": [], "keywords": [], "auto_confirm": True}
+    if parent:
+        body = {"parent_game_id": parent, "auto_confirm": True, "recipe_changes": {"pace": "fast"}}
+    created = client.call("POST", "/v1/games", user=user, body=body)
     game = created.get("game") or {}
     job = created.get("job") or {}
     game_id = game.get("game_id") or created.get("game_id")
@@ -130,18 +136,29 @@ def main():
         c.call("PUT", "/v1/users/me/profile", user=user, body={"display_name": name})
     c.call("PUT", "/v1/users/me/profile", user="doodlequest", body={"display_name": "DoodleQuest"})
 
-    seeded = []
-    for user, idea, caption, topics in GAMES:
-        gid = make_game(c, user, idea)
-        c.call("POST", f"/v1/games/{gid}/publish", user=user,
-               body={"caption": caption, "idea": idea, "topics": topics, "allow_remixes": True})
+    def publish(gid, user, body):
+        c.call("POST", f"/v1/games/{gid}/publish", user=user, body=body)
         c.call("POST", f"/v1/games/{gid}/moderation", user="fake-moderator",
                headers={"X-Moderation-Token": args.moderation_token},
                body={"status": "approved", "reason": "fake backend seed"})
+
+    seeded = []
+    remix_id = None
+    for i, (user, idea, caption, topics) in enumerate(GAMES):
+        if i == len(GAMES) - 1:
+            # Just before the last game, which stays the newest post.
+            remixer, original, remix_caption, remix_topics = REMIX
+            parent = seeded[original]["game_id"]
+            remix_id = make_game(c, remixer, None, parent=parent)
+            publish(remix_id, remixer, {"caption": remix_caption, "topics": remix_topics,
+                                        "remix_parent_id": parent, "allow_remixes": True})
+            print(f"seeded {remix_id} by {remixer}: remix of {parent}")
+        gid = make_game(c, user, idea)
+        publish(gid, user, {"caption": caption, "idea": idea, "topics": topics, "allow_remixes": True})
         seeded.append({"game_id": gid, "creator": user, "idea": idea})
         print(f"seeded {gid} by {user}: {idea}")
 
-    all_games = [g["game_id"] for g in seeded] + INVENTORY_GAME_IDS
+    all_games = [g["game_id"] for g in seeded] + INVENTORY_GAME_IDS + [remix_id]
     for i, gid in enumerate(all_games):
         for j, (user, _) in enumerate(CREATORS):
             if (i + j) % 2 == 0:
@@ -157,8 +174,8 @@ def main():
 
     if args.summary:
         with open(args.summary, "w") as f:
-            json.dump({"creators": [u for u, _ in CREATORS], "games": seeded}, f, indent=2)
-    print(f"fake backend seeded: {len(seeded)} new games, {len(CREATORS)} creators")
+            json.dump({"creators": [u for u, _ in CREATORS], "games": seeded, "remix": remix_id}, f, indent=2)
+    print(f"fake backend seeded: {len(seeded)} new games, 1 remix, {len(CREATORS)} creators")
 
 
 if __name__ == "__main__":
