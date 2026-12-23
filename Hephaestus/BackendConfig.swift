@@ -217,9 +217,4 @@ enum BackendConfig {
             request.setValue(userID, forHTTPHeaderField: "X-User-ID")
         }
     }
-
-    /// GameSpec questionnaire + engine decision maker.
-    static var specQuestionnaireURL: URL {
-        baseURL.appendingPathComponent("v1/spec/questionnaire")
-    }
 }

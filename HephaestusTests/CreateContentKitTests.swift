@@ -193,6 +193,7 @@ struct CreateContentKitTests {
         let secret = Data(#"{"error":"invalid_content","message":"SECRET-DO-NOT-SHOW"}"#.utf8)
         #expect(ContentKitRejection.from(status: 400, body: secret) == .contentRefused)
         #expect(ContentKitRejection.from(status: 400, body: Data(#"{"error":"invalid_image"}"#.utf8)) == .pictureRefused)
+        #expect(ContentKitRejection.from(status: 400, body: Data(#"{"error":"invalid_title"}"#.utf8)) == .titleRefused)
         #expect(ContentKitRejection.from(status: 413, body: Data()) == .tooLarge)
         #expect(ContentKitRejection.from(status: 400, body: Data(#"{"error":"other"}"#.utf8)) == nil)
         #expect(ContentKitRejection.from(status: 500, body: secret) == nil)
