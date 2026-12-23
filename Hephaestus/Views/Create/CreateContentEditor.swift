@@ -118,7 +118,7 @@ struct CreateStoryEditor: View {
 
             if !hasPictures {
                 section("Who is the hero?") {
-                    field("Mochi the cat", text: $draft.heroName, max: CreateContentPolicy.maxHeroName,
+                    field("For example: Mochi the cat", text: $draft.heroName, max: CreateContentPolicy.maxHeroName,
                           label: "Hero's name", id: "create.story.hero")
                 }
             }
@@ -128,7 +128,7 @@ struct CreateStoryEditor: View {
                     row(remove: "Remove story beat \(index + 1)", id: "create.story.beat.\(index + 1)") {
                         draft.beats.removeAll { $0.id == beat.id }
                     } content: {
-                        field(index == 0 ? "Mochi wakes up hungry." : "What happens next?",
+                        field(index == 0 ? "For example: Mochi wakes up hungry." : "What happens next?",
                               text: beatText(beat.id), max: CreateContentPolicy.maxBeat,
                               label: "Story beat \(index + 1)", id: "create.story.beat.\(index + 1)")
                     }
@@ -146,7 +146,7 @@ struct CreateStoryEditor: View {
                     row(remove: "Remove note \(index + 1)", id: "create.story.note.\(index + 1)") {
                         draft.notes.removeAll { $0.id == note.id }
                     } content: {
-                        field("Mochi loves fish but is scared of the vacuum.",
+                        field("For example: Mochi loves fish but is scared of the vacuum.",
                               text: noteText(note.id), max: CreateContentPolicy.maxNote,
                               label: "Note \(index + 1)", id: "create.story.note.\(index + 1)")
                     }
@@ -160,7 +160,7 @@ struct CreateStoryEditor: View {
             }
 
             section("Title") {
-                field("Mochi's Breakfast", text: $draft.title, max: CreateContentPolicy.maxTitle,
+                field("For example: Mochi's Breakfast", text: $draft.title, max: CreateContentPolicy.maxTitle,
                       label: "Game title", id: "create.story.title")
             }
 
@@ -175,6 +175,7 @@ struct CreateStoryEditor: View {
                             } label: {
                                 Text(mood.title)
                                     .font(.subheadline.weight(isOn ? .bold : .regular))
+                                    .foregroundStyle(.white)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: ArcadePulseTheme.minimumTarget)
                             }
@@ -274,6 +275,7 @@ struct CreateStoryEditor: View {
         Button(action: action) {
             Label(title, systemImage: "plus")
                 .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
                 .padding(.horizontal, 10)
                 .frame(minHeight: ArcadePulseTheme.minimumTarget)
         }

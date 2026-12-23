@@ -5,7 +5,7 @@ import UIKit
 /// argument, so a UI test can start with pictures already picked.
 enum CreateSamplePictures {
     static func make() -> [CreatePicture] {
-        [drawing(cat), drawing(bowl)].compactMap { $0 }
+        [drawing { cat($0) }, drawing { bowl($0) }].compactMap { $0 }
     }
 
     private static func drawing(_ draw: (CGContext) -> Void) -> CreatePicture? {
