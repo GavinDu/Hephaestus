@@ -1,0 +1,61 @@
+# TEMPORARY: repeats one iPad test to find the cause of #849. Removed before review.
+name: diag-849
+on:
+  push:
+    branches: [fix/849-ipad-grid-comments]
+permissions:
+  contents: read
+concurrency:
+  group: diag-849
+  cancel-in-progress: true
+jobs:
+  repeat:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      HEPHAESTUS_BACKEND_URL: https://localhost:8443
+      TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
+      FAKE_BACKEND_DIR: /Users/runner/work/_temp/hephaestus-fake-backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot iPad
+        id: ipad
+        run: |
+          UDID="$(xcrun simctl list devices available | grep -E 'iPad' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
+      - run: tools/fake-backend/run.sh --simulator "${{ steps.ipad.outputs.udid }}"
+        timeout-minutes: 8
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Hephaestus.xcodeproj -scheme Hephaestus \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
+            CODE_SIGNING_ALLOWED=NO > /tmp/build.log 2>&1 || { grep -E "error:" /tmp/build.log | sort -u | head -30; tail -5 /tmp/build.log; exit 1; }
+      - name: Repeat
+        run: |
+          rm -f /tmp/diag849.log
+          xcodebuild test-without-building -project Hephaestus.xcodeproj -scheme Hephaestus \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets \
+            -test-iterations 12 -parallel-testing-enabled NO \
+            -resultBundlePath /tmp/diag.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/diag.log 2>&1 || true
+          grep -E "error:|UI_GRID_COMMENTS_|Test Case .*(passed|failed)|Synthesize event" /tmp/diag.log | cut -c1-260
+      - name: Trace
+        if: always()
+        run: cut -c1-420 /tmp/diag849.log | head -n 12000
+      - name: Pictures
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path /tmp/diag.xcresult --output-path /tmp/shots || true
+          python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix arcade-pulse-real-grid-after-comments --prefix arcade-pulse-real-grid-before-comments --limit 4 --max-px 700

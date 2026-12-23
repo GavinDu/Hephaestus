@@ -115,6 +115,7 @@ final class GridCommentsTrackingButton: UIButton {
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let accepted = super.beginTracking(touch, with: event)
         #if DEBUG
+        TouchTrace849.stack("beginTracking")
         Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
             .notice("UI_GRID_COMMENTS_NATIVE_BEGIN accepted=\(accepted, privacy: .public)")
         #endif
@@ -123,6 +124,7 @@ final class GridCommentsTrackingButton: UIButton {
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
         #if DEBUG
+        TouchTrace849.stack("endTracking")
         Logger(subsystem: "ai.tinydream.Hephaestus", category: "ArcadePulseComments")
             .notice("UI_GRID_COMMENTS_NATIVE_END")
         #endif
@@ -131,6 +133,7 @@ final class GridCommentsTrackingButton: UIButton {
 
     override func cancelTracking(with event: UIEvent?) {
         #if DEBUG
+        TouchTrace849.stack("cancelTracking")
         // Observe bounded ancestor state without changing gesture ownership
         // or logging touch positions, game identity or user data.
         var ancestor = superview

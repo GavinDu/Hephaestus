@@ -16,6 +16,9 @@ struct HephaestusApp: App {
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024,
                                    diskCapacity: 128 * 1024 * 1024)
         DevLog.shared.recordLaunch()
+        #if DEBUG
+        TouchTrace849.install()
+        #endif
     }
 
     var body: some Scene {
