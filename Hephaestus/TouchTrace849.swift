@@ -7,22 +7,14 @@ import UIKit
 @MainActor
 enum TouchTrace849 {
     private static var held: [ObjectIdentifier: [UIGestureRecognizer]] = [:]
-    private static let handle: FileHandle? = {
-        let path = "/tmp/diag849.log"
-        if !FileManager.default.fileExists(atPath: path) {
-            FileManager.default.createFile(atPath: path, contents: nil)
-        }
-        let h = FileHandle(forWritingAtPath: path)
-        _ = try? h?.seekToEnd()
-        return h
-    }()
+    private static let fd: Int32 = open("/tmp/diag849.log", O_WRONLY | O_APPEND | O_CREAT, 0o666)
 
     static func write(_ line: String) {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss.SSS"
         f.timeZone = TimeZone(identifier: "UTC")
         let text = "D849 \(f.string(from: Date())) pid=\(getpid()) \(line)\n"
-        try? handle?.write(contentsOf: Data(text.utf8))
+        _ = text.withCString { Darwin.write(fd, $0, strlen($0)) }
     }
 
     static func stack(_ name: String) {

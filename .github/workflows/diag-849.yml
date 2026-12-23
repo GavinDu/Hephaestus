@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [trace, control]
     env:
       HEPHAESTUS_BACKEND_URL: https://localhost:8443
       TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
@@ -45,17 +45,49 @@ jobs:
       - name: Repeat
         run: |
           rm -f /tmp/diag849.log
+          UDID="${{ steps.ipad.outputs.udid }}"
+          xcrun simctl spawn "$UDID" log stream --level debug --style compact \
+            --predicate 'process == "backboardd" OR process == "SpringBoard" OR (process == "Hephaestus" AND subsystem BEGINSWITH "com.apple.UIKit")' > /tmp/sys.log 2>&1 &
+          STREAM=$!
+          if [ "${{ matrix.shard }}" = trace ]; then
+            SEL="-only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets -test-iterations 10"
+          else
+            SEL="-only-testing:HephaestusUITests/Diag849Tests"
+          fi
           xcodebuild test-without-building -project Hephaestus.xcodeproj -scheme Hephaestus \
-            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets \
-            -test-iterations 12 -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$UDID" $SEL -parallel-testing-enabled NO \
             -resultBundlePath /tmp/diag.xcresult CODE_SIGNING_ALLOWED=NO > /tmp/diag.log 2>&1 || true
-          grep -E "error:|UI_GRID_COMMENTS_|Test Case .*(passed|failed)|Synthesize event" /tmp/diag.log | cut -c1-260
+          kill $STREAM || true
+          grep -E "error:|UI_GRID_COMMENTS_|C849|Test Case .*(passed|failed)" /tmp/diag.log | cut -c1-260
+          grep -A90 "SETTINGS-TREE" /tmp/diag.log | cut -c1-200 | head -90 || true
       - name: Trace
         if: always()
-        run: cut -c1-420 /tmp/diag849.log | head -n 12000
-      - name: Pictures
+        run: grep -vE "  (V|G|[|]) " /tmp/diag849.log | cut -c1-420 | head -n 8000
+      - name: System log around cancelled and normal taps
         if: always()
         run: |
-          xcrun xcresulttool export attachments --path /tmp/diag.xcresult --output-path /tmp/shots || true
-          python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix arcade-pulse-real-grid-after-comments --prefix arcade-pulse-real-grid-before-comments --limit 4 --max-px 700
+          wc /tmp/sys.log
+          python3 - <<'PY'
+          import re,datetime
+          # Touch-downs whose touch was cancelled, plus two normal ones to compare.
+          P=lambda s: datetime.datetime.strptime(s,"%H:%M:%S.%f")
+          down=None; bad=[]; good=[]
+          for l in open("/tmp/diag849.log",errors="ignore"):
+              m=re.match(r"D849 (\S+) .*EVENT phase=(\d).* at=\((-?\d+),(-?\d+)\)",l)
+              if not m: continue
+              if m[2]=="0": down=m[1]
+              elif m[2]=="4" and down: bad.append(down)
+              elif m[2]=="3" and down and m[3]=="403": good.append(down)
+          print("SYS cancelled",len(bad),"normal",len(good))
+          want=[("BAD",t) for t in bad[:4]]+[("GOOD",t) for t in good[1:3]]
+          lines=[]
+          for l in open("/tmp/sys.log",errors="ignore"):
+              m=re.match(r"\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d\.\d+)",l)
+              if m: lines.append((P(m[1][:15]),l.rstrip()))
+          for tag,t in want:
+              t0=P(t); print(f"SYS ==== {tag} down at {t}")
+              n=0
+              for ts,l in lines:
+                  d=(ts-t0).total_seconds()
+                  if -0.15<=d<=0.35 and n<450: print("SYS",tag,f"{d*1000:+.0f}ms",l[24:420]); n+=1
+          PY
