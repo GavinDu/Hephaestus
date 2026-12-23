@@ -14,6 +14,7 @@ extension XCUIApplication {
     /// has no effect without the fake backend.
     static func hephaestus(startOnHome: Bool = false, signedInAs fakeUser: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
+        SimulatorTouchRecord.attach(to: app)
         if let url = ProcessInfo.processInfo.environment["HEPHAESTUS_BACKEND_URL"], !url.isEmpty {
             app.launchEnvironment["HEPHAESTUS_BACKEND_URL"] = url
             app.launchEnvironment["HEPHAESTUS_FAKE_USER"] = fakeUser

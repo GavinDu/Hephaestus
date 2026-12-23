@@ -71,7 +71,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         // Creator circles across the top open that creator's profile grid.
         let bubble = firstElement(app, prefix: "home.creator.", type: .button)
         if bubble.waitForExistence(timeout: 10) {
-            bubble.tap()
+            app.tapReceived(bubble)
             // The grid's tiles are the real, reliable AX elements (a SwiftUI
             // grid container is not always exposed with its identifier).
             let tile = firstElement(app, prefix: "creator.game.play.", type: .button)

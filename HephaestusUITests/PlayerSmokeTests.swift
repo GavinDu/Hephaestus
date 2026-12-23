@@ -3056,9 +3056,6 @@ final class PlayerSmokeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication.hephaestus()
         self.app = app
-        let touches = SimulatorTouchRecord()
-        touches.attach(to: app)
-        defer { touches.remove() }
         app.launch()
 
         let publishedTitle = app.staticTexts.matching(
@@ -3340,7 +3337,7 @@ final class PlayerSmokeTests: XCTestCase {
         // The BEGIN-then-CANCEL taps of #679 and #849 were taps that the
         // simulator took back before the app received them. Only such a tap
         // is played again; the strict header check below is unchanged.
-        touches.tap(comments)
+        app.tapReceived(comments)
         // The raw CI screenshot showed the REAL game-bound Comments sheet,
         // but SwiftUI combined its "COMMENTS ON" header and game title into
         // one accessible element. Require that actual mounted foreground
