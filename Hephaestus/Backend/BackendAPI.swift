@@ -1233,6 +1233,16 @@ final class BackendAPI: ObservableObject {
         /// The creator's own pictures, notes and story beats. Replaces
         /// `ingest_id` and `elements`; omitted when nil.
         var content: ContentKit? = nil
+        /// The creator's answers to the short questions; omitted when nil.
+        var template: TemplatePick? = nil
+    }
+
+    /// Answers from `TemplateCatalog`. A way to play goes with any game; a
+    /// world with nothing of the creator's own is a whole ready-made game.
+    struct TemplatePick: Encodable, Equatable {
+        var play: String? = nil
+        var pack: String? = nil
+        var title: String? = nil
     }
 
     /// A creator's own material for a game. Whatever is in it is kept, and
@@ -1262,19 +1272,23 @@ final class BackendAPI: ObservableObject {
     }
 
     func createGame(ingestID: String?, elements: [Element], intent: String,
-                    genre: String? = nil, style: String? = nil) async throws -> CreateGameResponse {
+                    genre: String? = nil, style: String? = nil,
+                    template: TemplatePick? = nil) async throws -> CreateGameResponse {
         let body = CreateGameBody(ingest_id: ingestID, elements: elements, intent: intent,
-                                  genre: genre, style: style)
+                                  genre: genre, style: style, template: template)
         let req = try makeRequest("v1/games", method: "POST", body: body)
-        return try await send(CreateGameResponse.self, req)
+        return try await send(CreateGameResponse.self, req, rejection: { status, data in
+            ContentKitRejection.from(status: status, body: data)
+        })
     }
 
     /// Makes a game from the creator's own content. Only call this once
     /// `fetchContentKitSupport` says the backend reads kits.
     func createGame(content: ContentKit, intent: String,
-                    genre: String? = nil, style: String? = nil) async throws -> CreateGameResponse {
+                    genre: String? = nil, style: String? = nil,
+                    template: TemplatePick? = nil) async throws -> CreateGameResponse {
         let body = CreateGameBody(ingest_id: nil, elements: [], intent: intent,
-                                  genre: genre, style: style, content: content)
+                                  genre: genre, style: style, content: content, template: template)
         let req = try makeRequest("v1/games", method: "POST", body: body)
         return try await send(CreateGameResponse.self, req, rejection: { status, data in
             ContentKitRejection.from(status: status, body: data)
@@ -1300,6 +1314,14 @@ final class BackendAPI: ObservableObject {
     func fetchGenres() async throws -> GenreCatalog {
         let req = try makeRequest("v1/genres")
         return try await send(GenreCatalog.self, req, using: feedSession)
+    }
+
+    /// The short questions and the ready-made worlds behind them. A backend
+    /// without them answers with an error or its web page, neither of which
+    /// decodes, and Create then stays as it was.
+    func fetchTemplates() async throws -> TemplateCatalog {
+        let req = try makeRequest("v1/templates")
+        return try await send(TemplateCatalog.self, req, using: feedSession)
     }
 
     /// GET /v1/games/{id}: the creator's own game, including its play check.

@@ -69,6 +69,17 @@ Appeals enter the moderator report queue and do not automatically restore distri
 | GET | `/v1/godot` | → `[{id, title, ready, url}]` — Godot 4.7 web builds |
 | GET | `/godot/{game}/` | Godot web export (index.html). Served with `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` (required by the engine). First hit downloads/extracts a ~10MB zip, so allow ~30–60s. |
 
+## Templates (Quick start on Create)
+
+| Method | Path | Body → Response |
+|---|---|---|
+| GET | `/v1/templates` | → `{questions, plays, packs, styles}` — the short questions, their defaults and the ready-made worlds behind them |
+| GET | `/v1/templates/art/{style}/{pack}/{item}.png` | one ready-made picture in one look, the same bytes the game shows |
+| POST | `/v1/games` | `template: {play?, pack?, title?}` with `style`: picks alone are a whole game; `play` also goes with an idea, pictures or a content kit |
+
+A backend without these keeps Create as it was: the form for the creator's
+own idea, pictures and story.
+
 ## GameSpec (engine decision maker)
 
 | Method | Path | Body → Response |

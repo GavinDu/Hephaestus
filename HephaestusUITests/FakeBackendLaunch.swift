@@ -19,4 +19,19 @@ extension XCUIApplication {
         }
         return app
     }
+
+    /// Create opens on Quick start when the backend has the short questions,
+    /// and on the form for a creator's own idea when it does not. This goes
+    /// to that form either way.
+    @MainActor
+    func openOwnContentOnCreate() {
+        let own = buttons["create.mode.own"].firstMatch
+        let idea = textFields["create.idea"].firstMatch
+        let deadline = Date().addingTimeInterval(20)
+        while !own.exists && !idea.exists && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+        guard own.exists else { return }
+        // Large text can push the switch below the first screen.
+        for _ in 0..<8 where !own.isHittable { scrollViews.firstMatch.swipeUp() }
+        own.tap()
+    }
 }

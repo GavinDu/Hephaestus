@@ -223,7 +223,21 @@ enum CreateMakePolicy {
     }
 }
 
-/// Type an idea or pick a picture → the game is made and opens to play →
+/// Quick start: what a creator's picks send. Every question has an answer
+/// from the start, so there is always something to make.
+enum CreateGuidedPolicy {
+    static func request(
+        _ selection: TemplateSelection, title: String, catalog: TemplateCatalog
+    ) -> (template: BackendAPI.TemplatePick, style: String?)? {
+        guard let play = selection.readyMadePlay(in: catalog),
+              let pack = selection.readyMadePack(in: catalog) else { return nil }
+        let name = CreateContentPolicy.bounded(CreateContentPolicy.cleaned(title), max: CreateContentPolicy.maxTitle)
+        return (BackendAPI.TemplatePick(play: play.id, pack: pack.id, title: name.isEmpty ? nil : name),
+                selection.style(for: play, in: catalog)?.id)
+    }
+}
+
+/// Answer a few questions, type an idea or pick a picture → the game is made and opens to play →
 /// publish with the idea line on its card.
 struct CreateView: View {
     let onOpenProfile: () -> Void
@@ -278,6 +292,17 @@ struct CreateView: View {
     @State private var showsDiscardDrawingConfirmation = false
     @State private var genreCatalog: GenreCatalog?
     @State private var genreSelection = GenreStyleSelection()
+    /// The short questions, on a backend that has them.
+    @State private var templates: TemplateCatalog?
+    /// Whether to wait for them any longer before showing the form.
+    @State private var templatesDecided = false
+    /// Quick start: a game from a few picks. Otherwise it is made from the
+    /// creator's own idea, pictures and story.
+    @State private var isGuided = false
+    @State private var guidedPicks = TemplateSelection()
+    @State private var guidedTitle = ""
+    @State private var ownPicks = TemplateSelection()
+    @State private var lastMakeWasGuided = false
     /// On-device preparation of the picked sources: a video's sharpest
     /// frame, and a photo's subject lifted onto white when that helps.
     @State private var isPreparingSource = false
@@ -345,7 +370,12 @@ struct CreateView: View {
                                 .frame(minWidth: 180, minHeight: 48)
                                 .accessibilityIdentifier("create.failure.keepDrawing")
                             }
-                            if lastMakeUsedKit {
+                            if lastMakeWasGuided {
+                                Button("Change your picks") { phase = .pick }
+                                    .buttonStyle(.borderedProminent)
+                                    .frame(minWidth: 180, minHeight: 48)
+                                    .accessibilityIdentifier("create.failure.editPicks")
+                            } else if lastMakeUsedKit {
                                 // Pictures, names and story are a lot to lose.
                                 // This only goes back to them; it sends nothing.
                                 Text("Your pictures and story are still here.")
@@ -365,7 +395,7 @@ struct CreateView: View {
                                     .accessibilityIdentifier("create.failure.editIdea")
                             }
                             Button(discardTitle, role: .destructive) {
-                                if pictures.isEmpty && !lastMakeUsedKit { reset() }
+                                if lastMakeWasGuided || (pictures.isEmpty && !lastMakeUsedKit) { reset() }
                                 else { showsDiscardDrawingConfirmation = true }
                             }
                             .buttonStyle(.bordered)
@@ -414,6 +444,7 @@ struct CreateView: View {
     }
 
     private var discardTitle: String {
+        if lastMakeWasGuided { return "Start over" }
         if lastMakeUsedKit { return "Discard and start over" }
         return pictures.isEmpty ? "Start over" : "Discard drawing and start over"
     }
@@ -456,7 +487,9 @@ struct CreateView: View {
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(acceptsKit
+                    Text(isGuided
+                         ? "Pick how it plays and where it happens, and play it right away. You choose when to publish."
+                         : acceptsKit
                          ? "Type an idea, add your own pictures and story, and play it right away. You choose when to publish."
                          : "Type an idea, add a picture if you like, and play it right away. You choose when to publish.")
                         .font(.subheadline)
@@ -468,215 +501,21 @@ struct CreateView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("create.pick.hero")
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Your game idea")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    TextField(
-                        "Your game idea",
-                        text: $ideaText,
-                        prompt: Text("A cat who catches fish and dodges crabs")
-                            .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
-                    )
-                    .submitLabel(.done)
-                    .modifier(ArcadePulseCreatePublishFieldStyle())
-                    .onChange(of: ideaText) { _, newValue in
-                        let bounded = CreateMakePolicy.bounded(newValue)
-                        if bounded != newValue { ideaText = bounded }
-                    }
-                    .accessibilityLabel("Your game idea")
-                    .accessibilityHint("Who is the hero, what do they catch, and what do they dodge?")
-                    .accessibilityIdentifier("create.idea")
-                    Text("Say who the hero is, what they catch and what they dodge.")
-                        .font(.caption)
-                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if acceptsKit {
-                    ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
-                        CreatePictureCard(
-                            picture: binding(to: picture),
-                            number: index + 1,
-                            canPick: { CreateContentPolicy.canPick($0, for: picture.id, in: pictures) },
-                            onPickRole: { CreateContentPolicy.setRole($0, for: picture.id, in: &pictures) },
-                            onRemove: { removePicture(picture.id) }
-                        )
+                if !templatesDecided {
+                    // The questions arrive in a moment; showing the other
+                    // form first would make the screen jump.
+                    ProgressView()
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .accessibilityIdentifier("create.loading")
+                } else {
+                    if templates != nil { modeSwitch }
+                    if let templates, isGuided {
+                        TemplatePicker(catalog: templates, selection: $guidedPicks, title: $guidedTitle)
+                    } else {
+                        ownContentFields
+                        ownMakeSection
                     }
                 }
-
-                if !acceptsKit || pictures.count < CreateContentPolicy.maxPictures {
-                    PhotosPicker(selection: $pickerItems, maxSelectionCount: pickLimit,
-                                 matching: .any(of: [.images, .videos])) {
-                        Label(pickerTitle, systemImage: "photo.badge.plus")
-                            .font(.headline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(ArcadePulseTheme.raisedSurface,
-                                        in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius)
-                                    .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    // Another pick now would drop the ones still loading.
-                    .disabled(acceptsKit && isPreparingSource)
-                    .accessibilityIdentifier("create.pick.chooseDrawing")
-                    .onChange(of: pickerItems) { _, picked in
-                        guard !picked.isEmpty else { return }
-                        // The picker starts empty next time: what was picked
-                        // now lives in `pictures`.
-                        pickerItems = []
-                        addPictures(picked)
-                    }
-                }
-                if isPreparingSource || (!acceptsKit && !pictures.isEmpty) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
-                            .fill(LinearGradient(
-                                colors: [ArcadePulseTheme.raisedSurface,
-                                         ArcadePulseTheme.electricViolet.opacity(0.28),
-                                         ArcadePulseTheme.canvas],
-                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                        if isPreparingSource {
-                            VStack(spacing: 12) {
-                                ProgressView("Preparing your picture…")
-                                    .foregroundStyle(.white)
-                                // A photo still in iCloud can take a while.
-                                Button("Cancel") { cancelPreparing() }
-                                    .buttonStyle(.bordered)
-                                    .frame(minHeight: ArcadePulseTheme.minimumTarget)
-                                    .accessibilityIdentifier("create.pick.cancelPreparing")
-                            }
-                        } else if let picture = pictures.first {
-                            Image(uiImage: picture.uploadPreview)
-                                .resizable()
-                                .scaledToFit()
-                                .padding(12)
-                                .accessibilityLabel("Selected picture preview")
-                        }
-                    }
-                    .frame(height: horizontalSizeClass == .regular ? 320 : 200)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
-                            .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
-                    }
-                }
-                if !acceptsKit, let picture = pictures.first {
-                    if let sourceNote = picture.sourceNote {
-                        Label(sourceNote, systemImage: "film")
-                            .font(.footnote)
-                            .foregroundStyle(ArcadePulseTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("create.pick.sourceNote")
-                    }
-                    if picture.cutout != nil {
-                        Toggle("Use just the subject, cut out of the background", isOn: firstPictureUsesCutout)
-                            .tint(ArcadePulseTheme.electricViolet)
-                            .foregroundStyle(.white)
-                            .accessibilityIdentifier("create.pick.subjectCutout")
-                    }
-                }
-                if let photoSelectionError {
-                    Text(photoSelectionError)
-                        .font(.subheadline)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("create.pick.selectionError")
-                }
-
-                if !pictures.isEmpty {
-                    // Upload consent appears with the picture it is about; a
-                    // game made from words alone uploads no picture.
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(pictures.count > 1
-                               ? "I have permission to use these images and agree to upload them for game generation"
-                               : "I have permission to use this image and agree to upload it for game generation",
-                               isOn: $hasSourceConsent)
-                            .tint(ArcadePulseTheme.electricViolet)
-                            .accessibilityIdentifier("create.sourceConsent")
-                        Text(pictures.count > 1
-                             ? "Your images are sent to the service for analysis and game generation. Public sharing requires separate consent later."
-                             : "Your image is sent to the service for analysis and game generation. Public sharing requires separate consent later.")
-                            .font(.caption)
-                            .foregroundStyle(ArcadePulseTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("create.sourceConsent.disclosure")
-                    }
-                    .padding(16)
-                    .background(ArcadePulseTheme.surface,
-                                in: RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius))
-                    .foregroundStyle(.white)
-                }
-
-                if acceptsKit {
-                    DisclosureGroup(isExpanded: $showsStory) {
-                        CreateStoryEditor(draft: $story, hasPictures: !pictures.isEmpty)
-                            .padding(.top, 8)
-                    } label: {
-                        Label(CreateContentPolicy.storySummary(story, hasPictures: !pictures.isEmpty),
-                              systemImage: "text.book.closed")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("create.story")
-                    }
-                    .tint(ArcadePulseTheme.electricViolet)
-                }
-
-                if let genreCatalog {
-                    DisclosureGroup {
-                        GenreStylePicker(catalog: genreCatalog, selection: $genreSelection)
-                            .padding(.top, 8)
-                    } label: {
-                        Label("Game type and look (optional)", systemImage: "wand.and.stars")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(minHeight: 44)
-                    }
-                    .tint(ArcadePulseTheme.electricViolet)
-                    .accessibilityIdentifier("create.genreStyle")
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    if let warning = CreateDrawingRecoveryPolicy.manualRetryNotice(
-                        priorAnalysisOutcomeUnconfirmed: priorAnalysisOutcomeUnconfirmed,
-                        hasSourceImage: !pictures.isEmpty
-                    ) {
-                        Label(warning, systemImage: "exclamationmark.triangle")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("create.pick.analysisRetryNotice")
-                    }
-                    Button {
-                        Task { await make() }
-                    } label: {
-                        Label("Make my game", systemImage: "sparkles")
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(ArcadePulseTheme.playGradient(),
-                                        in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canMake)
-                    .opacity(canMake ? 1 : 0.45)
-                    .accessibilityIdentifier("create.make")
-                    Text(makeHint)
-                        .font(.caption)
-                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("create.make.hint")
-                }
-
-                HStack(spacing: 8) {
-                    stepChip("1 • Idea or picture", icon: "lightbulb")
-                    stepChip("2 • Play", icon: "gamecontroller")
-                    stepChip("3 • Share", icon: "paperplane")
-                }
-                .accessibilityElement(children: .combine)
             }
             .frame(maxWidth: horizontalSizeClass == .regular ? 760 : 520)
             .frame(maxWidth: .infinity)
@@ -687,15 +526,287 @@ struct CreateView: View {
         .background(ArcadePulseTheme.canvas)
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("create.pick.root")
+        .task { await loadTemplates() }
         .task { await loadGenreCatalog() }
         .task { await loadKitSupport() }
         .onReceive(NotificationCenter.default.publisher(for: .hephaestusBackendSessionDidChange)) { _ in
             // A signed-out person can't be told; ask again after sign-in.
             Task { await loadKitSupport() }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Every question already has an answer, so Make is always one
+            // tap away, wherever the creator has scrolled to.
+            if isGuided {
+                makeButton
+                    .frame(maxWidth: horizontalSizeClass == .regular ? 760 : 520)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(ArcadePulseTheme.canvas)
+            }
+        }
+    }
+
+    /// Answer a few questions, or bring your own idea, pictures and story.
+    private var modeSwitch: some View {
+        HStack(spacing: 8) {
+            modeButton("Quick start", icon: "bolt.fill", id: "create.mode.guided", guided: true)
+            modeButton("Your own", icon: "pencil.and.outline", id: "create.mode.own", guided: false)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func modeButton(_ title: String, icon: String, id: String, guided: Bool) -> some View {
+        let isOn = isGuided == guided
+        return Button { isGuided = guided } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(isOn ? Color.black : Color.white)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(isOn ? Color.white : ArcadePulseTheme.raisedSurface,
+                            in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
+    /// The creator's own idea, pictures and story.
+    @ViewBuilder
+    private var ownContentFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your game idea")
+                .font(.headline)
+                .foregroundStyle(.white)
+            TextField(
+                "Your game idea",
+                text: $ideaText,
+                prompt: Text("A cat who catches fish and dodges crabs")
+                    .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
+            )
+            .submitLabel(.done)
+            .modifier(ArcadePulseCreatePublishFieldStyle())
+            .onChange(of: ideaText) { _, newValue in
+                let bounded = CreateMakePolicy.bounded(newValue)
+                if bounded != newValue { ideaText = bounded }
+            }
+            .accessibilityLabel("Your game idea")
+            .accessibilityHint("Who is the hero, what do they catch, and what do they dodge?")
+            .accessibilityIdentifier("create.idea")
+            Text("Say who the hero is, what they catch and what they dodge.")
+                .font(.caption)
+                .foregroundStyle(ArcadePulseTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        if acceptsKit {
+            ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
+                CreatePictureCard(
+                    picture: binding(to: picture),
+                    number: index + 1,
+                    canPick: { CreateContentPolicy.canPick($0, for: picture.id, in: pictures) },
+                    onPickRole: { CreateContentPolicy.setRole($0, for: picture.id, in: &pictures) },
+                    onRemove: { removePicture(picture.id) }
+                )
+            }
+        }
+
+        if !acceptsKit || pictures.count < CreateContentPolicy.maxPictures {
+            PhotosPicker(selection: $pickerItems, maxSelectionCount: pickLimit,
+                         matching: .any(of: [.images, .videos])) {
+                Label(pickerTitle, systemImage: "photo.badge.plus")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(ArcadePulseTheme.raisedSurface,
+                                in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius)
+                            .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+                    }
+            }
+            .buttonStyle(.plain)
+            // Another pick now would drop the ones still loading.
+            .disabled(acceptsKit && isPreparingSource)
+            .accessibilityIdentifier("create.pick.chooseDrawing")
+            .onChange(of: pickerItems) { _, picked in
+                guard !picked.isEmpty else { return }
+                // The picker starts empty next time: what was picked
+                // now lives in `pictures`.
+                pickerItems = []
+                addPictures(picked)
+            }
+        }
+        if isPreparingSource || (!acceptsKit && !pictures.isEmpty) {
+            ZStack {
+                RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [ArcadePulseTheme.raisedSurface,
+                                 ArcadePulseTheme.electricViolet.opacity(0.28),
+                                 ArcadePulseTheme.canvas],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                if isPreparingSource {
+                    VStack(spacing: 12) {
+                        ProgressView("Preparing your picture…")
+                            .foregroundStyle(.white)
+                        // A photo still in iCloud can take a while.
+                        Button("Cancel") { cancelPreparing() }
+                            .buttonStyle(.bordered)
+                            .frame(minHeight: ArcadePulseTheme.minimumTarget)
+                            .accessibilityIdentifier("create.pick.cancelPreparing")
+                    }
+                } else if let picture = pictures.first {
+                    Image(uiImage: picture.uploadPreview)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(12)
+                        .accessibilityLabel("Selected picture preview")
+                }
+            }
+            .frame(height: horizontalSizeClass == .regular ? 320 : 200)
+            .overlay {
+                RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
+                    .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+            }
+        }
+        if !acceptsKit, let picture = pictures.first {
+            if let sourceNote = picture.sourceNote {
+                Label(sourceNote, systemImage: "film")
+                    .font(.footnote)
+                    .foregroundStyle(ArcadePulseTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("create.pick.sourceNote")
+            }
+            if picture.cutout != nil {
+                Toggle("Use just the subject, cut out of the background", isOn: firstPictureUsesCutout)
+                    .tint(ArcadePulseTheme.electricViolet)
+                    .foregroundStyle(.white)
+                    .accessibilityIdentifier("create.pick.subjectCutout")
+            }
+        }
+        if let photoSelectionError {
+            Text(photoSelectionError)
+                .font(.subheadline)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("create.pick.selectionError")
+        }
+
+        if !pictures.isEmpty {
+            // Upload consent appears with the picture it is about; a
+            // game made from words alone uploads no picture.
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(pictures.count > 1
+                       ? "I have permission to use these images and agree to upload them for game generation"
+                       : "I have permission to use this image and agree to upload it for game generation",
+                       isOn: $hasSourceConsent)
+                    .tint(ArcadePulseTheme.electricViolet)
+                    .accessibilityIdentifier("create.sourceConsent")
+                Text(pictures.count > 1
+                     ? "Your images are sent to the service for analysis and game generation. Public sharing requires separate consent later."
+                     : "Your image is sent to the service for analysis and game generation. Public sharing requires separate consent later.")
+                    .font(.caption)
+                    .foregroundStyle(ArcadePulseTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("create.sourceConsent.disclosure")
+            }
+            .padding(16)
+            .background(ArcadePulseTheme.surface,
+                        in: RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius))
+            .foregroundStyle(.white)
+        }
+
+        if acceptsKit {
+            DisclosureGroup(isExpanded: $showsStory) {
+                CreateStoryEditor(draft: $story, hasPictures: !pictures.isEmpty)
+                    .padding(.top, 8)
+            } label: {
+                Label(CreateContentPolicy.storySummary(story, hasPictures: !pictures.isEmpty),
+                      systemImage: "text.book.closed")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("create.story")
+            }
+            .tint(ArcadePulseTheme.electricViolet)
+        }
+
+        if let templates {
+            DisclosureGroup {
+                TemplateOwnContentPicker(catalog: templates, selection: $ownPicks)
+                    .padding(.top, 8)
+            } label: {
+                Label("How it plays and looks (optional)", systemImage: "wand.and.stars")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(minHeight: 44)
+            }
+            .tint(ArcadePulseTheme.electricViolet)
+            .accessibilityIdentifier("create.ownPicks")
+        } else if let genreCatalog {
+            DisclosureGroup {
+                GenreStylePicker(catalog: genreCatalog, selection: $genreSelection)
+                    .padding(.top, 8)
+            } label: {
+                Label("Game type and look (optional)", systemImage: "wand.and.stars")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(minHeight: 44)
+            }
+            .tint(ArcadePulseTheme.electricViolet)
+            .accessibilityIdentifier("create.genreStyle")
+        }
+    }
+
+    @ViewBuilder
+    private var ownMakeSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let warning = CreateDrawingRecoveryPolicy.manualRetryNotice(
+                priorAnalysisOutcomeUnconfirmed: priorAnalysisOutcomeUnconfirmed,
+                hasSourceImage: !pictures.isEmpty
+            ) {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("create.pick.analysisRetryNotice")
+            }
+            makeButton
+            Text(makeHint)
+                .font(.caption)
+                .foregroundStyle(ArcadePulseTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("create.make.hint")
+        }
+
+        HStack(spacing: 8) {
+            stepChip("1 • Idea or picture", icon: "lightbulb")
+            stepChip("2 • Play", icon: "gamecontroller")
+            stepChip("3 • Share", icon: "paperplane")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var makeButton: some View {
+        Button {
+            Task { await make() }
+        } label: {
+            Label("Make my game", systemImage: "sparkles")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(ArcadePulseTheme.playGradient(),
+                            in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+        }
+        .buttonStyle(.plain)
+        .disabled(!canMake)
+        .opacity(canMake ? 1 : 0.45)
+        .accessibilityIdentifier("create.make")
     }
 
     private var canMake: Bool {
+        if isGuided { return templates != nil }
         if usesKit {
             // Pictures are only ever uploaded with consent.
             return !isPreparingSource && (pictures.isEmpty || hasSourceConsent) &&
@@ -728,6 +839,35 @@ struct CreateView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(ArcadePulseTheme.raisedSurface,
                         in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+    }
+
+    /// Loads the short questions. A creator is never kept waiting for them:
+    /// after three seconds the form for their own idea shows, and questions
+    /// that come later only add the switch to Quick start.
+    private func loadTemplates() async {
+        guard templates == nil else { return }
+        let patience = Task {
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { templatesDecided = true }
+        }
+        let loaded = try? await BackendAPI.shared.fetchTemplates()
+        patience.cancel()
+        // Leaving Create mid-way decides nothing; it asks again next time.
+        guard !Task.isCancelled else { return }
+        if let loaded, loaded.isUsable {
+            templates = loaded
+            if !templatesDecided { isGuided = !startsWithOwnContent }
+        }
+        templatesDecided = true
+    }
+
+    /// UI tests of a creator's own pictures start on that form.
+    private var startsWithOwnContent: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--ui-test-create-sample-pictures")
+        #else
+        return false
+        #endif
     }
 
     private func loadGenreCatalog() async {
@@ -1025,6 +1165,10 @@ struct CreateView: View {
         allowRemixes = true
         isPreparingSource = false
         genreSelection = GenreStyleSelection()
+        guidedPicks = TemplateSelection()
+        guidedTitle = ""
+        ownPicks = TemplateSelection()
+        lastMakeWasGuided = false
     }
 
     /// One tap from the Create screen to a game. With a picture (and its
@@ -1035,9 +1179,14 @@ struct CreateView: View {
     /// content kit, whose pictures are read while the game is made.
     private func make() async {
         guard canMake else { return }
+        lastMakeWasGuided = isGuided
+        if isGuided {
+            await makeFromPicks()
+            return
+        }
         let idea = CreateMakePolicy.trimmedIdea(ideaText)
         publishIdea = CreateMakePolicy.initialIdeaLine(typedIdea: idea)
-        let picks = genreSelection.requestPicks(catalog: genreCatalog)
+        let picks = ownRequestPicks
         failedDrawingAnalysis = false
         lastMakeUsedKit = usesKit
         if usesKit {
@@ -1047,7 +1196,8 @@ struct CreateView: View {
             let kit = CreateContentPolicy.kit(pictures: pictures, draft: story)
             do {
                 let resp = try await BackendAPI.shared.createGame(
-                    content: kit, intent: idea, genre: picks.genre, style: picks.style)
+                    content: kit, intent: idea, genre: picks.genre, style: picks.style,
+                    template: picks.template)
                 guard submittedPhotoEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
                 phase = .generating(resp.job)
             } catch {
@@ -1083,7 +1233,8 @@ struct CreateView: View {
                     elements: result.elements,
                     intent: idea.isEmpty ? (result.guessed_intent ?? "") : idea,
                     genre: picks.genre,
-                    style: picks.style
+                    style: picks.style,
+                    template: picks.template
                 )
                 phase = .generating(resp.job)
             } catch {
@@ -1100,11 +1251,43 @@ struct CreateView: View {
                 elements: [],
                 intent: idea,
                 genre: picks.genre,
-                style: picks.style
+                style: picks.style,
+                template: picks.template
             )
             phase = .generating(resp.job)
         } catch {
             phase = .failed(CreateErrorPresentation.message(for: error, stage: .generate))
+        }
+    }
+
+    /// How a creator's own game plays and looks, when they said. Leaving
+    /// both open lets their idea decide.
+    private var ownRequestPicks: (genre: String?, style: String?, template: BackendAPI.TemplatePick?) {
+        guard templates != nil else {
+            let picks = genreSelection.requestPicks(catalog: genreCatalog)
+            return (picks.genre, picks.style, nil)
+        }
+        return (nil, ownPicks.styleID, ownPicks.playID.map { BackendAPI.TemplatePick(play: $0) })
+    }
+
+    /// Quick start: the picks are the whole game. Nothing is uploaded and
+    /// no picture or idea is needed.
+    private func makeFromPicks() async {
+        guard let templates,
+              let request = CreateGuidedPolicy.request(guidedPicks, title: guidedTitle, catalog: templates)
+        else { return }
+        publishIdea = ""
+        failedDrawingAnalysis = false
+        lastMakeUsedKit = false
+        playCheck = nil
+        phase = .starting
+        do {
+            let resp = try await BackendAPI.shared.createGame(
+                ingestID: nil, elements: [], intent: "", style: request.style, template: request.template)
+            phase = .generating(resp.job)
+        } catch {
+            phase = .failed((error as? ContentKitRejection)?.message
+                            ?? CreateErrorPresentation.message(for: error, stage: .generate))
         }
     }
 

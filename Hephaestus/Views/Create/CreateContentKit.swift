@@ -220,7 +220,7 @@ enum ContentKitSupport: Equatable {
 /// Why the backend refused a kit, from its fixed error codes. Its own
 /// message text is never shown.
 enum ContentKitRejection: Error, Equatable {
-    case contentRefused, pictureRefused, tooLarge
+    case contentRefused, pictureRefused, tooLarge, titleRefused
 
     private struct Reply: Decodable { var error: String }
 
@@ -231,6 +231,7 @@ enum ContentKitRejection: Error, Equatable {
         switch reply.error {
         case "invalid_content": return .contentRefused
         case "invalid_image": return .pictureRefused
+        case "invalid_title": return .titleRefused
         default: return nil
         }
     }
@@ -243,6 +244,8 @@ enum ContentKitRejection: Error, Equatable {
             "One of your pictures couldn't be read. Remove it or choose another."
         case .tooLarge:
             "Your pictures are too large to send together. Remove one and try again."
+        case .titleRefused:
+            "That name can't be used for a game. Change it and try again."
         }
     }
 }
