@@ -92,9 +92,20 @@ if [ -n "$SIMULATOR" ]; then
   xcrun simctl keychain "$SIMULATOR" add-root-cert "$WORK/ca.pem"
   echo "==> trusted the fake backend certificate in simulator $SIMULATOR"
   # Make the simulator evaluate the new certificate once before any test,
-  # so the first app request doesn't pay for it.
-  xcrun simctl openurl "$SIMULATOR" "https://localhost:$HTTPS_PORT/healthz" || true
-  sleep 8
+  # so the first app request doesn't pay for it. On a slow runner that first
+  # handshake can outlast the app's 20 s request limit, so wait until a
+  # request really got through instead of a fixed time.
+  warmed=""
+  for i in $(seq 0 119); do
+    [ $((i % 30)) -eq 0 ] && { xcrun simctl openurl "$SIMULATOR" "https://localhost:$HTTPS_PORT/healthz" || true; }
+    if grep -q "simulator warm-up request served" "$WORK/tlsproxy.log"; then warmed="$i"; break; fi
+    sleep 1
+  done
+  if [ -n "$warmed" ]; then
+    echo "==> simulator reached the fake backend after about ${warmed}s"
+  else
+    echo "==> warning: the simulator did not reach the fake backend in 120s; the first feed requests may fail"
+  fi
   xcrun simctl terminate "$SIMULATOR" com.apple.mobilesafari || true
 fi
 
