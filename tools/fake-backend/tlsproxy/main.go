@@ -27,6 +27,8 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,9 +57,18 @@ func main() {
 		base(r)
 		r.Header.Set("X-Forwarded-Proto", "https")
 	}
+	// run.sh waits for this line: it means the simulator has accepted the
+	// certificate and finished a request, so the app's first one is quick.
+	var warm sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" && !strings.HasPrefix(r.UserAgent(), "curl/") {
+			warm.Do(func() { log.Print("simulator warm-up request served") })
+		}
+		proxy.ServeHTTP(w, r)
+	})
 	srv := &http.Server{
-		Addr:              *listen,
-		Handler:           proxy,
+		Addr:    *listen,
+		Handler: handler,
 		// net/http also uses this as the TLS handshake deadline. On a freshly
 		// booted simulator the client can take well over 10 s to evaluate
 		// the local CA mid-handshake (seen in CI as "TLS handshake error ...
