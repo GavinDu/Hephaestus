@@ -16,6 +16,9 @@ struct HephaestusApp: App {
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024,
                                    diskCapacity: 128 * 1024 * 1024)
         DevLog.shared.recordLaunch()
+        #if DEBUG
+        UITestTouchRecord.startIfRequested()
+        #endif
     }
 
     var body: some Scene {

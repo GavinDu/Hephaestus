@@ -3280,10 +3280,7 @@ final class PlayerSmokeTests: XCTestCase {
         landscape.lifetime = .keepAlways
         add(landscape)
         XCUIDevice.shared.orientation = .portrait
-        // Wait for the real window to finish turning back to portrait. A
-        // touch that lands while UIKit is still laying out the rotated grid
-        // is cancelled by the system (#679 native trace: BEGIN, then CANCEL,
-        // no END or primary action), which no real user could produce.
+        // Wait for the real window to finish turning back to portrait.
         let portraitDeadline = Date().addingTimeInterval(10)
         while window.frame.width >= window.frame.height && Date() < portraitDeadline {
             Thread.sleep(forTimeInterval: 0.2)
@@ -3337,7 +3334,10 @@ final class PlayerSmokeTests: XCTestCase {
             ? String(discoverTabForDiagnostics.isSelected) : "not-present"
         print("UI_GRID_COMMENTS_BEFORE_TAP hittable=\(comments.isHittable) rect=\(comments.frame) " +
               "selectedDiscover=\(discoverTabState)")
-        comments.tap()
+        // The BEGIN-then-CANCEL taps of #679 and #849 were taps that the
+        // simulator took back before the app received them. Only such a tap
+        // is played again; the strict header check below is unchanged.
+        app.tapReceived(comments)
         // The raw CI screenshot showed the REAL game-bound Comments sheet,
         // but SwiftUI combined its "COMMENTS ON" header and game title into
         // one accessible element. Require that actual mounted foreground
