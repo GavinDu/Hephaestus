@@ -8,11 +8,40 @@ enum HomePostPolicy {
     /// "1 like", "12 likes", "1,204 likes", or nothing for zero/unknown.
     static func likesLine(_ count: Int?) -> String? {
         guard let count, count > 0 else { return nil }
-        if count == 1 { return "1 like" }
+        return count == 1 ? "1 like" : "\(grouped(count)) likes"
+    }
+
+    /// "View 1 comment", "View all 1,204 comments", or a plain "View
+    /// comments" when there are none or the backend gave no count.
+    static func commentsLine(_ count: Int?) -> String {
+        guard let count, count > 0 else { return "View comments" }
+        return count == 1 ? "View 1 comment" : "View all \(grouped(count)) comments"
+    }
+
+    /// The count after comments the viewer added or deleted here since the
+    /// feed was loaded. Never below zero. With no count from the backend
+    /// there is nothing to add to: it may not count comments at all.
+    static func commentCount(served: Int?, change: Int) -> Int? {
+        served.map { max(0, $0 + change) }
+    }
+
+    /// "Remixed from Bunny's Carrot Catch by Mika Draws". The name is left
+    /// out when the creator hasn't chosen one.
+    static func remixLine(_ origin: RemixOrigin?) -> String? {
+        guard let origin else { return nil }
+        let title = origin.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        guard let name = DisplayNamePolicy.normalized(origin.creator.display_name ?? "") else {
+            return "Remixed from \(title)"
+        }
+        return "Remixed from \(title) by \(name)"
+    }
+
+    private static func grouped(_ count: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.locale = Locale(identifier: "en_US")
-        return "\(formatter.string(from: NSNumber(value: count)) ?? String(count)) likes"
+        return formatter.string(from: NSNumber(value: count)) ?? String(count)
     }
 
     /// The count after the viewer's own like or unlike, so the line moves

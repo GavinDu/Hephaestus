@@ -68,6 +68,8 @@ struct FeedGame: Codable, Identifiable {
     var previewDominantColor: String?
     var previewStatus: String?
     var likeCount: Int?
+    /// Missing when there are none, or when the backend doesn't count them.
+    var commentCount: Int?
     var playStarts: Int?
     var completions: Int?
     var replays: Int?
@@ -83,12 +85,15 @@ struct FeedGame: Codable, Identifiable {
     var recipe: GameRecipe?
     /// The publish-time browser play check, when one ran.
     var playCheck: PlayCheckResult?
+    /// The game this one was remixed from, while that can still be opened.
+    var remixOf: RemixOrigin?
 
     enum CodingKeys: String, CodingKey {
         case id, game_id, title, orientation, owner_id, caption, idea, topics, published_at, published_version, remix_parent_id, moderation_status, created_at
         case creatorDisplayName = "creator_display_name", creatorAvatarURL = "creator_avatar_url"
         case previewPosterURL = "preview_poster_url", previewClipURL = "preview_clip_url", previewAspect = "preview_aspect"
         case previewDurationMS = "preview_duration_ms", previewDominantColor = "preview_dominant_color", previewStatus = "preview_status"
+        case commentCount = "comment_count", remixOf = "remix_of"
         case likeCount = "like_count", playStarts = "play_starts", completions, replays, shares
         case playableExpression = "playable_expression"
         case gameIR = "game_ir"
@@ -145,6 +150,8 @@ struct FeedGame: Codable, Identifiable {
             previewStatus = previewStatus ?? nested.status
         }
         likeCount = try? c.decode(Int.self, forKey: .likeCount)
+        commentCount = try? c.decode(Int.self, forKey: .commentCount)
+        remixOf = try? c.decode(RemixOrigin.self, forKey: .remixOf)
         playStarts = try? c.decode(Int.self, forKey: .playStarts)
         completions = try? c.decode(Int.self, forKey: .completions)
         replays = try? c.decode(Int.self, forKey: .replays)
@@ -200,6 +207,8 @@ struct FeedGame: Codable, Identifiable {
         previewDominantColor = card.preview.dominant_color
         previewStatus = card.preview.status
         likeCount = card.stats?.likes
+        commentCount = card.stats?.comments
+        remixOf = card.remix_of
         playStarts = card.stats?.play_starts
         completions = card.stats?.completions
         replays = card.stats?.replays
@@ -233,6 +242,8 @@ struct FeedGame: Codable, Identifiable {
         try c.encodeIfPresent(previewDominantColor, forKey: .previewDominantColor)
         try c.encodeIfPresent(previewStatus, forKey: .previewStatus)
         try c.encodeIfPresent(likeCount, forKey: .likeCount)
+        try c.encodeIfPresent(commentCount, forKey: .commentCount)
+        try c.encodeIfPresent(remixOf, forKey: .remixOf)
         try c.encodeIfPresent(playStarts, forKey: .playStarts)
         try c.encodeIfPresent(completions, forKey: .completions)
         try c.encodeIfPresent(replays, forKey: .replays)
@@ -253,7 +264,7 @@ struct FeedCard: Decodable {
         var poster_url: String?; var clip_url: String?; var aspect: Double?; var duration_ms: Int?
         var dominant_color: String?; var status: String?
     }
-    struct Stats: Decodable { var likes: Int?; var play_starts: Int?; var completions: Int?; var replays: Int?; var shares: Int? }
+    struct Stats: Decodable { var likes: Int?; var comments: Int?; var play_starts: Int?; var completions: Int?; var replays: Int?; var shares: Int? }
     struct Viewer: Decodable { var liked: Bool; var saved: Bool; var following: Bool }
     var game_id: String
     var title: String
@@ -266,6 +277,7 @@ struct FeedCard: Decodable {
     var stats: Stats?
     var viewer: Viewer
     var playable_expression: FeedPlayableExpression?
+    var remix_of: RemixOrigin?
 }
 
 struct FeedResponse: Codable {
@@ -1359,6 +1371,23 @@ final class BackendAPI: ObservableObject {
         let req = try makeRequest("v1/users/me/profile", method: "PUT",
                                   body: MyProfileBody(display_name: name, avatar_url: avatar))
         return try await send(MyProfile.self, req)
+    }
+
+    /// The signed-in creator's inbox, newest first. A backend without one
+    /// fails in a way `ActivityInboxPolicy.meansUnsupported` recognizes.
+    func fetchActivity(limit: Int = 20, cursor: String? = nil) async throws -> ActivityResponse {
+        var path = "v1/users/me/activity?limit=\(limit)"
+        if let cursor, !cursor.isEmpty { path += "&cursor=\(cursor)" }
+        let req = try makeRequest(path)
+        return try await send(ActivityResponse.self, req, using: feedSession)
+    }
+
+    /// Marks everything up to and including `through` (a row's `created_at`)
+    /// as seen and returns how many rows are still unread.
+    func markActivitySeen(through: String) async throws -> Int {
+        let req = try makeRequest("v1/users/me/activity/seen", method: "POST",
+                                  body: ActivitySeenBody(seen_through: through))
+        return try await send(ActivitySeenResponse.self, req).unread_count
     }
 
     /// Advisory preflight; POST /v1/games checks the same policy again.

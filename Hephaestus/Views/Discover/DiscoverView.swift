@@ -4364,9 +4364,13 @@ enum CommentsHeaderTitleLayout {
 
 struct CommentsSheet: View {
     let game: FeedGame
+    /// Told +1 or -1 when the backend confirms the viewer's own comment was
+    /// added or deleted, so a post can keep its count right.
+    let onCountChange: ((Int) -> Void)?
 
-    init(game: FeedGame) {
+    init(game: FeedGame, onCountChange: ((Int) -> Void)? = nil) {
         self.game = game
+        self.onCountChange = onCountChange
     }
     @ObservedObject private var names = CreatorNameDirectory.shared
     @Environment(\.dismiss) private var dismiss
@@ -4673,6 +4677,7 @@ struct CommentsSheet: View {
             guard epoch == viewerEpoch, !Task.isCancelled else { return }
             if !comments.contains(where: { $0.id == comment.id }) {
                 comments.append(comment)
+                onCountChange?(1)
             }
             draft = ""
             pendingIdempotencyKey = nil
@@ -4704,6 +4709,7 @@ struct CommentsSheet: View {
             guard epoch == viewerEpoch, !Task.isCancelled else { return }
             deletingCommentIDs.remove(comment.id)
             comments.removeAll { $0.id == comment.id }
+            onCountChange?(-1)
             unconfirmedDeletionIDs.remove(comment.id)
             errorMessage = nil
             isLoadFailure = false

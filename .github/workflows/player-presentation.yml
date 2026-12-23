@@ -447,6 +447,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
             -only-testing:HephaestusUITests/PlayerSmokeTests \
             -only-testing:HephaestusUITests/HomeFeedSmokeTests \
+            -only-testing:HephaestusUITests/ActivityInboxSmokeTests \
             -only-testing:HephaestusUITests/CreateContentSmokeTests \
             -only-testing:HephaestusUITests/CreateGuidedSmokeTests \
             -parallel-testing-enabled NO \
@@ -564,7 +565,7 @@ jobs:
           fi
       - name: Print Home feed and Create review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home- --prefix create-content- --prefix create-guided- --limit 18
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --limit 24
 
       - name: Package iPad result bundle
         if: always()

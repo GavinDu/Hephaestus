@@ -30,6 +30,13 @@ struct HomeFeedView: View {
     @State private var reportingGame: FeedGame?
     @State private var creatorRequest: HomeCreatorRequest?
     @State private var openProfileAfterCreatorDismiss = false
+    /// Comments the viewer added or deleted here since the feed was loaded.
+    @State private var commentChanges: [String: Int] = [:]
+    /// Unread inbox rows; nil while signed out, or until the backend shows
+    /// that it has an inbox. The button is there only when it leads somewhere.
+    @State private var unreadActivity: Int?
+    @State private var showsActivity = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var viewerID: String { BackendConfig.currentUserID }
     private var visibleGames: [FeedGame] { games.filter { !hiddenIDs.contains($0.id) } }
@@ -38,7 +45,7 @@ struct HomeFeedView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    wordmark
+                    header
                     creatorRow
                     scopePicker
                     content
@@ -49,11 +56,20 @@ struct HomeFeedView: View {
             }
             .background(ArcadePulseTheme.canvas)
             .scrollContentBackground(.hidden)
-            .refreshable { await load() }
+            .refreshable {
+                await load()
+                await refreshActivityCount()
+            }
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
+            .task { await refreshActivityCount() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await refreshActivityCount() } }
+            }
             .onChange(of: scope) { _, _ in Task { await load() } }
             .onReceive(NotificationCenter.default.publisher(for: .hephaestusBackendSessionDidChange)) { _ in
+                unreadActivity = nil
+                Task { await refreshActivityCount() }
                 if !HomePostPolicy.scopes(signedIn: !viewerID.isEmpty).contains(scope) { scope = .forYou }
                 Task { await load() }
             }
@@ -68,7 +84,12 @@ struct HomeFeedView: View {
                 PixiPlayerSheet(gameID: request.gameID, title: request.title,
                                 holdPosterURL: request.posterURL, tappedAt: request.tappedAt)
             }
-            .sheet(item: $commentsGame) { game in CommentsSheet(game: game) }
+            .sheet(item: $commentsGame) { game in
+                CommentsSheet(game: game) { change in commentChanges[game.id, default: 0] += change }
+            }
+            .sheet(isPresented: $showsActivity) {
+                ActivityInboxView { unread in unreadActivity = unread }
+            }
             .sheet(item: $reportingGame) { game in ReportGameSheet(game: game) }
             .sheet(item: $creatorRequest, onDismiss: {
                 if openProfileAfterCreatorDismiss {
@@ -86,6 +107,16 @@ struct HomeFeedView: View {
     }
 
     // MARK: Sections
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            wordmark
+            if let unreadActivity {
+                ActivityInboxButton(unread: unreadActivity) { showsActivity = true }
+                    .padding(.trailing, 10)
+            }
+        }
+    }
 
     /// The app name across the top, which scrolls away like Instagram's.
     private var wordmark: some View {
@@ -200,6 +231,8 @@ struct HomeFeedView: View {
                     likeCount: HomePostPolicy.likeCount(
                         served: game.likeCount, servedLiked: game.viewerLiked ?? false,
                         nowLiked: likedIDs.contains(game.id)),
+                    commentCount: HomePostPolicy.commentCount(
+                        served: game.commentCount, change: commentChanges[game.id] ?? 0),
                     viewerID: viewerID,
                     onPlay: { play(game) },
                     onToggleLike: { toggleLike(game) },
@@ -212,7 +245,12 @@ struct HomeFeedView: View {
                         }
                     },
                     onReport: { reportingGame = game },
-                    onNotInterested: { notInterested(game) }
+                    onNotInterested: { notInterested(game) },
+                    onPlayOriginal: {
+                        if let origin = game.remixOf {
+                            play(gameID: origin.game_id, title: origin.title, posterURL: nil)
+                        }
+                    }
                 )
                 .onAppear {
                     if game.id == visibleGames.last?.id { Task { await loadMore() } }
@@ -239,12 +277,31 @@ struct HomeFeedView: View {
             games = response.games
             nextCursor = response.next_cursor
             hiddenIDs.removeAll()
+            commentChanges.removeAll()
             seedViewerState(from: response.games, replacing: true)
         } catch {
             guard generation == loadGeneration else { return }
             errorMessage = FeedErrorPresentation.message(for: error)
         }
         isLoading = false
+    }
+
+    /// Reads only the unread number. A backend without an inbox hides the
+    /// button; a passing failure keeps what was last known.
+    private func refreshActivityCount() async {
+        let viewer = viewerID
+        guard !viewer.isEmpty else {
+            unreadActivity = nil
+            return
+        }
+        do {
+            let response = try await BackendAPI.shared.fetchActivity(limit: 1)
+            guard viewer == viewerID else { return }
+            unreadActivity = response.unread_count
+        } catch {
+            guard viewer == viewerID, ActivityInboxPolicy.meansUnsupported(error) else { return }
+            unreadActivity = nil
+        }
     }
 
     private func loadMore() async {
@@ -275,10 +332,14 @@ struct HomeFeedView: View {
     // MARK: Actions
 
     private func play(_ game: FeedGame) {
-        PlayerWebViewPool.prewarm(gameID: game.id)
-        RecentGames.record(gameID: game.id, title: game.title)
-        playerRequest = PixiPlayerRequest(gameID: game.id, title: game.title,
-                                          tappedAt: Date(), posterURL: game.previewPosterURL)
+        play(gameID: game.id, title: game.title, posterURL: game.previewPosterURL)
+    }
+
+    private func play(gameID: String, title: String, posterURL: String?) {
+        PlayerWebViewPool.prewarm(gameID: gameID)
+        RecentGames.record(gameID: gameID, title: title)
+        playerRequest = PixiPlayerRequest(gameID: gameID, title: title,
+                                          tappedAt: Date(), posterURL: posterURL)
     }
 
     /// Social writes need an account; a guest is sent to Profile to sign in.
