@@ -445,9 +445,10 @@ final class PlayerSmokeTests: XCTestCase {
         let idea = app.textFields["create.idea"].firstMatch
         let make = app.buttons["create.make"].firstMatch
         XCTAssertTrue(hero.waitForExistence(timeout: 10))
-        // One screen: type an idea or add a picture, then Make.
+        app.openOwnContentOnCreate()
+        // One form: type an idea or add a picture, then Make.
         XCTAssertTrue(idea.waitForExistence(timeout: 10) && idea.isHittable,
-                      "The idea field must be the first thing on Create.")
+                      "The idea field must be the first thing on the form for your own game.")
         XCTAssertGreaterThanOrEqual(idea.frame.height, 44)
         XCTAssertTrue(idea.label.contains("Your game idea"),
                       "The idea TextField needs a VoiceOver label.")
@@ -634,6 +635,7 @@ final class PlayerSmokeTests: XCTestCase {
             XCTAssertTrue(tab.waitForExistence(timeout: 15) && tab.isHittable)
             tab.tap()
         }
+        app.openOwnContentOnCreate()
         let keywords = app.textFields["create.idea"].firstMatch
         XCTAssertTrue(keywords.waitForExistence(timeout: 15))
         // A hittable accessibility node can still sit under translucent
