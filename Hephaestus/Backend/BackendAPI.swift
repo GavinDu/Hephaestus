@@ -1258,6 +1258,9 @@ final class BackendAPI: ObservableObject {
         var hero: String? = nil
         var `catch`: [String]? = nil
         var dodge: String? = nil
+        /// An adventure's places, in order, and who is met on the way.
+        var trail: [String]? = nil
+        var meet: [String]? = nil
         var level: String? = nil
         var length: String? = nil
         var surprise: String? = nil
@@ -1271,8 +1274,13 @@ final class BackendAPI: ObservableObject {
             self.pack = pack
             self.title = title
             hero = answers("hero").first
-            let caught = answers("catch")
-            `catch` = caught.isEmpty ? nil : caught
+            func several(_ id: String) -> [String]? {
+                let picked = answers(id)
+                return picked.isEmpty ? nil : picked
+            }
+            `catch` = several("catch")
+            trail = several("trail")
+            meet = several("meet")
             dodge = answers("dodge").first
             level = answers("level").first
             length = answers("length").first
@@ -1299,6 +1307,11 @@ final class BackendAPI: ObservableObject {
             init(jpeg: Data) {
                 data_url = "data:image/jpeg;base64," + jpeg.base64EncodedString()
             }
+
+            /// A subject already cut out, see-through around it.
+            init(cutout png: Data) {
+                data_url = "data:image/png;base64," + png.base64EncodedString()
+            }
         }
 
         var image: Image? = nil
@@ -1318,8 +1331,7 @@ final class BackendAPI: ObservableObject {
         })
     }
 
-    /// Makes a game from the creator's own content. Only call this once
-    /// `fetchContentKitSupport` says the backend reads kits.
+    /// Makes a game from the creator's own content.
     func createGame(content: ContentKit, intent: String,
                     genre: String? = nil, style: String? = nil,
                     template: TemplatePick? = nil) async throws -> CreateGameResponse {
@@ -1331,30 +1343,17 @@ final class BackendAPI: ObservableObject {
         })
     }
 
-    struct ContentKitProbeBody: Encodable { var content = ContentKit(assets: []) }
-
-    /// Asks the backend whether it reads content kits, with an empty kit.
-    /// No backend can make a game from it, and nothing of the creator's is
-    /// sent; see `ContentKitSupport`.
-    func fetchContentKitSupport() async -> ContentKitSupport {
-        guard let req = try? makeRequest("v1/games", method: "POST", body: ContentKitProbeBody()),
-              let (data, resp) = try? await feedSession.data(for: req),
-              let http = resp as? HTTPURLResponse else { return .unknown }
-        let support = ContentKitSupport.from(status: http.statusCode, body: data)
-        DevLog.info(.api, "content kits -> \(support)")
-        return support
-    }
-
     /// The genre and style catalog. A backend without one answers 404,
-    /// and the Create flow then simply hides the picker.
+    /// and the remix sheet then simply hides the looks.
     func fetchGenres() async throws -> GenreCatalog {
         let req = try makeRequest("v1/genres")
         return try await send(GenreCatalog.self, req, using: feedSession)
     }
 
-    /// The short questions and the ready-made worlds behind them. A backend
-    /// without them answers with an error or its web page, neither of which
-    /// decodes, and Create then stays as it was.
+    /// The guided questions and everything Create needs to recommend a
+    /// game. A backend without them answers with an error or its web page,
+    /// neither of which decodes, and Create then takes pictures and an
+    /// idea alone.
     func fetchTemplates() async throws -> TemplateCatalog {
         let req = try makeRequest("v1/templates")
         return try await send(TemplateCatalog.self, req, using: feedSession)

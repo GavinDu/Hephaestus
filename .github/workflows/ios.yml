@@ -82,9 +82,10 @@ jobs:
   # the live backend, so it must never gate the unit tests above.
   player-smoke:
     runs-on: macos-latest
-    # Match the iPad evaluator's bounded job budget. Keep time for evidence
-    # export after the single strict XCTest attempt (#898).
-    timeout-minutes: 45
+    # A bounded budget with time kept for evidence export after the single
+    # strict XCTest attempt (#898). The iPhone runs every UI test, and 47 of
+    # them no longer fit in 35 minutes once a few fail and wait.
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Prepare iPhone smoke simulator
@@ -124,7 +125,7 @@ jobs:
         # CI never depends on the live Replit deployment.
         run: tools/fake-backend/run.sh --simulator "${{ steps.smoke_device.outputs.udid }}"
       - name: Run player smoke test
-        timeout-minutes: 35
+        timeout-minutes: 50
         env:
           UDID: ${{ steps.smoke_device.outputs.udid }}
         run: |

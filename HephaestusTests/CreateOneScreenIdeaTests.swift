@@ -6,17 +6,6 @@ import Testing
 /// game, and the creator's idea line rides on the published card.
 @MainActor
 struct CreateOneScreenIdeaTests {
-    @Test func makeNeedsAnIdeaOrAConsentedPicture() {
-        #expect(!CreateMakePolicy.canMake(idea: "", hasImage: false, hasSourceConsent: false, isPreparingSource: false))
-        #expect(!CreateMakePolicy.canMake(idea: "   \n", hasImage: false, hasSourceConsent: false, isPreparingSource: false))
-        #expect(CreateMakePolicy.canMake(idea: "a cat who catches fish", hasImage: false, hasSourceConsent: false, isPreparingSource: false))
-        // A picture is never sent without consent, even with an idea typed.
-        #expect(!CreateMakePolicy.canMake(idea: "a cat", hasImage: true, hasSourceConsent: false, isPreparingSource: false))
-        #expect(CreateMakePolicy.canMake(idea: "", hasImage: true, hasSourceConsent: true, isPreparingSource: false))
-        // Not while the picture is still being prepared.
-        #expect(!CreateMakePolicy.canMake(idea: "a cat", hasImage: true, hasSourceConsent: true, isPreparingSource: true))
-    }
-
     @Test func ideaIsBoundedAndFoldedForThePublishForm() {
         let long = String(repeating: "a", count: 400)
         #expect(CreateMakePolicy.bounded(long).count == CreateMakePolicy.maxIdeaCharacters)

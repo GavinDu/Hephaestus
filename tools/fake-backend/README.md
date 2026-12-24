@@ -19,8 +19,8 @@ certificate, because the app only accepts HTTPS games, posters and player pages.
 No paid model is called and nothing is sent to the live backend.
 
 A Debug build started with the launch argument `--ui-test-create-sample-pictures`
-opens Create with two drawings already picked, for trying games made from the
-creator's own content without a photo library.
+opens Create with six pictures and a still from a video already added, for
+trying games made from the creator's own content without a photo library.
 
 ## Use it
 

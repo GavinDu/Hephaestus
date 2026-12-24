@@ -42,13 +42,27 @@ enum TemplateIcon {
         "quick": "bolt.fill", "regular": "clock.fill", "long": "hourglass",
         "golden": "star.fill", "heart": "heart.fill", "none": "circle.slash",
         "rainbow": "rainbow", "path": "figure.run",
+        "quest": "map.fill", "wander": "leaf.fill",
     ]
 
     static func name(for answer: String) -> String { names[answer] ?? "sparkles" }
 }
 
+/// `#rrggbb` as the catalog sends it.
+enum TemplateSky {
+    static func rgb(_ hex: String?) -> (red: Double, green: Double, blue: Double)? {
+        guard let hex, hex.count == 7, hex.hasPrefix("#"),
+              let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return (Double((value >> 16) & 0xff) / 255, Double((value >> 8) & 0xff) / 255, Double(value & 0xff) / 255)
+    }
+
+    static func color(_ hex: String?) -> Color? {
+        rgb(hex).map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
+    }
+}
+
 /// The border every picture card shares.
-private struct TemplateCardStyle: ViewModifier {
+struct TemplateCardStyle: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View {
@@ -201,14 +215,14 @@ struct TemplateWorldCard: View {
 struct TemplateLookCard: View {
     let look: TemplateCatalog.Style
     let pack: TemplateCatalog.Pack?
-    let hero: TemplateCatalog.Item?
+    let hero: CreateCastMember?
     let isOn: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                TemplateArt(art: hero?.art, style: look, size: 64)
+                CreateCastPicture(member: hero, style: look, size: 64)
                     .offset(y: 8)
                     .frame(height: 92)
                     .frame(maxWidth: .infinity)
@@ -231,46 +245,34 @@ struct TemplateLookCard: View {
     }
 }
 
-/// The cast to choose from, in one row that scrolls sideways so the whole
-/// cast fits on a page.
-struct TemplateCastRow: View {
-    let question: TemplateCatalog.Question
-    let choices: [TemplateCatalog.Choice]
+/// One of the cast to choose from.
+struct TemplateCastCard: View {
+    let choice: TemplateCatalog.Choice
     let style: TemplateCatalog.Style?
-    let shown: [String]
-    let onPick: (String) -> Void
+    let isOn: Bool
+    let id: String
+    let action: () -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(choices) { choice in
-                    let isOn = shown.contains(choice.id)
-                    Button { onPick(choice.id) } label: {
-                        VStack(spacing: 4) {
-                            TemplateArt(art: choice.art, style: style, size: 52)
-                            Text(choice.name.capitalized)
-                                .font(.caption2.weight(isOn ? .bold : .medium))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.center)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(8)
-                        .frame(width: 82)
-                        .frame(minHeight: 96)
-                        .modifier(TemplateCardStyle(isOn: isOn))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(choice.name)
-                    .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("create.\(question.id).\(choice.id)")
-                }
+        Button(action: action) {
+            VStack(spacing: 4) {
+                TemplateArt(art: choice.art, style: style, size: 56)
+                Text(choice.name.capitalized)
+                    .font(.caption.weight(isOn ? .bold : .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                Spacer(minLength: 0)
             }
-            // The picked card's border sits on its edge.
-            .padding(.vertical, 2)
+            .padding(8)
+            .frame(maxWidth: .infinity, minHeight: 100)
+            .modifier(TemplateCardStyle(isOn: isOn))
         }
-        .accessibilityIdentifier("create.\(question.id)")
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(choice.name)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -322,65 +324,5 @@ struct TemplateOptionRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-}
-
-/// Answers as chips, with one that leaves the question open.
-struct TemplateChipRow: View {
-    struct Chip: Identifiable {
-        var id: String
-        var name: String
-        var summary: String?
-    }
-
-    let title: String
-    let prefix: String
-    let chips: [Chip]
-    let picked: String?
-    var openCaption: String?
-    let onPick: (String?) -> Void
-
-    var body: some View {
-        TemplateQuestion(title) {
-            TemplateFlow(spacing: 8) {
-                TemplateChip(title: "Decide for me", isOn: picked == nil) { onPick(nil) }
-                    .accessibilityIdentifier("\(prefix).open")
-                ForEach(chips) { chip in
-                    TemplateChip(title: chip.name, isOn: chip.id == picked) { onPick(chip.id) }
-                        .accessibilityHint(chip.summary ?? "")
-                        .accessibilityIdentifier("\(prefix).\(chip.id)")
-                }
-            }
-            if let caption = picked == nil ? openCaption : chips.first(where: { $0.id == picked })?.summary,
-               !caption.isEmpty {
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(ArcadePulseTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-private struct TemplateChip: View {
-    let title: String
-    let isOn: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(isOn ? .bold : .medium))
-                .foregroundStyle(isOn ? ArcadePulseTheme.onElectricViolet : .white)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(minHeight: ArcadePulseTheme.minimumTarget)
-                .background(isOn ? ArcadePulseTheme.electricViolet : ArcadePulseTheme.raisedSurface,
-                            in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
