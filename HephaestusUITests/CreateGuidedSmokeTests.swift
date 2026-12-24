@@ -55,27 +55,50 @@ final class CreateGuidedSmokeTests: XCTestCase {
         return app
     }
 
-    /// Picks an answer, scrolling the page to it when it is further down,
-    /// and its row when it is further along.
+    /// Picks an answer the way a finger does: brings it into view, clear of
+    /// the bar at the bottom, and taps its middle.
+    ///
+    /// Where it is on screen decides whether it is in reach, not
+    /// `isHittable`. The page scrolls behind that bar, and XCTest calls an
+    /// answer under it hittable, so its tap lands on Make instead. It also
+    /// calls a cast card in plain sight in its row not hittable.
     @MainActor
     private func pick(_ id: String, row: String? = nil, in app: XCUIApplication) {
         let answer = app.buttons[id].firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 5), "\(id) should be offered.")
-        let place = row.map { app.scrollViews[$0].firstMatch } ?? answer
-        for _ in 0..<4 where !place.isHittable { app.scrollViews["create.pick.root"].firstMatch.swipeUp() }
-        if row != nil {
-            // A slow drag of half a row: a flick runs past the answer.
-            for _ in 0..<16 where !answer.isHittable || !place.frame.contains(answer.frame) {
-                let ahead = answer.frame.midX > place.frame.midX
-                let from = place.coordinate(withNormalizedOffset: CGVector(dx: ahead ? 0.75 : 0.25, dy: 0.5))
-                let to = place.coordinate(withNormalizedOffset: CGVector(dx: ahead ? 0.25 : 0.75, dy: 0.5))
-                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        let page = app.scrollViews["create.pick.root"].firstMatch
+        let bar = app.buttons["create.make"].firstMatch.frame.minY
+        for _ in 0..<8 where answer.frame.maxY > bar - 8 {
+            drag(page, from: CGVector(dx: 0.5, dy: 0.6), to: CGVector(dx: 0.5, dy: 0.4))
+        }
+        XCTAssertLessThanOrEqual(answer.frame.maxY, bar, "\(id) should clear the bar at the bottom.")
+        var sides = page.frame
+        if let row {
+            let place = app.scrollViews[row].firstMatch
+            sides = place.frame
+            // Half a row at a time: a flick runs past the answer.
+            for _ in 0..<16 where !within(sides, answer.frame) {
+                let ahead = answer.frame.midX > sides.midX
+                drag(place, from: CGVector(dx: ahead ? 0.75 : 0.25, dy: 0.5),
+                     to: CGVector(dx: ahead ? 0.25 : 0.75, dy: 0.5))
             }
         }
-        XCTAssertTrue(answer.isHittable, "\(id) should be in reach.")
+        XCTAssertTrue(within(sides, answer.frame), "\(id) should be in view: \(answer.frame) in \(sides)")
         XCTAssertGreaterThanOrEqual(answer.frame.height, 43.5)
-        app.tapReceived(answer)
+        print("CREATE: picking \(id) at \(answer.frame), hittable \(answer.isHittable)")
+        app.tapReceived(answer, atCenter: true)
         XCTAssertTrue(answer.isSelected, "\(id) should be picked.")
+    }
+
+    private func within(_ sides: CGRect, _ answer: CGRect) -> Bool {
+        answer.minX >= sides.minX - 1 && answer.maxX <= sides.maxX + 1
+    }
+
+    @MainActor
+    private func drag(_ view: XCUIElement, from: CGVector, to: CGVector) {
+        view.coordinate(withNormalizedOffset: from).press(
+            forDuration: 0.05, thenDragTo: view.coordinate(withNormalizedOffset: to),
+            withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
     @MainActor
