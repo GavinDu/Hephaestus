@@ -28,10 +28,14 @@ enum SimulatorTouchRecord {
 extension XCUIApplication {
     /// One tap, as a person makes it. Plays it again only when the record
     /// shows that the simulator withdrew it, at most twice.
-    func tapReceived(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    /// `atCenter` puts the finger on the middle of what is on screen, for a
+    /// view that XCTest can see but calls out of reach.
+    func tapReceived(_ element: XCUIElement, atCenter: Bool = false,
+                     file: StaticString = #filePath, line: UInt = #line) {
         for attempt in 1...3 {
             let seen = SimulatorTouchRecord.outcomes().count
-            element.tap()
+            if atCenter { element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            else { element.tap() }
             let deadline = Date().addingTimeInterval(3)
             while SimulatorTouchRecord.outcomes().count == seen && Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.1)
