@@ -204,7 +204,7 @@ enum CreateRecommender {
             let leaning = lean(question, among: [id], catalog)
             let score = (found?.score ?? 0) + (leaning.map { min(max($0.weight, 0), 1) } ?? 0)
             if score > 0, score > (best?.score ?? 0) {
-                best = (id, score, found?.why ?? leaning?.because.flatMap(sentence))
+                best = (id, score, found?.why ?? leaning?.because.flatMap { sentence($0) })
             }
         }
         return best.map { ($0.id, $0.why) }

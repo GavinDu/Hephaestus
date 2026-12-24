@@ -16,7 +16,7 @@ struct CreateDraft {
     ]
 
     func recommendation(in catalog: TemplateCatalog) -> CreateRecommendation {
-        CreateRecommender.recommend(pieces: pictures.map(CreateRecommender.Piece.init), idea: idea,
+        CreateRecommender.recommend(pieces: pictures.map { CreateRecommender.Piece($0) }, idea: idea,
                                     own: own, catalog: catalog)
     }
 

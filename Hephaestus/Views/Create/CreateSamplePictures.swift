@@ -13,11 +13,11 @@ enum CreateSamplePictures {
         return [
             picture(["cat", "animal"], on: lawn, face(.init(red: 0.93, green: 0.52, blue: 0.20, alpha: 1), pointedEars: true)),
             picture(["dog", "animal"], on: lawn, face(.init(red: 0.58, green: 0.38, blue: 0.24, alpha: 1), pointedEars: false)),
-            picture(["ball", "toy"], on: table, ball),
-            picture(["strawberry", "fruit", "food"], on: table, strawberry),
-            picture(["crab"], on: sand, crab),
+            picture(["ball", "toy"], on: table, { ball($0) }),
+            picture(["strawberry", "fruit", "food"], on: table, { strawberry($0) }),
+            picture(["crab"], on: sand, { crab($0) }),
             beach(),
-            picture(["boat", "toy"], on: table, boat, isVideo: true),
+            picture(["boat", "toy"], on: table, { boat($0) }, isVideo: true),
         ].compactMap { $0 }
     }
 
