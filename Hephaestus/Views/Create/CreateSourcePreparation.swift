@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreImage
 import CoreMedia
 import CoreVideo
+import ImageIO
 import CoreTransferable
 import UIKit
 import UniformTypeIdentifiers
@@ -103,14 +104,15 @@ nonisolated enum VideoKeyframePicker {
         return drawn ? (pixels, w, h) : nil
     }
 
-    /// The sharpest frame of the video at `url`, upright, at most 1600 px.
-    static func pickFrame(from url: URL) async throws -> CGImage? {
+    /// The sharpest frame of the video at `url`, upright and bounded, and
+    /// one from near each end, which help say what the video shows.
+    static func pickFrames(from url: URL) async throws -> (best: CGImage, others: [CGImage])? {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else { return nil }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 1600, height: 1600)
+        generator.maximumSize = CGSize(width: CreateSourceImage.maxEdge, height: CreateSourceImage.maxEdge)
         let tolerance = CMTime(seconds: 0.1, preferredTimescale: 600)
         generator.requestedTimeToleranceBefore = tolerance
         generator.requestedTimeToleranceAfter = tolerance
@@ -130,7 +132,8 @@ nonisolated enum VideoKeyframePicker {
             }
         }
         guard let best = bestIndex(scores: scores) else { return nil }
-        return frames[best]
+        let ends = [frames.count / 5, frames.count * 4 / 5].filter { $0 != best && frames.indices.contains($0) }
+        return (frames[best], ends.map { frames[$0] })
     }
 }
 
@@ -177,20 +180,28 @@ nonisolated struct MaskStats: Equatable {
     }
 }
 
-/// The creator's subject lifted out of a photo, on plain white, cropped
-/// with a margin. White keeps the server's own background removal simple
-/// and the subject's outline intact; nothing but this still is uploaded.
-struct SubjectCutout {
+/// The creator's subject lifted out of a photo, see-through around it and
+/// cropped with a margin. Nothing but this still is uploaded.
+nonisolated struct SubjectCutout {
     var image: UIImage
-    var jpeg: Data
     var subjectFraction: Double
+
+    /// The longest side a cutout is sent at: the generator draws no bigger.
+    static let maxEdge: CGFloat = 512
+
+    /// For a backend that keeps the outline as it is.
+    var png: Data? { CreateSourceImage.redraw(image, maxEdge: Self.maxEdge, onWhite: false).pngData() }
+
+    /// On plain white, which keeps an older backend's own background
+    /// removal simple.
+    var jpeg: Data? { CreateSourceImage.redraw(image, maxEdge: Self.maxEdge, onWhite: true).jpegData(compressionQuality: 0.9) }
 }
 
 nonisolated enum SubjectLifter {
     /// Lifts the foreground subject with Vision. Returns nil when there is
     /// no subject, when the policy says it would not help, or when the
     /// device cannot run subject lifting (for example the simulator).
-    static func lift(from image: CGImage) -> (image: CGImage, jpeg: Data, fraction: Double)? {
+    static func lift(from image: CGImage) -> (image: CGImage, fraction: Double)? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
         do {
@@ -208,10 +219,10 @@ nonisolated enum SubjectLifter {
 
         let source = CIImage(cgImage: image)
         let extent = source.extent
-        let white = CIImage(color: .white).cropped(to: extent)
+        let clear = CIImage(color: .clear).cropped(to: extent)
         let maskImage = CIImage(cvPixelBuffer: mask)
         let blended = source.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: white,
+            kCIInputBackgroundImageKey: clear,
             kCIInputMaskImageKey: maskImage,
         ])
         // Mask stats are top-left origin; Core Image is bottom-left.
@@ -219,10 +230,8 @@ nonisolated enum SubjectLifter {
             stats.box, in: CGRect(x: 0, y: 0, width: extent.width, height: extent.height))
         let ciCrop = CGRect(x: crop.minX, y: extent.height - crop.maxY, width: crop.width, height: crop.height)
         let context = CIContext()
-        guard let out = context.createCGImage(blended, from: ciCrop),
-              let jpeg = UIImage(cgImage: out).jpegData(compressionQuality: 0.9)
-        else { return nil }
-        return (out, jpeg, stats.fraction)
+        guard let out = context.createCGImage(blended, from: ciCrop) else { return nil }
+        return (out, stats.fraction)
     }
 
     private static func measure(_ buffer: CVPixelBuffer) -> MaskStats? {
@@ -246,23 +255,68 @@ nonisolated enum SubjectLifter {
     }
 }
 
-/// Upright, bounded copy of a picked picture, ready for Vision and upload.
-enum CreateSourceImage {
-    static let maxEdge: CGFloat = 2048
+/// Upright, bounded copies of a picked picture.
+nonisolated enum CreateSourceImage {
+    /// The longest side kept of a picture, and the longest one sent. Up to
+    /// ten travel in one request, and the generator scales them down on
+    /// arrival anyway.
+    static let maxEdge: CGFloat = 1280
+    /// The longest side shown on Create.
+    static let previewEdge: CGFloat = 480
 
-    static func upright(_ image: UIImage, maxEdge: CGFloat = maxEdge) -> CGImage? {
-        let size = image.size
-        guard size.width > 0, size.height > 0 else { return nil }
-        let scale = min(1, maxEdge / max(size.width, size.height))
-        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    /// Decodes no more of a photo than is kept: a full-size one takes about
+    /// fifty megabytes of memory, and a creator can add ten.
+    static func load(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+        ]
+        guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        // A see-through drawing goes on white, not black.
+        return redraw(UIImage(cgImage: small), maxEdge: maxEdge, onWhite: true).cgImage
+    }
+
+    static func redraw(_ image: UIImage, maxEdge: CGFloat, onWhite: Bool) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let scale = min(1, maxEdge / max(pixels.width, pixels.height, 1))
+        let target = CGSize(width: max(1, (pixels.width * scale).rounded()),
+                            height: max(1, (pixels.height * scale).rounded()))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        format.opaque = true
-        let rendered = UIGraphicsImageRenderer(size: target, format: format).image { _ in
-            UIColor.white.setFill()
-            UIRectFill(CGRect(origin: .zero, size: target))
+        format.opaque = onWhite
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            if onWhite {
+                UIColor.white.setFill()
+                UIRectFill(CGRect(origin: .zero, size: target))
+            }
             image.draw(in: CGRect(origin: .zero, size: target))
         }
-        return rendered.cgImage
+    }
+}
+
+/// Everything Create keeps of one picked photo or video, made on the
+/// device and away from the main thread.
+nonisolated struct PreparedSource: Sendable {
+    var jpeg: Data
+    var preview: CGImage
+    var cutout: CGImage?
+    var cutoutFraction = 0.0
+    var signals: CreateAssetSignals
+
+    /// `others` are more frames of the same video.
+    static func make(from still: CGImage, others: [CGImage] = []) -> PreparedSource? {
+        let whole = UIImage(cgImage: still)
+        guard let jpeg = whole.jpegData(compressionQuality: 0.85),
+              let preview = CreateSourceImage.redraw(whole, maxEdge: CreateSourceImage.previewEdge, onWhite: true).cgImage
+        else { return nil }
+        let lifted = SubjectLifter.lift(from: still)
+        let cutout = lifted.flatMap {
+            CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: false).cgImage
+        }
+        return PreparedSource(
+            jpeg: jpeg, preview: preview, cutout: cutout, cutoutFraction: lifted?.fraction ?? 0,
+            signals: CreateAssetReader.read(still, others: others, hasSubject: cutout != nil))
     }
 }

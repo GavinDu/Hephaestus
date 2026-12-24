@@ -1,9 +1,10 @@
 import XCTest
 
-/// Create a game from the creator's own pictures and story, end to end on
-/// the local fake backend (the real generator, with no paid model). The
-/// pictures are two drawings the app makes for this test; everything after
-/// picking them is the real flow. Screenshots are kept for review.
+/// Create on its one page, from the creator's own photos and a video, end
+/// to end on the local fake backend (the real generator, with no paid
+/// model). The pictures are drawings the app makes for this test, labeled
+/// as Vision would; everything after picking them is the real flow.
+/// Screenshots are kept for review.
 final class CreateContentSmokeTests: XCTestCase {
     private var app: XCUIApplication?
 
@@ -13,135 +14,207 @@ final class CreateContentSmokeTests: XCTestCase {
 
     override func tearDownWithError() throws {
         if let run = testRun, run.totalFailureCount > 0, let app {
-            keep(app, "create-content-on-failure")
+            keepCreateShot("create-content-on-failure", app)
         }
         app = nil
         try super.tearDownWithError()
     }
 
-    private func keep(_ app: XCUIApplication, _ name: String) {
+    /// Seven pictures become an adventure with a part for each. Changing a
+    /// part keeps the rest, nothing is sent before permission, and the game
+    /// that opens is the one on the page.
+    @MainActor
+    func testPhotosAndAVideoBecomeTheRecommendedGame() throws {
+        let app = XCUIApplication.hephaestus(signedInAs: "fake-mika")
+        self.app = app
+        app.launchArguments += ["--ui-test-create-entry", "--ui-test-create-sample-pictures"]
+        app.openCreatePage()
+
+        XCTAssertEqual(app.staticTexts["create.media.count"].firstMatch.label, "7 of 10")
+        let preview = app.descendants(matching: .any)["create.preview"].firstMatch
+        XCTAssertTrue(preview.label.contains("Adventure") && preview.label.contains("You are picture 1"), preview.label)
+        XCTAssertTrue(app.staticTexts["create.reason"].firstMatch.label.contains("7 pictures are enough"),
+                      app.staticTexts["create.reason"].firstMatch.label)
+        XCTAssertEqual(app.buttons["create.picture.1"].firstMatch.value as? String, "Hero")
+        XCTAssertEqual(app.buttons["create.picture.6"].firstMatch.value as? String, "Place")
+        // The ready-made pictures come from the backend.
+        Thread.sleep(forTimeInterval: 2)
+        keepCreateShot("create-content-1-page", app)
+
+        // Name the cat.
+        app.tapCreate("create.picture.1")
+        let caption = app.textFields["create.picture.caption"].firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 5))
+        keepCreateShot("create-content-2-picture", app)
+        caption.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { caption.tap() }
+        caption.typeText("my cat Mochi\n")
+        app.closeCreateSheet()
+        XCTAssertTrue(preview.label.contains("You are my cat Mochi"), preview.label)
+
+        // The dog is the hero instead, and the cat finds another part.
+        app.tapCreate("create.row.hero")
+        let dog = app.buttons["create.hero.picture.2"].firstMatch
+        XCTAssertTrue(dog.waitForExistence(timeout: 5))
+        keepCreateShot("create-content-3-hero", app)
+        dog.tap()
+        XCTAssertTrue(dog.isSelected)
+        app.closeCreateSheet()
+        XCTAssertTrue(preview.label.contains("You are picture 2") && preview.label.contains("my cat Mochi"), preview.label)
+        XCTAssertTrue(app.buttons["create.reset"].firstMatch.exists)
+
+        app.tapCreate("create.row.catch")
+        XCTAssertTrue(app.buttons["create.goodie.picture.3"].firstMatch.waitForExistence(timeout: 5))
+        keepCreateShot("create-content-4-collect", app)
+        app.closeCreateSheet()
+        keepCreateShot("create-content-5-choices", app)
+
+        // Nothing is uploaded without permission.
+        app.buttons["create.make"].firstMatch.tap()
+        let agree = app.buttons["create.sourceConsent"].firstMatch
+        XCTAssertTrue(agree.waitForExistence(timeout: 5), "Pictures are only sent after the creator agrees.")
+        keepCreateShot("create-content-6-permission", app)
+        agree.tap()
+        app.playNewCreateGame(shot: "create-content-7-game", in: self)
+    }
+
+    /// The pictures come back in reach after changing the way to play, each
+    /// still with something to do, and one of them can be taken out.
+    @MainActor
+    func testEveryPictureKeepsAPartInAnotherGame() throws {
+        let app = XCUIApplication.hephaestus(signedInAs: "fake-mika")
+        self.app = app
+        app.launchArguments += ["--ui-test-create-entry", "--ui-test-create-sample-pictures"]
+        app.openCreatePage()
+
+        app.pickCreate("dodge", of: "play")
+        app.pickCreate("sticker", of: "style")
+        for number in 1...7 {
+            let picture = app.buttons["create.picture.\(number)"].firstMatch
+            XCTAssertFalse((picture.value as? String ?? "").isEmpty, "Picture \(number) should have a part.")
+        }
+        app.tapCreate("create.picture.7")
+        let remove = app.buttons["create.picture.remove"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !remove.isHittable { app.swipeUp() }
+        remove.tap()
+        let count = app.staticTexts["create.media.count"].firstMatch
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "6 of 10"), object: count)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        keepCreateShot("create-content-8-sticker", app)
+
+        app.buttons["create.make"].firstMatch.tap()
+        let agree = app.buttons["create.sourceConsent"].firstMatch
+        XCTAssertTrue(agree.waitForExistence(timeout: 5))
+        agree.tap()
+        app.playNewCreateGame(shot: "create-content-9-sticker-game", in: self)
+    }
+}
+
+/// What the Create tests share.
+extension XCTestCase {
+    func keepCreateShot(_ name: String, _ app: XCUIApplication) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
     }
+}
 
-    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
-        app.descendants(matching: .any)[id].firstMatch
-    }
-
+extension XCUIApplication {
+    /// Opens Create with its recommended game showing.
     @MainActor
-    private func openCreate(_ app: XCUIApplication) {
-        app.launch()
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            let tab = app.tabBars.buttons["Create"].firstMatch
-            XCTAssertTrue(tab.waitForExistence(timeout: 20))
-            tab.tap()
+    func openCreatePage() {
+        func open() {
+            launch()
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                let tab = tabBars.buttons["Create"].firstMatch
+                XCTAssertTrue(tab.waitForExistence(timeout: 20))
+                tab.tap()
+            }
         }
+        open()
+        // The first request on a freshly booted simulator can fail.
+        let row = buttons["create.row.play"].firstMatch
+        for attempt in 1...2 where !row.waitForExistence(timeout: 25) {
+            print("CREATE: no recommended game yet, reopening (attempt \(attempt))")
+            terminate()
+            open()
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 25), "Create should recommend a whole game.")
     }
 
-    /// Scrolls the form in short drags along its left edge, clear of the
-    /// fields, until the element sits between the title and the tab bar.
+    /// Brings a line or picture on the page clear of the bars at both ends,
+    /// and taps its middle. Where it is on screen decides whether it is in
+    /// reach: the page scrolls behind the Make bar, and XCTest calls a view
+    /// under it hittable.
     @MainActor
-    private func reveal(_ app: XCUIApplication, _ target: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(target) is missing", file: file, line: line)
-        let window = app.windows.firstMatch
-        let tabBar = app.tabBars.firstMatch
-        let bottom = (UIDevice.current.userInterfaceIdiom == .phone && tabBar.exists
-                      ? tabBar.frame.minY : window.frame.maxY) - 24
-        let top = window.frame.minY + 110
-        for _ in 0..<20 {
+    func tapCreate(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let target = buttons[id].firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 5), "\(id) should be on the page.", file: file, line: line)
+        let page = scrollViews["create.pick.root"].firstMatch
+        let bottom = buttons["create.make"].firstMatch.frame.minY - 14
+        let top = max(page.frame.minY, navigationBars.firstMatch.exists ? navigationBars.firstMatch.frame.maxY : 0) + 4
+        for _ in 0..<16 {
             let frame = target.frame
-            if frame.minY >= top && frame.maxY <= bottom && target.isHittable { return }
+            if frame.minY >= top && frame.maxY <= bottom { break }
             let up = frame.maxY > bottom
-            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.6 : 0.35))
-            let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.35 : 0.6))
-            start.press(forDuration: 0.05, thenDragTo: end)
+            let from = page.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.62 : 0.42))
+            let to = page.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.42 : 0.62))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        XCTAssertTrue(target.isHittable, "Could not scroll to \(target)", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(target.frame.height, 43.5, "\(id) should be big enough to tap.", file: file, line: line)
+        XCTAssertTrue(target.frame.minY >= top && target.frame.maxY <= bottom,
+                      "\(id) should come into view: \(target.frame)", file: file, line: line)
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     @MainActor
-    private func type(_ app: XCUIApplication, _ id: String, _ text: String) {
-        let field = element(app, id)
-        reveal(app, field)
-        field.tap()
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
-        // Return is Done in every field here, so the keyboard goes away.
-        field.typeText(text + "\n")
-        let gone = Date().addingTimeInterval(5)
-        while app.keyboards.firstMatch.exists && Date() < gone { Thread.sleep(forTimeInterval: 0.2) }
+    func closeCreateSheet() {
+        let done = buttons["create.sheet.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done should close the sheet.")
     }
 
+    /// Opens a line, picks one answer, and is back on the page.
     @MainActor
-    func testOwnPicturesAndStoryBecomeAPlayableGame() throws {
-        let app = XCUIApplication.hephaestus()
-        self.app = app
-        app.launchArguments += ["--ui-test-create-entry", "--ui-test-create-sample-pictures"]
-        openCreate(app)
-
-        // The first request on a freshly booted simulator can fail, and
-        // Create then stays as it was without kits; open it again.
-        let firstCaption = element(app, "create.picture.1.caption")
-        for attempt in 1...2 where !firstCaption.waitForExistence(timeout: 25) {
-            print("CREATE: content kits not offered yet, reopening (attempt \(attempt))")
-            app.terminate()
-            openCreate(app)
+    func pickCreate(_ answer: String, of question: String, shot: String? = nil, in test: XCTestCase? = nil) {
+        tapCreate("create.row.\(question)")
+        let names = ["pack": "world", "style": "look"]
+        let choice = buttons["create.\(names[question] ?? question).\(answer)"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(answer) should be offered for \(question).")
+        if let shot, let test {
+            Thread.sleep(forTimeInterval: 2)
+            test.keepCreateShot(shot, self)
         }
-        XCTAssertTrue(firstCaption.waitForExistence(timeout: 25),
-                      "A backend that reads content kits should offer picture names, roles and a story.")
-        XCTAssertTrue(element(app, "create.picture.2.caption").exists)
-        keep(app, "create-content-pictures")
+        for _ in 0..<4 where !choice.isHittable { swipeUp() }
+        choice.tap()
+        XCTAssertTrue(buttons["create.sheet.done"].firstMatch.waitForNonExistence(timeout: 5),
+                      "One answer is all it takes to be back at the game.")
+        let row = buttons["create.row.\(question)"].firstMatch
+        XCTAssertTrue((row.value as? String ?? "").contains("changed by you"), "\(question): \(String(describing: row.value))")
+    }
 
-        type(app, "create.picture.1.caption", "my orange cat")
-        let role = element(app, "create.picture.1.role")
-        reveal(app, role)
-        XCTAssertGreaterThanOrEqual(role.frame.height, 43.5)
-        role.tap()
-        let hero = app.buttons["Hero"].firstMatch
-        XCTAssertTrue(hero.waitForExistence(timeout: 5))
-        hero.tap()
-
-        let story = element(app, "create.story")
-        reveal(app, story)
-        story.tap()
-        let addBeat = element(app, "create.story.addBeat")
-        // With a picture in the game nobody is asked to name a hero.
-        XCTAssertTrue(addBeat.waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, "create.story.hero").exists)
-        reveal(app, addBeat)
-        addBeat.tap()
-        type(app, "create.story.beat.1", "The cat wakes up hungry.")
-        reveal(app, addBeat)
-        addBeat.tap()
-        type(app, "create.story.beat.2", "Breakfast at last.")
-        reveal(app, element(app, "create.story.addNote"))
-        keep(app, "create-content-story")
-
-        // Nothing is uploaded without consent, however much is filled in.
-        let make = app.buttons["create.make"].firstMatch
-        XCTAssertTrue(make.exists && !make.isEnabled, "Make must wait for upload permission.")
-        let consent = app.switches["create.sourceConsent"].firstMatch
-        reveal(app, consent)
-        consent.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        if consent.value as? String != "1" { consent.switches.firstMatch.tap() }
-        XCTAssertEqual(consent.value as? String, "1")
-
-        reveal(app, make)
-        XCTAssertTrue(make.isEnabled)
-        keep(app, "create-content-ready")
-        make.tap()
-
-        // The finished game opens to play by itself.
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 90),
-                      "The kit should become a game that opens to play.")
-        let loading = app.staticTexts["player.loading"].firstMatch
+    /// Waits until the new game is on screen, and starts it, so the picture
+    /// shows it being played.
+    @MainActor
+    func playNewCreateGame(shot: String, in test: XCTestCase) {
+        XCTAssertTrue(webViews.firstMatch.waitForExistence(timeout: 90),
+                      "It should become a game that opens to play.")
+        let loading = staticTexts["player.loading"].firstMatch
         let deadline = Date().addingTimeInterval(60)
         while loading.exists && Date() < deadline { Thread.sleep(forTimeInterval: 1) }
-        XCTAssertFalse(app.buttons["player.retry"].exists, "The new game should load without an error.")
+        XCTAssertFalse(buttons["player.retry"].exists, "The new game should load without an error.")
         Thread.sleep(forTimeInterval: 2)
-        keep(app, "create-content-game")
-        app.buttons["player.done"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["create.done.title"].waitForExistence(timeout: 15))
+        test.keepCreateShot("\(shot)-start", self)
+        let web = webViews.firstMatch
+        let start = web.buttons["▶ Start"].firstMatch
+        if start.exists { start.tap() }
+        else { web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        Thread.sleep(forTimeInterval: 3)
+        test.keepCreateShot(shot, self)
+        buttons["player.done"].firstMatch.tap()
+        XCTAssertTrue(staticTexts["create.done.title"].waitForExistence(timeout: 15))
     }
 }

@@ -1,19 +1,42 @@
 import Foundation
 import UIKit
 
-/// What a creator's picture does in the game. Leaving it unset lets the
-/// generator decide; a chosen role is always kept.
+/// What a creator's picture does in the game.
 enum CreateContentRole: String, CaseIterable, Identifiable {
-    case hero, goodie, hazard, scenery
+    case hero, friend, goodie, hazard, place, scenery
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .hero: "Hero"
-        case .goodie: "Something to catch"
-        case .hazard: "Something to dodge"
-        case .scenery: "Scenery"
+        case .friend: "Friend"
+        case .goodie: "Collect"
+        case .hazard: "Avoid"
+        case .place: "Place"
+        case .scenery: "Looks on"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .hero: "The one you play as"
+        case .friend: "Someone to meet on the way"
+        case .goodie: "Something to collect"
+        case .hazard: "Something that gets in the way"
+        case .place: "The game happens here"
+        case .scenery: "Stands in the scene"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .hero: "person.fill"
+        case .friend: "hand.wave.fill"
+        case .goodie: "basket.fill"
+        case .hazard: "exclamationmark.triangle.fill"
+        case .place: "mountain.2.fill"
+        case .scenery: "eyes"
         }
     }
 }
@@ -33,24 +56,40 @@ struct CreatePicture: Identifiable {
     /// The upright, bounded still of the picked photo, or a video's frame.
     var data: Data
     var preview: UIImage
-    /// How the still was made ("Using the sharpest frame from your video.").
-    var sourceNote: String?
+    var isVideo = false
     var cutout: SubjectCutout?
     var usesCutout = true
     /// Who or what it is ("my cat Mochi").
     var caption = ""
+    /// The role the creator chose. Left open, the recommendation decides.
     var role: CreateContentRole?
+    var signals = CreateAssetSignals()
 
-    /// The still that is uploaded: the lifted subject when the creator
-    /// keeps it, otherwise the whole picture.
-    var uploadData: Data {
-        if usesCutout, let cutout { return cutout.jpeg }
-        return data
+    /// The subject alone, when the creator keeps it that way. A place is
+    /// always the whole picture.
+    func shownCutout(as role: CreateContentRole?) -> SubjectCutout? {
+        usesCutout && role != .place ? cutout : nil
     }
 
-    var uploadPreview: UIImage {
-        if usesCutout, let cutout { return cutout.image }
-        return preview
+    /// What is uploaded, and nothing else of the photo or video is.
+    func upload(as role: CreateContentRole?, keepsCutouts: Bool) -> BackendAPI.ContentAsset.Image {
+        if let cutout = shownCutout(as: role) {
+            if keepsCutouts, let png = cutout.png { return .init(cutout: png) }
+            if let jpeg = cutout.jpeg { return .init(jpeg: jpeg) }
+        }
+        return .init(jpeg: data)
+    }
+
+    func shownImage(as role: CreateContentRole?) -> UIImage { shownCutout(as: role)?.image ?? preview }
+}
+
+extension CreatePicture {
+    init?(_ source: PreparedSource, isVideo: Bool) {
+        self.init(data: source.jpeg, preview: UIImage(cgImage: source.preview), isVideo: isVideo,
+                  cutout: source.cutout.map {
+                      SubjectCutout(image: UIImage(cgImage: $0), subjectFraction: source.cutoutFraction)
+                  },
+                  signals: source.signals)
     }
 }
 
@@ -66,7 +105,7 @@ struct CreateStoryBeat: Identifiable, Equatable {
 
 /// Everything a creator can write about their game besides the idea line.
 struct CreateStoryDraft: Equatable {
-    /// Only asked for (and sent) when no picture can be the hero.
+    /// Only asked for (and sent) when no picture is in the game.
     var heroName = ""
     var notes: [CreateNote] = []
     var beats: [CreateStoryBeat] = []
@@ -75,12 +114,12 @@ struct CreateStoryDraft: Equatable {
 }
 
 /// When Create sends the creator's own pieces as a content kit, and what a
-/// kit may hold. The limits match the backend's POST /v1/games `content`
+/// kit may hold besides pictures (`TemplateCatalog.Limits` has those). The
+/// limits match the backend's POST /v1/games `content`
 /// (docs/CONTENT_TO_GAME.md in html5-game-generator).
 enum CreateContentPolicy {
-    static let maxPictures = 4
-    /// Four pictures and two notes fill the backend's six pieces, so a
-    /// creator can never build a kit that is refused for its size.
+    /// The backend takes two more pieces than pictures, so a creator can
+    /// never build a kit that is refused for its size.
     static let maxNotes = 2
     static let maxBeats = 6
     static let maxCaption = 80
@@ -88,10 +127,6 @@ enum CreateContentPolicy {
     static let maxNote = 280
     static let maxBeat = 120
     static let maxTitle = 60
-    static let maxGoodies = 3
-    static let maxHazards = 2
-
-    static let heroNeededMessage = "Say who your hero is, or add a picture, to use your story."
 
     /// Clamp typed or pasted text. The backend counts Unicode scalars, so
     /// an emoji made of several counts as several.
@@ -115,64 +150,38 @@ enum CreateContentPolicy {
             .joined(separator: " ")
     }
 
+    /// Whether the creator wrote anything besides the game's name, which
+    /// any game can have.
     static func hasStory(_ draft: CreateStoryDraft, hasPictures: Bool) -> Bool {
         (!hasPictures && !cleaned(draft.heroName).isEmpty) ||
             draft.notes.contains { !cleaned($0.text).isEmpty } ||
             draft.beats.contains { !cleaned($0.text).isEmpty } ||
-            !cleaned(draft.title).isEmpty || draft.mood != nil
+            draft.mood != nil
     }
 
-    /// One plain picture, or an idea alone, is made the way it always was.
-    /// Anything more (a second picture, a name or role for a picture, or
-    /// any of the story) goes as a kit, so none of it is lost.
+    /// Pictures and a story go as a kit, so none of it is lost. An idea or
+    /// a few picks need none.
     static func usesKit(pictures: [CreatePicture], draft: CreateStoryDraft) -> Bool {
-        pictures.count > 1 ||
-            pictures.contains { $0.role != nil || !cleaned($0.caption).isEmpty } ||
-            hasStory(draft, hasPictures: !pictures.isEmpty)
+        !pictures.isEmpty || hasStory(draft, hasPictures: false)
     }
 
-    /// What is still missing before a kit can be sent, in plain words.
-    static func problem(hasPictures: Bool, draft: CreateStoryDraft) -> String? {
-        !hasPictures && cleaned(draft.heroName).isEmpty ? heroNeededMessage : nil
-    }
-
-    /// A game has one hero, up to three things to catch and two to dodge.
-    /// Hero can always be picked: it moves from the picture that had it.
-    static func canPick(_ role: CreateContentRole, for id: UUID, in pictures: [CreatePicture]) -> Bool {
-        let others = pictures.filter { $0.id != id && $0.role == role }.count
-        switch role {
-        case .hero, .scenery: return true
-        case .goodie: return others < maxGoodies
-        case .hazard: return others < maxHazards
-        }
-    }
-
-    static func setRole(_ role: CreateContentRole?, for id: UUID, in pictures: inout [CreatePicture]) {
-        guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
-        if let role, !canPick(role, for: id, in: pictures) { return }
-        if role == .hero {
-            for other in pictures.indices where pictures[other].role == .hero {
-                pictures[other].role = nil
-            }
-        }
-        pictures[index].role = role
-    }
-
-    /// The request's kit. Blank notes and beats are left out; everything
-    /// else is sent as written, in order.
-    static func kit(pictures: [CreatePicture], draft: CreateStoryDraft) -> BackendAPI.ContentKit {
-        var assets: [BackendAPI.ContentAsset] = []
-        for picture in pictures.prefix(maxPictures) {
+    /// The request's kit, with every picture in the role Create showed it
+    /// in. Blank notes and beats are left out; everything else is sent as
+    /// written, in order. `hero` is who plays when no picture is there and
+    /// the creator named nobody.
+    static func kit(pictures: [CreatePicture], roles: [UUID: CreateContentRole], draft: CreateStoryDraft,
+                    hero: String, keepsCutouts: Bool) -> BackendAPI.ContentKit {
+        var assets = pictures.map { picture in
+            let role = roles[picture.id] ?? picture.role
             let caption = bounded(cleaned(picture.caption), max: maxCaption)
-            assets.append(BackendAPI.ContentAsset(
-                image: BackendAPI.ContentAsset.Image(
-                    jpeg: CreateSourceImage.kitJPEG(picture.uploadData)),
+            return BackendAPI.ContentAsset(
+                image: picture.upload(as: role, keepsCutouts: keepsCutouts),
                 caption: caption.isEmpty ? nil : caption,
-                role: picture.role?.rawValue))
+                role: role?.rawValue)
         }
-        let hero = bounded(cleaned(draft.heroName), max: maxHeroName)
-        if pictures.isEmpty, !hero.isEmpty {
-            assets.append(BackendAPI.ContentAsset(text: hero, role: CreateContentRole.hero.rawValue))
+        if pictures.isEmpty {
+            let named = bounded(cleaned(draft.heroName), max: maxHeroName)
+            assets.append(BackendAPI.ContentAsset(text: named.isEmpty ? hero : named, role: CreateContentRole.hero.rawValue))
         }
         for note in draft.notes.prefix(maxNotes) {
             let text = bounded(cleaned(note.text), max: maxNote)
@@ -191,29 +200,13 @@ enum CreateContentPolicy {
 
     /// The story section's label: what is in it, so it reads right closed.
     static func storySummary(_ draft: CreateStoryDraft, hasPictures: Bool) -> String {
-        guard hasStory(draft, hasPictures: hasPictures) else { return "Your story (optional)" }
+        guard hasStory(draft, hasPictures: hasPictures) else { return "Add your own" }
         let notes = draft.notes.filter { !cleaned($0.text).isEmpty }.count
         let beats = draft.beats.filter { !cleaned($0.text).isEmpty }.count
         var parts: [String] = []
         if beats > 0 { parts.append(beats == 1 ? "1 story beat" : "\(beats) story beats") }
         if notes > 0 { parts.append(notes == 1 ? "1 note" : "\(notes) notes") }
-        return parts.isEmpty ? "Your story" : "Your story: " + parts.joined(separator: ", ")
-    }
-}
-
-/// Whether the backend can make a game from a content kit. An older one
-/// ignores the field, which would silently drop the creator's pictures and
-/// story, so Create offers them only once the backend has shown it reads it.
-enum ContentKitSupport: Equatable {
-    case unknown, supported, unsupported
-
-    /// Reads the reply to an empty kit. It can never make a game: a backend
-    /// that reads kits refuses it as `invalid_content`, and an older one
-    /// refuses a request with nothing to make a game from.
-    static func from(status: Int, body: Data) -> ContentKitSupport {
-        if ContentKitRejection.from(status: status, body: body) == .contentRefused { return .supported }
-        // Signed out, throttled or broken says nothing about kits.
-        return status == 400 ? .unsupported : .unknown
+        return parts.isEmpty ? "Added" : parts.joined(separator: ", ")
     }
 }
 
@@ -247,20 +240,5 @@ enum ContentKitRejection: Error, Equatable {
         case .titleRefused:
             "That name can't be used for a game. Change it and try again."
         }
-    }
-}
-
-extension CreateSourceImage {
-    /// The longest side of a picture sent in a kit. Up to four travel in
-    /// one request, and the generator scales them down on arrival anyway.
-    static let kitMaxEdge: CGFloat = 1280
-
-    static func kitJPEG(_ data: Data) -> Data {
-        guard let image = UIImage(data: data),
-              max(image.size.width * image.scale, image.size.height * image.scale) > kitMaxEdge,
-              let small = upright(image, maxEdge: kitMaxEdge),
-              let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.85)
-        else { return data }
-        return jpeg
     }
 }

@@ -1,10 +1,11 @@
 import CoreGraphics
 import Foundation
 import Testing
+import UIKit
 import UniformTypeIdentifiers
 @testable import Hephaestus
 
-/// GET /v1/genres and the creator's picks on POST /v1/games.
+/// GET /v1/genres, which names the ways to play and looks on a remix.
 @MainActor
 struct CreateGenreStylePickerTests {
     // Shape produced by the Go backend's GET /v1/genres.
@@ -41,48 +42,9 @@ struct CreateGenreStylePickerTests {
         #expect(c.styles(for: "tap").map(\.id) == ["drawn", "sticker", "neon"])
     }
 
-    @Test func pickingAGenreKeepsASuitedStyleAndOtherwiseMovesToItsBest() throws {
-        let c = try catalog()
-        var s = GenreStyleSelection()
-        s.pickStyle("sticker", in: c)
-        s.pickGenre("tap", in: c)
-        #expect(s.genreID == "tap")
-        #expect(s.styleID == "sticker")
-
-        var p = GenreStyleSelection()
-        p.pickStyle("pixel", in: c)
-        #expect(p.styleID == "pixel")
-        p.pickGenre("tap", in: c)
-        #expect(p.styleID == "drawn")
-    }
-
-    @Test func unsuitedOrUnknownPicksAreIgnored() throws {
-        let c = try catalog()
-        var s = GenreStyleSelection()
-        s.pickGenre("racing", in: c)
-        s.pickStyle("neon", in: c) // falling (the default) does not list neon
-        #expect(s.genreID == nil)
-        #expect(s.styleID == nil)
-        #expect(s.shownGenreID(in: c) == "falling")
-        #expect(s.shownStyleID(in: c) == "drawn")
-    }
-
-    @Test func nothingIsSentWithoutACatalog() throws {
-        var s = GenreStyleSelection()
-        s.pickGenre("tap", in: try catalog())
-        let picks = s.requestPicks(catalog: nil)
-        #expect(picks.genre == nil)
-        #expect(picks.style == nil)
-    }
-
-    @Test func picksGoOnTheCreateRequestAndAreOmittedWhenUnset() throws {
-        let c = try catalog()
-        var s = GenreStyleSelection()
-        s.pickGenre("tap", in: c)
-        s.pickStyle("neon", in: c)
-        let picks = s.requestPicks(catalog: c)
+    @Test func genreAndStyleAreOmittedWhenUnset() throws {
         let body = BackendAPI.CreateGameBody(
-            ingest_id: "a1", elements: [], intent: "x", genre: picks.genre, style: picks.style)
+            ingest_id: "a1", elements: [], intent: "x", genre: "tap", style: "neon")
         let json = try #require(
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
         #expect(json["genre"] as? String == "tap")
@@ -196,5 +158,43 @@ struct CreateSourcePreparationTests {
         #expect(abs(stats.fraction - 0.08) < 1e-9)
         let empty = MaskStats.measure(width: 4, height: 4) { _, _ in 0.2 }
         #expect(empty.fraction == 0)
+    }
+
+    @Test func aHugePhotoIsKeptSmallAndUpright() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 4000, height: 3000), format: format).image {
+            UIColor(red: 0.1, green: 0.3, blue: 0.9, alpha: 1).setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        }
+        let sideways = UIImage(cgImage: try #require(photo.cgImage), scale: 1, orientation: .right)
+        let loaded = try #require(CreateSourceImage.load(try #require(sideways.jpegData(compressionQuality: 0.8))))
+        #expect(loaded.width == 960 && loaded.height == 1280)
+
+        // Vision may be missing on a simulator; the rest never depends on it.
+        let prepared = try #require(PreparedSource.make(from: loaded))
+        #expect(UIImage(data: prepared.jpeg) != nil)
+        #expect(max(prepared.preview.width, prepared.preview.height) == 480)
+        let color = try #require(prepared.signals.color)
+        #expect(color.blue > 0.8 && color.red < 0.2)
+        #expect(CreatePicture(prepared, isVideo: true)?.isVideo == true)
+        #expect(CreateSourceImage.load(Data("not a picture".utf8)) == nil)
+    }
+
+    @Test func aCutoutIsSentSeeThroughOrOnWhite() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let shape = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600), format: format).image {
+            UIColor.orange.setFill()
+            $0.fill(CGRect(x: 300, y: 200, width: 300, height: 200))
+        }
+        let cutout = SubjectCutout(image: shape, subjectFraction: 0.1)
+        let png = try #require(cutout.png), jpeg = try #require(cutout.jpeg)
+        #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]) && jpeg.starts(with: [0xFF, 0xD8]))
+        let small = try #require(UIImage(data: png)?.cgImage)
+        #expect(small.width == 512 && small.height == 341)
+        let white = try #require(UIImage(data: jpeg)?.cgImage.flatMap(CreateAssetReader.averageColor))
+        #expect(white.red > 0.9 && white.blue > 0.8)
     }
 }

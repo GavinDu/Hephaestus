@@ -33,7 +33,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Pictures added on Create. A video stays on the device; only one still from it is sent. -->
+		<!-- Up to ten pictures added on Create, sent when the person makes a game. They show in it, a picture of a place as its background. A video stays on the device; only one still from it is sent. What the pictures show is read on the device to suggest a game, and is not sent. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
