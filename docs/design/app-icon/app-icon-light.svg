@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="fire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFC24D"/><stop offset="0.45" stop-color="#FF7A4D"/><stop offset="1" stop-color="#F542BD"/></linearGradient>
+<linearGradient id="fireU" gradientUnits="userSpaceOnUse" x1="512" y1="112" x2="512" y2="900"><stop offset="0" stop-color="#FFD05A"/><stop offset="0.42" stop-color="#FF8A4A"/><stop offset="1" stop-color="#F542BD"/></linearGradient>
+<linearGradient id="core" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF6DC"/><stop offset="1" stop-color="#FFD98A"/></linearGradient>
+<radialGradient id="night" cx="0.5" cy="0.42" r="0.75"><stop offset="0" stop-color="#3A2390"/><stop offset="0.6" stop-color="#1D1148"/><stop offset="1" stop-color="#0E0920"/></radialGradient>
+<linearGradient id="violet" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#9A66FF"/><stop offset="1" stop-color="#4326B0"/></linearGradient>
+<linearGradient id="card" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB34A"/><stop offset="1" stop-color="#F542BD"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#violet)"/><g transform="translate(512 512) scale(.94) translate(-512 -506)"><path d="M 470 112 C 452 262 262 330 226 548 C 196 738 330 900 512 900 C 694 900 828 744 800 566 C 786 478 742 420 716 340 C 694 404 660 436 612 440 C 610 312 566 188 470 112 Z" fill="url(#fireU)" stroke="url(#fireU)" stroke-width="36" stroke-linejoin="round" />
+  <ellipse cx="410" cy="620" rx="46" ry="62" fill="#1A1040"/><ellipse cx="614" cy="620" rx="46" ry="62" fill="#1A1040"/>
+  <circle cx="426" cy="594" r="17" fill="#fff"/><circle cx="630" cy="594" r="17" fill="#fff"/>
+  <path d="M 452 728 Q 512 790 572 728" fill="none" stroke="#1A1040" stroke-width="32" stroke-linecap="round"/></g></svg>
