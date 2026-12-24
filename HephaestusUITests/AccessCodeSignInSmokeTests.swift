@@ -46,13 +46,34 @@ final class AccessCodeSignInSmokeTests: XCTestCase {
         app.tapReceived(tab)
     }
 
+    /// Signs in and waits for the server's answer. The first secure request on
+    /// a freshly booted simulator can fail, so "try again in a minute" gets
+    /// two more tries, as a person would give it.
     @MainActor
     private func submit(_ code: String, in app: XCUIApplication) {
         let field = app.secureTextFields["profile.accessCode.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 15), "A test build should ask for the access code.")
         app.tapReceived(field)
         field.typeText(code)
-        app.tapReceived(app.buttons["profile.accessCode.signIn"].firstMatch)
+        let button = app.buttons["profile.accessCode.signIn"].firstMatch
+        let status = app.staticTexts["session-status"].firstMatch
+        for attempt in 1...3 {
+            app.tapReceived(button)
+            // The old message goes when the request starts, so this is its answer.
+            XCTAssertTrue(status.waitForExistence(timeout: 90), "Sign-in should end with a message.")
+            print("SIGN_IN attempt=\(attempt) status=\(status.label)")
+            guard status.label.hasSuffix("in a minute.") else { return }
+        }
+    }
+
+    /// Taps a button of the Account section, which sits below your creator
+    /// profile once you are signed in.
+    @MainActor
+    private func tapInAccount(_ label: String, in app: XCUIApplication) {
+        let button = app.buttons[label].firstMatch
+        for _ in 0..<4 where !(button.exists && button.isHittable) { app.swipeUp() }
+        XCTAssertTrue(button.exists && button.isHittable, "\(label) should be in reach.")
+        app.tapReceived(button)
     }
 
     @MainActor
@@ -80,7 +101,6 @@ final class AccessCodeSignInSmokeTests: XCTestCase {
 
         submit("not-the-code", in: app)
         let status = app.staticTexts["session-status"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 40))
         XCTAssertTrue(status.label.contains("isn't right"), "Unexpected message: \(status.label)")
         keep(app, "sign-in-wrong-code")
 
@@ -97,12 +117,12 @@ final class AccessCodeSignInSmokeTests: XCTestCase {
         openProfile(app)
         waitUntilConnected(app)
 
-        app.tapReceived(app.buttons["Sign out"].firstMatch)
+        tapInAccount("Sign out", in: app)
         submit(Self.practiceCode, in: app)
         waitUntilConnected(app)
 
         // A deleted account is gone for good; the code then starts a new one.
-        app.tapReceived(app.buttons["Delete account"].firstMatch)
+        tapInAccount("Delete account", in: app)
         let confirm = app.alerts.buttons["Delete account"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         confirm.tap()

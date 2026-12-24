@@ -9,7 +9,7 @@ import Security
 
 /// The random key that says which account this device is. The server derives
 /// the account from it, so whoever keeps the key keeps their games.
-enum AccessCodeDeviceKey {
+nonisolated enum AccessCodeDeviceKey {
     enum Lookup: Equatable {
         case found(String)
         case missing

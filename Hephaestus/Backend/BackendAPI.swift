@@ -945,7 +945,7 @@ final class BackendAPI: ObservableObject {
     func signInWithAccessCode(_ code: String, deviceKey: String) async throws -> AccessCodeSignInResponse {
         let req = try makeRequest("v1/auth/web", method: "POST",
                                   body: AccessCodeSignInBody(access_code: code, device_key: deviceKey))
-        return try await send(AccessCodeSignInResponse.self, req, using: feedSession) { status, data in
+        return try await send(AccessCodeSignInResponse.self, req) { status, data in
             AccessCodeRejection.from(status: status, body: data)
         }
     }
