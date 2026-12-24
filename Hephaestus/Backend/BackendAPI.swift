@@ -335,6 +335,25 @@ struct CreatorProfile: Decodable {
     var following_count: Int
     var is_following: Bool
     var is_friend: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case creator_id, display_name, avatar_url, posts, post_count
+        case follower_count, following_count, is_following, is_friend
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        creator_id = try c.decode(String.self, forKey: .creator_id)
+        display_name = try c.decodeIfPresent(String.self, forKey: .display_name)
+        avatar_url = try c.decodeIfPresent(String.self, forKey: .avatar_url)
+        // The backend sends null, not an empty list, before a first post.
+        posts = try c.decodeIfPresent([FeedGame].self, forKey: .posts) ?? []
+        post_count = try c.decode(Int.self, forKey: .post_count)
+        follower_count = try c.decode(Int.self, forKey: .follower_count)
+        following_count = try c.decode(Int.self, forKey: .following_count)
+        is_following = try c.decode(Bool.self, forKey: .is_following)
+        is_friend = try c.decode(Bool.self, forKey: .is_friend)
+    }
 }
 
 // Authenticated Creator Studio data only. Never substitute public creator posts

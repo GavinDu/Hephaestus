@@ -136,6 +136,14 @@ struct AccessCodeSignInTests {
         #expect(forgotten == 1)
     }
 
+    /// What the practice server really sends for an account without games.
+    @Test func aNewAccountsProfileLoadsWithoutPosts() throws {
+        let body = #"{"avatar_url":"","creator_id":"web:abc","display_name":"","follower_count":0,"following_count":0,"is_following":false,"is_friend":false,"post_count":0,"posts":null}"#
+        let profile = try JSONDecoder().decode(CreatorProfile.self, from: Data(body.utf8))
+        #expect(profile.creator_id == "web:abc")
+        #expect(profile.posts.isEmpty)
+    }
+
     @Test func testBuildsAskForTheCodeUnlessATestWantsTheShippingScreen() {
         #expect(ProfileSignInMethod.usesAccessCode(arguments: []))
         #expect(!ProfileSignInMethod.usesAccessCode(arguments: ["--ui-test-release-sign-in"]))
