@@ -73,9 +73,9 @@ Appeals enter the moderator report queue and do not automatically restore distri
 
 | Method | Path | Body → Response |
 |---|---|---|
-| GET | `/v1/templates` | → `{questions, plays, packs, styles}` — the short questions, their defaults and the ready-made worlds behind them |
+| GET | `/v1/templates` | → `{questions, plays, packs, styles}` — the guided questions, their defaults and the ready-made worlds behind them (`docs/GUIDED_FLOW.md` in html5-game-generator) |
 | GET | `/v1/templates/art/{style}/{pack}/{item}.png` | one ready-made picture in one look, the same bytes the game shows |
-| POST | `/v1/games` | `template: {play?, pack?, title?}` with `style`: picks alone are a whole game; `play` also goes with an idea, pictures or a content kit |
+| POST | `/v1/games` | `template: {play?, pack?, hero?, catch?[], dodge?, level?, length?, surprise?, progress?, title?}` with `style`: picks alone are a whole game; they also go with an idea, pictures or a content kit |
 
 A backend without these keeps Create as it was: the form for the creator's
 own idea, pictures and story.

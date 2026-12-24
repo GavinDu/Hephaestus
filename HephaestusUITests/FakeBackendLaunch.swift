@@ -25,7 +25,7 @@ extension XCUIApplication {
         return app
     }
 
-    /// Create opens on Quick start when the backend has the short questions,
+    /// Create opens on Quick start when the backend has the guided questions,
     /// and on the form for a creator's own idea when it does not. This goes
     /// to that form either way.
     @MainActor

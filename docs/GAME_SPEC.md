@@ -1,10 +1,10 @@
 # GameSpec v1 — the 31 standardized game factors
 
-> **Not what creators answer.** Create asks three short questions from
-> `GET /v1/templates` (how you play, where it happens, how it looks), each
+> **Not what creators answer.** Create asks the guided questions from
+> `GET /v1/templates` on five pages (play, world, cast, feel, look), each
 > with a default. Nothing in generation reads these 31 factors; the backend
 > still lists them and says for each whether it is asked, set for the
-> creator or unused (`docs/TEMPLATES.md` in html5-game-generator).
+> creator or unused (`docs/GUIDED_FLOW.md` in html5-game-generator).
 
 Every game is reduced to a GameSpec before generation. The iOS Create flow
 can render its questionnaire UI directly from `GET /v1/spec/questionnaire`;

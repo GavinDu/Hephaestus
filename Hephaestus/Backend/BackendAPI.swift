@@ -1249,12 +1249,36 @@ final class BackendAPI: ObservableObject {
         var template: TemplatePick? = nil
     }
 
-    /// Answers from `TemplateCatalog`. A way to play goes with any game; a
-    /// world with nothing of the creator's own is a whole ready-made game.
+    /// Answers from `TemplateCatalog`. They go with any game; a world with
+    /// nothing of the creator's own is a whole ready-made game.
     struct TemplatePick: Encodable, Equatable {
         var play: String? = nil
         var pack: String? = nil
         var title: String? = nil
+        var hero: String? = nil
+        var `catch`: [String]? = nil
+        var dodge: String? = nil
+        var level: String? = nil
+        var length: String? = nil
+        var surprise: String? = nil
+        var progress: String? = nil
+
+        /// The creator's answers beyond the world, look and name. What they
+        /// did not answer is left out: the backend has the same defaults.
+        init(play: String? = nil, pack: String? = nil, title: String? = nil,
+             answers: (String) -> [String] = { _ in [] }) {
+            self.play = play
+            self.pack = pack
+            self.title = title
+            hero = answers("hero").first
+            let caught = answers("catch")
+            `catch` = caught.isEmpty ? nil : caught
+            dodge = answers("dodge").first
+            level = answers("level").first
+            length = answers("length").first
+            surprise = answers("surprise").first
+            progress = answers("progress").first
+        }
     }
 
     /// A creator's own material for a game. Whatever is in it is kept, and

@@ -232,8 +232,34 @@ enum CreateGuidedPolicy {
         guard let play = selection.readyMadePlay(in: catalog),
               let pack = selection.readyMadePack(in: catalog) else { return nil }
         let name = CreateContentPolicy.bounded(CreateContentPolicy.cleaned(title), max: CreateContentPolicy.maxTitle)
-        return (BackendAPI.TemplatePick(play: play.id, pack: pack.id, title: name.isEmpty ? nil : name),
+        return (BackendAPI.TemplatePick(play: play.id, pack: pack.id, title: name.isEmpty ? nil : name,
+                                        answers: answers(selection, play: play, catalog: catalog)),
                 selection.style(for: play, in: catalog)?.id)
+    }
+
+    /// What a creator said about how their own game should play. Nothing
+    /// is sent when they left it all open, so their idea decides.
+    static func ownRequest(_ selection: TemplateSelection, catalog: TemplateCatalog) -> BackendAPI.TemplatePick? {
+        let pick = BackendAPI.TemplatePick(
+            play: selection.playID, pack: selection.packID,
+            answers: answers(selection, play: catalog.play(selection.playID), catalog: catalog))
+        return pick == BackendAPI.TemplatePick() ? nil : pick
+    }
+
+    private static func answers(
+        _ selection: TemplateSelection, play: TemplateCatalog.Play?, catalog: TemplateCatalog
+    ) -> (String) -> [String] {
+        return { id in
+            guard let question = catalog.questions.first(where: { $0.id == id }) else { return [] }
+            return selection.picked(question, play: play, in: catalog)
+        }
+    }
+
+    /// The page before or after one, among the pages the backend asks.
+    static func neighbor(of step: TemplateStep, by offset: Int, in catalog: TemplateCatalog) -> TemplateStep? {
+        let steps = catalog.steps
+        guard let at = steps.firstIndex(of: step), steps.indices.contains(at + offset) else { return nil }
+        return steps[at + offset]
     }
 }
 
@@ -292,13 +318,14 @@ struct CreateView: View {
     @State private var showsDiscardDrawingConfirmation = false
     @State private var genreCatalog: GenreCatalog?
     @State private var genreSelection = GenreStyleSelection()
-    /// The short questions, on a backend that has them.
+    /// The guided questions, on a backend that has them.
     @State private var templates: TemplateCatalog?
     /// Whether to wait for them any longer before showing the form.
     @State private var templatesDecided = false
     /// Quick start: a game from a few picks. Otherwise it is made from the
     /// creator's own idea, pictures and story.
     @State private var isGuided = false
+    @State private var guidedStep = TemplateStep.play
     @State private var guidedPicks = TemplateSelection()
     @State private var guidedTitle = ""
     @State private var ownPicks = TemplateSelection()
@@ -454,6 +481,13 @@ struct CreateView: View {
     /// game. Publishing,
     /// with the idea line, is a separate consented step after playing.
     private var pickView: some View {
+        ScrollViewReader { scroll in
+            pickPage
+                .onChange(of: guidedStep) { _, _ in scroll.scrollTo("create.top", anchor: .top) }
+        }
+    }
+
+    private var pickPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -483,19 +517,21 @@ struct CreateView: View {
                             .accessibilityIdentifier("create.myProjects")
                         }
                     }
-                    Text("Your idea. Your game.")
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(isGuided
-                         ? "Pick how it plays and where it happens, and play it right away. You choose when to publish."
-                         : acceptsKit
-                         ? "Type an idea, add your own pictures and story, and play it right away. You choose when to publish."
-                         : "Type an idea, add a picture if you like, and play it right away. You choose when to publish.")
-                        .font(.subheadline)
-                        .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // The guided pages show the game itself up here.
+                    if !isGuided {
+                        Text("Your idea. Your game.")
+                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(acceptsKit
+                             ? "Type an idea, add your own pictures and story, and play it right away. You choose when to publish."
+                             : "Type an idea, add a picture if you like, and play it right away. You choose when to publish.")
+                            .font(.subheadline)
+                            .foregroundStyle(ArcadePulseTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .id("create.top")
                 // The Projects button is now inside the header. A combined
                 // accessibility element would swallow that interactive child.
                 .accessibilityElement(children: .contain)
@@ -510,7 +546,8 @@ struct CreateView: View {
                 } else {
                     if templates != nil { modeSwitch }
                     if let templates, isGuided {
-                        TemplatePicker(catalog: templates, selection: $guidedPicks, title: $guidedTitle)
+                        TemplatePicker(catalog: templates, step: $guidedStep, selection: $guidedPicks,
+                                       title: $guidedTitle)
                     } else {
                         ownContentFields
                         ownMakeSection
@@ -536,8 +573,8 @@ struct CreateView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Every question already has an answer, so Make is always one
             // tap away, wherever the creator has scrolled to.
-            if isGuided {
-                makeButton
+            if isGuided, let templates {
+                guidedBar(templates)
                     .frame(maxWidth: horizontalSizeClass == .regular ? 760 : 520)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -545,6 +582,65 @@ struct CreateView: View {
                     .background(ArcadePulseTheme.canvas)
             }
         }
+    }
+
+    /// One page back, one page on, and Make on every page. Side by side
+    /// where they fit; large text stacks them.
+    private func guidedBar(_ catalog: TemplateCatalog) -> some View {
+        let back = CreateGuidedPolicy.neighbor(of: guidedStep, by: -1, in: catalog)
+        let next = CreateGuidedPolicy.neighbor(of: guidedStep, by: 1, in: catalog)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                if let back { backButton(back) }
+                if let next { nextButton(next) }
+                makeButton
+            }
+            VStack(spacing: 8) {
+                makeButton
+                HStack(spacing: 10) {
+                    if let back { backButton(back) }
+                    if let next { nextButton(next) }
+                }
+            }
+        }
+    }
+
+    private func backButton(_ step: TemplateStep) -> some View {
+        Button { guidedStep = step } label: {
+            Image(systemName: "chevron.left")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 50, minHeight: 50)
+                .background(ArcadePulseTheme.raisedSurface,
+                            in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Back to \(step.name)")
+        .accessibilityIdentifier("create.back")
+    }
+
+    private func nextButton(_ step: TemplateStep) -> some View {
+        Button { guidedStep = step } label: {
+            HStack(spacing: 6) {
+                Text(step.name).lineLimit(1)
+                Image(systemName: "chevron.right")
+            }
+            .font(.headline.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 50)
+            .background(ArcadePulseTheme.raisedSurface,
+                        in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius)
+                    .strokeBorder(Color.white.opacity(0.7), lineWidth: 1.5)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Next: \(step.name)")
+        .accessibilityIdentifier("create.next")
     }
 
     /// Answer a few questions, or bring your own idea, pictures and story.
@@ -1165,6 +1261,7 @@ struct CreateView: View {
         allowRemixes = true
         isPreparingSource = false
         genreSelection = GenreStyleSelection()
+        guidedStep = .play
         guidedPicks = TemplateSelection()
         guidedTitle = ""
         ownPicks = TemplateSelection()
@@ -1260,14 +1357,14 @@ struct CreateView: View {
         }
     }
 
-    /// How a creator's own game plays and looks, when they said. Leaving
-    /// both open lets their idea decide.
+    /// How a creator's own game plays and looks, when they said. What is
+    /// left open is decided by their idea.
     private var ownRequestPicks: (genre: String?, style: String?, template: BackendAPI.TemplatePick?) {
-        guard templates != nil else {
+        guard let templates else {
             let picks = genreSelection.requestPicks(catalog: genreCatalog)
             return (picks.genre, picks.style, nil)
         }
-        return (nil, ownPicks.styleID, ownPicks.playID.map { BackendAPI.TemplatePick(play: $0) })
+        return (nil, ownPicks.styleID, CreateGuidedPolicy.ownRequest(ownPicks, catalog: templates))
     }
 
     /// Quick start: the picks are the whole game. Nothing is uploaded and
