@@ -38,6 +38,13 @@ Hephaestus is the iOS app for a social platform where a playable game is a form 
 - Xcode and Swift toolchain matching `.github/workflows/ios.yml`
 - Platforms: iOS (primary), macOS, visionOS where the current targets support them
 
+## Test builds and sign-in
+
+- **Release** builds sign in with Apple. They carry the Sign in with Apple and Associated Domains capabilities, which need a paid Apple Developer team.
+- **Debug** builds carry neither, so a free (personal) team can install them on a phone from Xcode. Profile asks for the server's access code instead: `DQ_WEB_ACCESS_CODE` in the backend's deployment secrets, at least 6 characters. Share it like a password. Shared game links open in the browser rather than the app.
+- The account belongs to a random key kept in the phone's Keychain, so games stay with that phone, also after signing out or updating the app. Deleting the account in Profile deletes the key too.
+- To try the shipping sign-in on a phone, run the Release configuration with a paid team.
+
 ## Backend quick links
 
 - Production: `https://html-5-game-generator.replit.app`

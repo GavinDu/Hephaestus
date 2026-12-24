@@ -18,6 +18,7 @@ struct HephaestusApp: App {
         DevLog.shared.recordLaunch()
         #if DEBUG
         UITestTouchRecord.startIfRequested()
+        AccessCodeSignIn.clearForUITestIfRequested()
         #endif
     }
 

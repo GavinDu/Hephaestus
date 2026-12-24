@@ -624,6 +624,10 @@ struct CreateGameResponse: Codable {
 
 // MARK: - API client
 
+/// A refused request whose fixed error code the UI explains.
+protocol BackendRejection: Error {}
+extension ContentKitRejection: BackendRejection {}
+
 enum APIError: Error, LocalizedError {
     case badStatus(Int)
     case decoding(Error)
@@ -805,7 +809,7 @@ final class BackendAPI: ObservableObject {
     /// few endpoints whose fixed error codes the UI explains.
     private func send<T: Decodable>(
         _ type: T.Type, _ req: URLRequest, using transport: URLSession? = nil,
-        rejection: ((Int, Data) -> ContentKitRejection?)? = nil
+        rejection: ((Int, Data) -> (any BackendRejection)?)? = nil
     ) async throws -> T {
         let started = Date()
         do {
@@ -835,7 +839,7 @@ final class BackendAPI: ObservableObject {
             }
         } catch let err as APIError {
             throw err
-        } catch let err as ContentKitRejection {
+        } catch let err as any BackendRejection {
             throw err
         } catch {
             let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -925,6 +929,27 @@ final class BackendAPI: ObservableObject {
         let req = try makeRequest("v1/auth/apple", method: "POST", body: AppleSignInBody(identity_token: identityToken))
         return try await send(AppleSignInResponse.self, req)
     }
+
+    #if DEBUG
+    // MARK: - Access code sign-in (test builds only)
+
+    struct AccessCodeSignInResponse: Decodable {
+        var access_token: String
+        var expires_in: Int
+        var subject: String
+    }
+    private struct AccessCodeSignInBody: Encodable { var access_code: String; var device_key: String }
+
+    /// Trades the server's access code for the same kind of session as Apple
+    /// sign-in. The account comes from `deviceKey`; see AccessCodeSignIn.
+    func signInWithAccessCode(_ code: String, deviceKey: String) async throws -> AccessCodeSignInResponse {
+        let req = try makeRequest("v1/auth/web", method: "POST",
+                                  body: AccessCodeSignInBody(access_code: code, device_key: deviceKey))
+        return try await send(AccessCodeSignInResponse.self, req, using: feedSession) { status, data in
+            AccessCodeRejection.from(status: status, body: data)
+        }
+    }
+    #endif
 
     /// Deletes the signed-in account server-side (social data purged,
     /// subject tombstoned). The caller clears the local session after.
