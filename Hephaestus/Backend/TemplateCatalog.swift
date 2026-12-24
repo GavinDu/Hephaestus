@@ -1,20 +1,8 @@
 import Foundation
 
-/// The pages of the guided flow, in order.
-enum TemplateStep: String, CaseIterable, Identifiable {
+/// The group a question belongs to.
+enum TemplateStep: String, CaseIterable {
     case play, world, cast, feel, look
-
-    var id: String { rawValue }
-
-    var name: String {
-        switch self {
-        case .play: "Play"
-        case .world: "World"
-        case .cast: "Cast"
-        case .feel: "Feel"
-        case .look: "Look"
-        }
-    }
 }
 
 /// GET /v1/templates: the guided questions a new creator answers, and the
@@ -47,6 +35,34 @@ struct TemplateCatalog: Decodable, Equatable {
         var art: String?
         /// The ways to play it suits; absent, all.
         var plays: [String]?
+        /// The things in a picture or an idea that it goes with.
+        var words: [String]?
+    }
+
+    /// How much of their own a creator can put in one game.
+    struct Limits: Decodable, Equatable {
+        var pictures: Int
+        var goodies: Int
+        var hazards: Int
+        var friends: Int
+        var places: Int
+        /// Whether a picture may arrive with its subject already cut out.
+        var cutouts: Bool?
+
+        /// What a backend that doesn't say takes.
+        static let older = Limits(pictures: 4, goodies: 3, hazards: 2, friends: 0, places: 0, cutouts: false)
+    }
+
+    /// A nudge toward an answer from outside a creator's pictures, such as
+    /// what they like to play or what is popular. It decides only what
+    /// their pictures and words leave open.
+    struct Leaning: Decodable, Equatable {
+        var question: String
+        var answer: String
+        /// 0 to 1.
+        var weight: Double
+        /// Why, in a few words a creator can read.
+        var because: String?
     }
 
     /// One way to play.
@@ -91,6 +107,10 @@ struct TemplateCatalog: Decodable, Equatable {
     var plays: [Play]
     var packs: [Pack]
     var styles: [Style]
+    var limits: Limits?
+    var leanings: [Leaning]?
+
+    var allowed: Limits { limits ?? .older }
 
     /// A reply with nothing to pick from is no use to a creator.
     var isUsable: Bool { !plays.isEmpty && !packs.isEmpty && !styles.isEmpty }
@@ -101,7 +121,16 @@ struct TemplateCatalog: Decodable, Equatable {
 
     /// The questions this app can ask besides the way to play, the world,
     /// the look and the name. One it doesn't know is left to its default.
-    static let extraQuestions = ["hero", "catch", "dodge", "level", "length", "surprise", "progress"]
+    static let extraQuestions = ["hero", "catch", "dodge", "trail", "meet",
+                                 "level", "length", "surprise", "progress"]
+
+    func question(_ id: String) -> Question? { questions.first { $0.id == id } }
+
+    /// Whether a way to play asks a question at all. A backend that never
+    /// asks it says nothing about it.
+    func asks(_ id: String, for play: Play?) -> Bool {
+        question(id).map { !choices($0, for: play).isEmpty } ?? false
+    }
 
     /// What a page asks for a way to play. A question with one answer left
     /// is no question.
@@ -119,16 +148,6 @@ struct TemplateCatalog: Decodable, Equatable {
             return plays.contains(play.id)
         }
         return suits(question.plays) ? (question.choices ?? []).filter { suits($0.plays) } : []
-    }
-
-    /// The pages to show: the cast and feel pages only when they are asked.
-    var steps: [TemplateStep] {
-        TemplateStep.allCases.filter { step in
-            switch step {
-            case .play, .world, .look: true
-            case .cast, .feel: !extras(on: step, for: nil).isEmpty
-            }
-        }
     }
 
     func play(_ id: String?) -> Play? { plays.first { $0.id == id } }
@@ -210,6 +229,45 @@ struct TemplateSelection: Equatable {
             now = Array((now + [answer]).suffix(most))
         }
         answers[question.id] = now
+    }
+
+    /// Sets a question's answers as they are, leaving out any it doesn't
+    /// offer.
+    mutating func set(_ ids: [String], of question: TemplateCatalog.Question,
+                      play: TemplateCatalog.Play?, in catalog: TemplateCatalog) {
+        let offered = catalog.choices(question, for: play)
+        let known = ids.filter { id in offered.contains { $0.id == id } }.prefix(question.max ?? 1)
+        answers[question.id] = known.isEmpty ? nil : Array(known)
+    }
+
+    /// Leaves a question open again.
+    mutating func clear(_ question: String) {
+        switch question {
+        case "play": playID = nil
+        case "pack": packID = nil
+        case "style": styleID = nil
+        default: answers[question] = nil
+        }
+    }
+
+    /// Whether the creator answered a question themselves.
+    func isAnswered(_ question: String) -> Bool {
+        switch question {
+        case "play": playID != nil
+        case "pack": packID != nil
+        case "style": styleID != nil
+        default: answers[question] != nil
+        }
+    }
+
+    /// These answers, with a creator's own on top.
+    func with(_ own: TemplateSelection, in catalog: TemplateCatalog) -> TemplateSelection {
+        var out = self
+        if own.playID != nil { out.pickPlay(own.playID, in: catalog) }
+        if own.packID != nil { out.pickPack(own.packID, in: catalog) }
+        if own.styleID != nil { out.pickStyle(own.styleID, for: out.readyMadePlay(in: catalog), in: catalog) }
+        out.answers.merge(own.answers) { _, theirs in theirs }
+        return out
     }
 
     /// What the creator picked, as far as it suits the way to play.

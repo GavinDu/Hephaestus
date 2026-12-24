@@ -445,25 +445,26 @@ final class PlayerSmokeTests: XCTestCase {
         let idea = app.textFields["create.idea"].firstMatch
         let make = app.buttons["create.make"].firstMatch
         XCTAssertTrue(hero.waitForExistence(timeout: 10))
-        app.openOwnContentOnCreate()
-        // One form: type an idea or add a picture, then Make.
-        XCTAssertTrue(idea.waitForExistence(timeout: 10) && idea.isHittable,
-                      "The idea field must be the first thing on the form for your own game.")
-        XCTAssertGreaterThanOrEqual(idea.frame.height, 44)
-        XCTAssertTrue(idea.label.contains("Your game idea"),
+        // One page: add photos and videos, or type an idea, then Make.
+        XCTAssertTrue(choose.waitForExistence(timeout: 10) && choose.isHittable,
+                      "Adding photos and videos must be the first thing on the page.")
+        XCTAssertGreaterThanOrEqual(choose.frame.height, 44)
+        XCTAssertTrue(idea.exists && idea.label.contains("Your game idea"),
                       "The idea TextField needs a VoiceOver label.")
-        XCTAssertTrue(choose.exists && choose.isHittable)
-        XCTAssertTrue(make.exists && !make.isEnabled,
-                      "Make must stay disabled until there is an idea or a consented picture.")
-        // Consent is asked only once a picture is picked; with no picture
-        // nothing can be uploaded, so no switch is shown.
-        XCTAssertFalse(app.switches["create.sourceConsent"].firstMatch.exists,
-                       "No upload consent switch before a picture exists.")
+        XCTAssertGreaterThanOrEqual(idea.frame.height, 44)
+        // Signed out, the one button says what it needs. It opens Profile
+        // and sends nothing.
+        XCTAssertTrue(make.exists && make.label.contains("Sign in"),
+                      "Making a game needs an account, and the button must say so.")
+        // Permission to upload is asked right before pictures are sent;
+        // with no picture nothing can be uploaded.
+        XCTAssertFalse(app.buttons["create.sourceConsent"].firstMatch.exists,
+                       "No upload permission before a picture exists.")
         // Signed-out/empty Create must not invent a selected drawing or
         // imply a failed backend analysis or automatic retry already exists.
-        XCTAssertFalse(app.buttons["create.failure.keepDrawing"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["create.failure.edit"].firstMatch.exists)
         XCTAssertFalse(app.buttons["create.failure.discard"].firstMatch.exists)
-        XCTAssertFalse(app.descendants(matching: .any)["create.pick.analysisRetryNotice"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["create.picture.1"].firstMatch.exists)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = isPad ? "arcade-pulse-create-entry-ipad" : "arcade-pulse-create-entry-iphone"
         screenshot.lifetime = .keepAlways
@@ -635,7 +636,6 @@ final class PlayerSmokeTests: XCTestCase {
             XCTAssertTrue(tab.waitForExistence(timeout: 15) && tab.isHittable)
             tab.tap()
         }
-        app.openOwnContentOnCreate()
         let keywords = app.textFields["create.idea"].firstMatch
         XCTAssertTrue(keywords.waitForExistence(timeout: 15))
         // A hittable accessibility node can still sit under translucent
@@ -646,15 +646,21 @@ final class PlayerSmokeTests: XCTestCase {
                       "Create must expose an actual scrollable form.")
         let tabBar = app.tabBars.firstMatch
         let window = app.windows.firstMatch
-        let unobscuredBottom = tabBar.exists ? tabBar.frame.minY : window.frame.maxY
-        for _ in 0..<10 {
+        // The Make bar floats over the page too, above the tabs.
+        let makeBar = app.buttons["create.make"].firstMatch
+        let unobscuredBottom = min(tabBar.exists ? tabBar.frame.minY : window.frame.maxY,
+                                   makeBar.exists ? makeBar.frame.minY : window.frame.maxY)
+        // Short drags, in whichever way the field is off: at this size a
+        // swipe can fling the page past it.
+        let highest = window.frame.minY + 8
+        let lowest = unobscuredBottom - 28
+        for _ in 0..<24 {
             let frame = keywords.frame
-            if keywords.isHittable &&
-               frame.minY >= window.frame.minY + 8 &&
-               frame.maxY <= unobscuredBottom - 28 {
-                break
-            }
-            scroll.swipeUp()
+            if keywords.isHittable && frame.minY >= highest && frame.maxY <= lowest { break }
+            let up = frame.maxY > lowest
+            let from = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.6 : 0.35))
+            let to = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.35 : 0.6))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(keywords.isHittable,
                       "At Accessibility5 the genuine idea prompt must be scroll-reachable.")
@@ -719,8 +725,8 @@ final class PlayerSmokeTests: XCTestCase {
         // would really generate a game.
         let make = app.buttons["create.make"].firstMatch
         XCTAssertTrue(make.waitForExistence(timeout: 5) && make.isEnabled,
-                      "A typed idea must enable Make without a picture.")
-        XCTAssertFalse(app.switches["create.sourceConsent"].firstMatch.exists,
+                      "Make must stay in reach with an idea typed.")
+        XCTAssertFalse(app.buttons["create.sourceConsent"].firstMatch.exists,
                        "Typing an idea must not ask for picture upload consent.")
         let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         after.name = "arcade-pulse-create-idea-a5-native-typed"

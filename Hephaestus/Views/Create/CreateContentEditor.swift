@@ -1,107 +1,7 @@
 import SwiftUI
 
-/// One of the creator's pictures: what it is, what it does in the game,
-/// and a way to take it out again.
-struct CreatePictureCard: View {
-    @Binding var picture: CreatePicture
-    let number: Int
-    /// Whether a role is still free (a game holds only so many of each).
-    let canPick: (CreateContentRole) -> Bool
-    let onPickRole: (CreateContentRole?) -> Void
-    let onRemove: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Large text gets the full width under the picture.
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-            layout {
-                Image(uiImage: picture.uploadPreview)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 88, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .accessibilityLabel("Picture \(number)")
-                    .accessibilityIdentifier("create.picture.\(number).preview")
-                VStack(alignment: .leading, spacing: 8) {
-                    TextField(
-                        "Who or what is this?",
-                        text: $picture.caption,
-                        prompt: Text("Who or what is this?")
-                            .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
-                    )
-                    .submitLabel(.done)
-                    .modifier(ArcadePulseCreatePublishFieldStyle())
-                    .onChange(of: picture.caption) { _, newValue in
-                        let bounded = CreateContentPolicy.bounded(newValue, max: CreateContentPolicy.maxCaption)
-                        if bounded != newValue { picture.caption = bounded }
-                    }
-                    .accessibilityLabel("Picture \(number): who or what is this?")
-                    .accessibilityHint("Optional. A name like my cat Mochi is kept in the game.")
-                    .accessibilityIdentifier("create.picture.\(number).caption")
-                    roleMenu
-                }
-            }
-            if let note = picture.sourceNote {
-                Label(note, systemImage: "film")
-                    .font(.footnote)
-                    .foregroundStyle(ArcadePulseTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if picture.cutout != nil {
-                Toggle("Use just the subject, cut out of the background", isOn: $picture.usesCutout)
-                    .font(.footnote)
-                    .tint(ArcadePulseTheme.electricViolet)
-                    .foregroundStyle(.white)
-                    .accessibilityIdentifier("create.picture.\(number).subjectCutout")
-            }
-            Button(role: .destructive, action: onRemove) {
-                Label("Remove picture", systemImage: "trash")
-                    .font(.footnote.weight(.semibold))
-                    .frame(minHeight: ArcadePulseTheme.minimumTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(ArcadePulseTheme.textSecondary)
-            .accessibilityLabel("Remove picture \(number)")
-            .accessibilityIdentifier("create.picture.\(number).remove")
-        }
-        .padding(12)
-        .background(ArcadePulseTheme.surface,
-                    in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius, style: .continuous))
-        .accessibilityElement(children: .contain)
-    }
-
-    private var roleMenu: some View {
-        Menu {
-            Button("Decide for me") { onPickRole(nil) }
-            ForEach(CreateContentRole.allCases) { role in
-                Button(role.title) { onPickRole(role) }
-                    .disabled(!canPick(role))
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text("Role: \(picture.role?.title ?? "Decide for me")")
-                    .multilineTextAlignment(.leading)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(minHeight: ArcadePulseTheme.minimumTarget)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Role of picture \(number)")
-        .accessibilityValue(picture.role?.title ?? "Decide for me")
-        .accessibilityIdentifier("create.picture.\(number).role")
-    }
-}
-
 /// The creator's own story: notes about the characters, the beats in
-/// order, a title and a mood. All optional, and kept as written.
+/// order, and a mood. All optional, and kept as written.
 struct CreateStoryEditor: View {
     @Binding var draft: CreateStoryDraft
     /// A picture can be the hero; without one the hero needs a name.
@@ -157,11 +57,6 @@ struct CreateStoryEditor: View {
                         draft.notes.append(CreateNote())
                     }
                 }
-            }
-
-            section("Title") {
-                field("For example: Mochi's Breakfast", text: $draft.title, max: CreateContentPolicy.maxTitle,
-                      label: "Game title", id: "create.story.title")
             }
 
             section("Mood") {

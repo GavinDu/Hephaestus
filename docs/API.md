@@ -27,7 +27,7 @@ POST /v1/ingest → POST /v1/games → (job runs) → POST /v1/games/{id}/confir
 |---|---|---|
 | POST | `/v1/ingest` | `{images: [base64…], keywords: [str]}` → `{ingest_id, elements: [{name, role}], guessed_intent}` |
 | POST | `/v1/games` | `{ingest_id?, elements: [{name, role}], intent?, keywords?}` → `202 {game, job}` (job runs async, pauses for confirm) |
-| POST | `/v1/games` | `{content: {assets: [{image: {data_url}, caption?, role?} \| {text, role?}], story?: [str], title?, mood?}, intent?, auto_confirm}` → `202 {game, job}`. A game from the creator's own pictures, notes and story; replaces `ingest_id` and `elements`. Create sends it only after an empty kit is refused as `invalid_content`, which shows the backend reads kits (`ContentKitSupport`) |
+| POST | `/v1/games` | `{content: {assets: [{image: {data_url}, caption?, role?} \| {text, role?}], story?: [str], title?, mood?}, intent?, auto_confirm}` → `202 {game, job}`. A game from the creator's own pictures (up to `limits.pictures` below), notes and story; replaces `ingest_id` and `elements`. Every picture goes in the role Create showed it in: `hero`, `goodie`, `hazard`, `scenery`, `friend` or `place` |
 | GET | `/v1/games/{id}` | → game object (status, title, elements, job_id, visibility) |
 | POST | `/v1/games/{id}/confirm` | confirm the design doc; generation resumes |
 | GET | `/v1/jobs/{id}` | → job status for polling |
@@ -69,16 +69,24 @@ Appeals enter the moderator report queue and do not automatically restore distri
 | GET | `/v1/godot` | → `[{id, title, ready, url}]` — Godot 4.7 web builds |
 | GET | `/godot/{game}/` | Godot web export (index.html). Served with `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp` (required by the engine). First hit downloads/extracts a ~10MB zip, so allow ~30–60s. |
 
-## Templates (Quick start on Create)
+## Templates (the game Create recommends)
 
 | Method | Path | Body → Response |
 |---|---|---|
-| GET | `/v1/templates` | → `{questions, plays, packs, styles}` — the guided questions, their defaults and the ready-made worlds behind them (`docs/GUIDED_FLOW.md` in html5-game-generator) |
+| GET | `/v1/templates` | → `{questions, plays, packs, styles, limits, leanings?}`: the guided questions with their defaults, the ready-made worlds behind them, how many pictures and roles a game takes, and nudges from outside (`docs/GUIDED_FLOW.md` in html5-game-generator). Needs no sign-in |
 | GET | `/v1/templates/art/{style}/{pack}/{item}.png` | one ready-made picture in one look, the same bytes the game shows |
-| POST | `/v1/games` | `template: {play?, pack?, hero?, catch?[], dodge?, level?, length?, surprise?, progress?, title?}` with `style`: picks alone are a whole game; they also go with an idea, pictures or a content kit |
+| POST | `/v1/games` | `template: {play?, pack?, hero?, catch?[], dodge?, trail?[], meet?[], level?, length?, surprise?, progress?, title?}` with `style`: picks alone are a whole game; they also go with an idea, pictures or a content kit |
 
-A backend without these keeps Create as it was: the form for the creator's
-own idea, pictures and story.
+Create reads what the pictures show on the device (`CreateAssetSignals`),
+matches it to each answer's `words`, and shows the whole game it would make
+(`CreateRecommender`) before anything is uploaded. A match in the creator's
+words counts 3, in a picture 2, and a leaning at most 1, so a leaning decides
+only what they leave open. `leanings` is where ideas from elsewhere come in;
+absent, everything works the same.
+
+A backend that doesn't say `limits` gets at most four pictures and no places
+or friends. Without the questions at all, pictures and an idea still make a
+game.
 
 ## GameSpec (engine decision maker)
 

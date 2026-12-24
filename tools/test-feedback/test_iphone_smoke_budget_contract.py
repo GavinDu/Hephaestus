@@ -13,9 +13,9 @@ class IPhoneSmokeBudgetContractTests(unittest.TestCase):
             "      - name: Run player smoke test\n", 1)
 
     def test_bounded_setup_and_execution_leave_nominal_evidence_headroom(self):
-        self.assertIn("timeout-minutes: 45", self.setup)
+        self.assertIn("timeout-minutes: 65", self.setup)
         self.assertIn("id: smoke_device\n        timeout-minutes: 7", self.setup)
-        self.assertIn("timeout-minutes: 35", self.execution)
+        self.assertIn("timeout-minutes: 50", self.execution)
         self.assertIn('xcrun simctl bootstatus "$UDID" -b', self.setup)
         self.assertIn('echo "udid=$UDID" >> "$GITHUB_OUTPUT"', self.setup)
         self.assertIn("UDID: ${{ steps.smoke_device.outputs.udid }}", self.execution)

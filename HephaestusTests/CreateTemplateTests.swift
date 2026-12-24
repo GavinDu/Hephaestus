@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Hephaestus
 
-/// Quick start: GET /v1/templates and what a creator's picks send.
+/// GET /v1/templates and what a creator's picks send.
 @MainActor
 struct CreateTemplateTests {
     // Shape produced by the Go backend's GET /v1/templates, shortened.
@@ -45,18 +45,21 @@ struct CreateTemplateTests {
     @Test func makingWithoutTouchingAnythingSendsTheDefaults() throws {
         let c = try catalog()
         #expect(c.isUsable)
-        let request = try #require(CreateGuidedPolicy.request(TemplateSelection(), title: "  ", catalog: c))
+        #expect(c.allowed == .older)
+        let request = try #require(CreateDraft(story: CreateStoryDraft(title: "  ")).request(in: c))
+        #expect(request.content == nil && request.intent.isEmpty)
         #expect(request.template == BackendAPI.TemplatePick(play: "dodge", pack: "space"))
         #expect(request.style == "drawn")
     }
 
     @Test func picksAreSentAsMade() throws {
         let c = try catalog()
-        var s = TemplateSelection()
-        s.pickPlay("pop", in: c)
-        s.pickPack("ocean", in: c)
-        s.pickStyle("neon", for: c.play("pop"), in: c)
-        let request = try #require(CreateGuidedPolicy.request(s, title: " Sheldon's\nSwim ", catalog: c))
+        var draft = CreateDraft()
+        draft.pick("pop", of: "play", in: c)
+        draft.pick("ocean", of: "pack", in: c)
+        draft.pick("neon", of: "style", in: c)
+        draft.story.title = " Sheldon's\nSwim "
+        let request = try #require(draft.request(in: c))
         #expect(request.template == BackendAPI.TemplatePick(play: "pop", pack: "ocean", title: "Sheldon's Swim"))
         #expect(request.style == "neon")
 
@@ -165,14 +168,8 @@ struct CreateTemplateTests {
         try #require(c.questions.first { $0.id == id })
     }
 
-    @Test func pagesFollowWhatTheBackendAsks() throws {
-        let old = try catalog(), new = try guided()
-        #expect(old.steps == [.play, .world, .look])
-        #expect(new.steps == TemplateStep.allCases)
-        #expect(CreateGuidedPolicy.neighbor(of: .world, by: 1, in: old) == .look)
-        #expect(CreateGuidedPolicy.neighbor(of: .world, by: 1, in: new) == .cast)
-        #expect(CreateGuidedPolicy.neighbor(of: .play, by: -1, in: new) == nil)
-        #expect(CreateGuidedPolicy.neighbor(of: .look, by: 1, in: new) == nil)
+    @Test func onlyWhatMeansSomethingIsAsked() throws {
+        let new = try guided()
         // Tapping has nothing to dodge, and a question this version can't
         // send isn't asked.
         #expect(new.extras(on: .cast, for: new.play("dodge")).map(\.id) == ["hero", "catch", "dodge"])
@@ -192,25 +189,20 @@ struct CreateTemplateTests {
         #expect(s.cast("dodge", play: c.play("pop"), pack: pack, in: c).isEmpty)
         #expect(!s.isRecast(play: play, pack: pack, in: c))
         // And none of it is sent: the backend has the same defaults.
-        let request = try #require(CreateGuidedPolicy.request(s, title: "", catalog: c))
-        #expect(request.template == BackendAPI.TemplatePick(play: "dodge", pack: "space"))
+        #expect(CreateDraft().request(in: c)?.template == BackendAPI.TemplatePick(play: "dodge", pack: "space"))
     }
 
     @Test func answersAreSentOnlyWhereTheyMeanSomething() throws {
         let c = try guided()
-        var s = TemplateSelection()
-        s.pickPlay("dodge", in: c)
-        let play = c.play("dodge"), pack = c.pack("space")
-        s.pick("more/robot", of: try question("hero", in: c), play: play, pack: pack, in: c)
-        s.pick("more/gem", of: try question("catch", in: c), play: play, pack: pack, in: c)
-        s.pick("more/crab", of: try question("dodge", in: c), play: play, pack: pack, in: c)
-        s.pick("tricky", of: try question("level", in: c), play: play, pack: pack, in: c)
-        s.pick("brutal", of: try question("level", in: c), play: play, pack: pack, in: c)
-        #expect(s.isRecast(play: play, pack: pack, in: c))
+        var draft = CreateDraft()
+        for (question, answer) in [("play", "dodge"), ("hero", "more/robot"), ("catch", "more/gem"),
+                                   ("dodge", "more/crab"), ("level", "tricky"), ("level", "brutal")] {
+            draft.pick(answer, of: question, in: c)
+        }
+        #expect(draft.isChanged("hero") && !draft.isChanged("pack"))
 
         let body = BackendAPI.CreateGameBody(
-            ingest_id: nil, elements: [], intent: "",
-            template: CreateGuidedPolicy.request(s, title: "", catalog: c)?.template)
+            ingest_id: nil, elements: [], intent: "", template: draft.request(in: c)?.template)
         let json = try #require(
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
         let sent = try #require(json["template"] as? [String: Any])
@@ -218,13 +210,13 @@ struct CreateTemplateTests {
         #expect(sent["catch"] as? [String] == ["space/star", "more/gem"])
         #expect(sent["dodge"] as? String == "more/crab")
         #expect(sent["level"] as? String == "tricky")
-        #expect(sent["surprise"] == nil)
+        #expect(sent["surprise"] == nil && sent["trail"] == nil && sent["meet"] == nil)
 
         // Tapping has nothing to dodge; coming back finds the pick again.
-        s.pickPlay("pop", in: c)
-        #expect(CreateGuidedPolicy.request(s, title: "", catalog: c)?.template.dodge == nil)
-        s.pickPlay("dodge", in: c)
-        #expect(CreateGuidedPolicy.request(s, title: "", catalog: c)?.template.dodge == "more/crab")
+        draft.pick("pop", of: "play", in: c)
+        #expect(draft.request(in: c)?.template?.dodge == nil)
+        draft.pick("dodge", of: "play", in: c)
+        #expect(draft.request(in: c)?.template?.dodge == "more/crab")
     }
 
     @Test func severalAnswersKeepAtLeastOneAndAtMostTheLimit() throws {
@@ -239,19 +231,5 @@ struct CreateTemplateTests {
         #expect(shown() == ["more/gem", "more/coin"])
         s.pick("more/gem", of: q, play: play, pack: pack, in: c)
         #expect(shown() == ["more/coin"])
-    }
-
-    @Test func aCreatorsOwnGameSendsOnlyWhatTheySaid() throws {
-        let c = try guided()
-        var s = TemplateSelection()
-        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c) == nil)
-        s.pick("easy", of: try question("level", in: c), play: nil, pack: nil, in: c)
-        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c)
-                == BackendAPI.TemplatePick(answers: { $0 == "level" ? ["easy"] : [] }))
-        s.pick(nil, of: try question("level", in: c), play: nil, pack: nil, in: c)
-        s.pickPack("ocean", in: c)
-        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c) == BackendAPI.TemplatePick(pack: "ocean"))
-        s.pickPack(nil, in: c)
-        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c) == nil)
     }
 }

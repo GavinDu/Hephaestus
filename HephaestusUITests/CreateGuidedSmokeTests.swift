@@ -1,8 +1,8 @@
 import XCTest
 
-/// The guided flow on the local fake backend: a new creator makes a
-/// playable game with one tap, or page by page, with nothing typed and no
-/// picture. Screenshots are kept for review.
+/// Create with no pictures at all, on the local fake backend: the
+/// recommended game is ready at once, and every part of it is a tap away.
+/// Screenshots are kept for review.
 final class CreateGuidedSmokeTests: XCTestCase {
     private var app: XCUIApplication?
 
@@ -12,183 +12,87 @@ final class CreateGuidedSmokeTests: XCTestCase {
 
     override func tearDownWithError() throws {
         if let run = testRun, run.totalFailureCount > 0, let app {
-            keep(app, "create-guided-on-failure")
+            keepCreateShot("create-guided-on-failure", app)
         }
         app = nil
         try super.tearDownWithError()
     }
 
-    private func keep(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
     @MainActor
-    private func openCreate(_ app: XCUIApplication) {
-        app.launch()
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            let tab = app.tabBars.buttons["Create"].firstMatch
-            XCTAssertTrue(tab.waitForExistence(timeout: 20))
-            tab.tap()
-        }
-    }
-
-    /// Create on its first guided page.
-    @MainActor
-    private func openGuided() -> XCUIApplication {
-        let app = XCUIApplication.hephaestus()
+    private func openPage(signedInAs user: String? = "fake-mika") -> XCUIApplication {
+        let app = XCUIApplication.hephaestus(signedInAs: user)
         self.app = app
         app.launchArguments.append("--ui-test-create-entry")
-        openCreate(app)
-        // The first request on a freshly booted simulator can fail, and
-        // Create then stays on the form for your own game; open it again.
-        let first = app.buttons["create.play.pop"].firstMatch
-        for attempt in 1...2 where !first.waitForExistence(timeout: 25) {
-            print("CREATE: quick start not offered yet, reopening (attempt \(attempt))")
-            app.terminate()
-            openCreate(app)
-        }
-        XCTAssertTrue(first.waitForExistence(timeout: 25),
-                      "A backend with the guided questions should open Create on Quick start.")
+        app.openCreatePage()
         return app
-    }
-
-    /// Picks an answer, scrolling the page to it when it is further down,
-    /// and its row when it is further along.
-    @MainActor
-    private func pick(_ id: String, row: String? = nil, in app: XCUIApplication) {
-        let answer = app.buttons[id].firstMatch
-        XCTAssertTrue(answer.waitForExistence(timeout: 5), "\(id) should be offered.")
-        let place = row.map { app.scrollViews[$0].firstMatch } ?? answer
-        for _ in 0..<4 where !place.isHittable { app.scrollViews["create.pick.root"].firstMatch.swipeUp() }
-        if row != nil {
-            // A slow drag of half a row: a flick runs past the answer.
-            for _ in 0..<16 where !answer.isHittable || !place.frame.contains(answer.frame) {
-                let ahead = answer.frame.midX > place.frame.midX
-                let from = place.coordinate(withNormalizedOffset: CGVector(dx: ahead ? 0.75 : 0.25, dy: 0.5))
-                let to = place.coordinate(withNormalizedOffset: CGVector(dx: ahead ? 0.25 : 0.75, dy: 0.5))
-                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
-            }
-        }
-        XCTAssertTrue(answer.isHittable, "\(id) should be in reach.")
-        XCTAssertGreaterThanOrEqual(answer.frame.height, 43.5)
-        app.tapReceived(answer)
-        XCTAssertTrue(answer.isSelected, "\(id) should be picked.")
-    }
-
-    @MainActor
-    private func next(_ app: XCUIApplication, to step: String) {
-        app.buttons["create.next"].firstMatch.tap()
-        let page = app.buttons["create.step.\(step)"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 5) && page.isSelected, "Next should open \(step).")
-    }
-
-    /// Makes the game and waits until it is on screen, being played.
-    @MainActor
-    private func makeAndPlay(_ app: XCUIApplication, shot: String) {
-        app.buttons["create.make"].firstMatch.tap()
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 90),
-                      "The picks should become a game that opens to play.")
-        let loading = app.staticTexts["player.loading"].firstMatch
-        let deadline = Date().addingTimeInterval(60)
-        while loading.exists && Date() < deadline { Thread.sleep(forTimeInterval: 1) }
-        XCTAssertFalse(app.buttons["player.retry"].exists, "The new game should load without an error.")
-        Thread.sleep(forTimeInterval: 2)
-        keep(app, "\(shot)-start")
-        // Start it, so the picture shows the game being played.
-        let web = app.webViews.firstMatch
-        let start = web.buttons["▶ Start"].firstMatch
-        if start.exists { start.tap() }
-        else { web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        Thread.sleep(forTimeInterval: 3)
-        keep(app, shot)
-        app.buttons["player.done"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["create.done.title"].waitForExistence(timeout: 15))
     }
 
     /// The fast path: open Create, tap Make.
     @MainActor
     func testOneTapMakesAPlayableGame() throws {
-        let app = openGuided()
+        let app = openPage()
+        Thread.sleep(forTimeInterval: 3)
+        keepCreateShot("create-guided-1-page", app)
         let make = app.buttons["create.make"].firstMatch
         XCTAssertTrue(make.exists && make.isEnabled && make.isHittable,
-                      "Every question starts answered, so Make is ready at once.")
-        XCTAssertFalse(app.switches["create.sourceConsent"].firstMatch.exists,
+                      "There is a whole game from the start, so Make is ready at once.")
+        make.tap()
+        XCTAssertFalse(app.buttons["create.sourceConsent"].firstMatch.waitForExistence(timeout: 1),
                        "Nothing is uploaded, so no permission is asked.")
-        makeAndPlay(app, shot: "create-guided-quick-game")
+        app.playNewCreateGame(shot: "create-guided-quick-game", in: self)
     }
 
-    /// Every page in turn. Each keeps what was picked, and the preview says
-    /// what the game has become.
+    /// Part by part. Each change keeps the others, and the page says what
+    /// the game has become.
     @MainActor
-    func testPageByPageMakesTheGameThatWasPicked() throws {
-        let app = openGuided()
-        // The pictures come from the backend.
-        Thread.sleep(forTimeInterval: 3)
-        keep(app, "create-guided-1-play")
-        XCTAssertFalse(app.buttons["create.back"].firstMatch.exists)
-        pick("create.play.catch", in: app)
-
-        next(app, to: "world")
-        let world = app.buttons["create.world.snow"].firstMatch
-        XCTAssertTrue(world.waitForExistence(timeout: 5) && world.isHittable,
-                      "The worlds should be in reach without scrolling.")
-        pick("create.world.snow", in: app)
-        Thread.sleep(forTimeInterval: 2)
-        keep(app, "create-guided-2-world")
-
-        next(app, to: "cast")
-        XCTAssertFalse(app.buttons["create.dodge.more/crab"].firstMatch.exists,
-                       "Catching has nothing to dodge, so it isn't asked.")
-        pick("create.hero.more/cat", row: "create.hero", in: app)
-        pick("create.catch.more/gem", row: "create.catch", in: app)
-        Thread.sleep(forTimeInterval: 2)
-        keep(app, "create-guided-3-cast")
-
-        next(app, to: "feel")
-        pick("create.level.easy", in: app)
-        pick("create.progress.path", in: app)
-        keep(app, "create-guided-4-feel")
-
-        next(app, to: "look")
-        XCTAssertFalse(app.buttons["create.next"].firstMatch.exists)
-        Thread.sleep(forTimeInterval: 2)
-        pick("create.look.sticker", in: app)
-        keep(app, "create-guided-5-look")
+    func testPartByPartMakesTheGameThatWasPicked() throws {
+        let app = openPage()
+        app.pickCreate("catch", of: "play", shot: "create-guided-2-play", in: self)
+        XCTAssertFalse(app.buttons["create.row.dodge"].firstMatch.exists, "Catching has nothing to avoid.")
+        app.pickCreate("more/cat", of: "hero", shot: "create-guided-3-hero", in: self)
+        app.pickCreate("snow", of: "pack", shot: "create-guided-4-world", in: self)
+        app.pickCreate("easy", of: "level", shot: "create-guided-5-level", in: self)
+        app.pickCreate("sticker", of: "style", shot: "create-guided-6-look", in: self)
+        app.tapCreate("create.more")
+        app.pickCreate("path", of: "progress")
 
         let preview = app.descendants(matching: .any)["create.preview"].firstMatch
-        XCTAssertTrue(preview.label.contains("You are the cat") && preview.label.contains("gem"), preview.label)
+        XCTAssertTrue(preview.label.contains("You are the cat") && preview.label.contains("Snow day"), preview.label)
         XCTAssertTrue(preview.label.contains("Sticker"), preview.label)
-
-        app.buttons["create.back"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["create.level.easy"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["create.level.easy"].firstMatch.isSelected, "Picks are kept.")
-        makeAndPlay(app, shot: "create-guided-picked-game")
+        keepCreateShot("create-guided-7-picked", app)
+        app.buttons["create.make"].firstMatch.tap()
+        app.playNewCreateGame(shot: "create-guided-picked-game", in: self)
     }
 
-    /// The look follows the way to play, and a creator can still bring
-    /// their own idea with the same questions.
+    /// The look follows the way to play, and one tap brings the
+    /// recommendation back.
     @MainActor
-    func testLooksRedrawTheGameAndYourOwnIsOneTapAway() throws {
-        let app = openGuided()
-        pick("create.play.whack", in: app)
-        app.buttons["create.step.look"].firstMatch.tap()
-        pick("create.look.neon", in: app)
+    func testChangesFitTogetherAndCanBeUndone() throws {
+        let app = openPage()
+        let recommended = app.buttons["create.row.play"].firstMatch.value as? String
+        app.pickCreate("whack", of: "play")
+        app.tapCreate("create.row.style")
+        XCTAssertTrue(app.buttons["create.look.neon"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["create.look.pixel"].firstMatch.exists, "Pixel art doesn't suit tapping.")
-        Thread.sleep(forTimeInterval: 3)
-        keep(app, "create-guided-neon")
-        app.buttons["create.step.play"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["create.play.whack"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["create.look.neon"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["create.sheet.done"].firstMatch.waitForNonExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
+        keepCreateShot("create-guided-neon", app)
 
-        for _ in 0..<4 { app.scrollViews["create.pick.root"].firstMatch.swipeDown() }
-        app.openOwnContentOnCreate()
-        XCTAssertTrue(app.textFields["create.idea"].firstMatch.waitForExistence(timeout: 5))
-        keep(app, "create-guided-own")
-        for _ in 0..<4 { app.scrollViews["create.pick.root"].firstMatch.swipeDown() }
-        app.buttons["create.mode.guided"].firstMatch.tap()
-        let care = app.buttons["create.play.whack"].firstMatch
-        XCTAssertTrue(care.waitForExistence(timeout: 5) && care.isSelected, "Picks are kept when switching.")
+        app.tapCreate("create.reset")
+        XCTAssertEqual(app.buttons["create.row.play"].firstMatch.value as? String, recommended)
+        XCTAssertFalse(app.buttons["create.reset"].firstMatch.exists)
+    }
+
+    /// Signed out, the whole page works; only making the game asks to sign
+    /// in, and nothing is sent.
+    @MainActor
+    func testSignedOutStillSeesTheRecommendedGame() throws {
+        let app = openPage(signedInAs: nil)
+        let make = app.buttons["create.make"].firstMatch
+        XCTAssertTrue(make.isEnabled && make.label.contains("Sign in"), make.label)
+        XCTAssertTrue(app.buttons["create.pick.chooseDrawing"].firstMatch.exists)
+        app.pickCreate("quest", of: "play")
+        keepCreateShot("create-guided-signed-out", app)
     }
 }
