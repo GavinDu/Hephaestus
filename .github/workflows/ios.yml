@@ -169,7 +169,7 @@ jobs:
       # without downloading the artifact. Advisory only.
       - name: Print Home feed and Create review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --limit 24
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --limit 40 --max-px 900
       # A raw app-window PNG may carry an EXIF orientation that makes its
       # stored width/height misleading. Validate the original full-screen
       # landscape attachments with the same byte-preserving verifier used
