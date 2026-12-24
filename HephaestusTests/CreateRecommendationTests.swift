@@ -56,7 +56,12 @@ struct CreateRecommendationTests {
         #expect(game.selection.playID == "quest")
         #expect(game.selection.packID == "ocean")
         #expect(game.roles == [cat.id: .hero, dog.id: .friend, ball.id: .goodie, crab.id: .hazard, beach.id: .place])
-        #expect(game.reason.contains("5 pictures are enough for an adventure.") && game.reason.contains("a crab"))
+        #expect(game.reason == "5 pictures are enough for an adventure. Your photo of a place is the background.")
+    }
+
+    @Test func aWorldSaysWhatItComesFrom() throws {
+        let game = try recommend([piece("cat"), piece("crab")])
+        #expect(game.reason == "One of your pictures shows a crab, so the world is Ocean.")
     }
 
     @Test func aPersonIsNeverInTheWayOrCollected() throws {

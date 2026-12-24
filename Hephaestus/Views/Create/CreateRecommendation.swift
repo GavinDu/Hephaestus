@@ -70,11 +70,18 @@ enum CreateRecommender {
         let worlds = catalog.question("pack")?.choices ?? []
         let world = choose("pack", among: catalog.packs.map(\.id), catalog: catalog) { id in
             let name = catalog.pack(id)?.name ?? id
-            return match(worlds.first { $0.id == id }?.words ?? [name], pieces: pieces, idea: words)
-                ?? colorMatch(id, pieces: pieces)
+            if let found = match(worlds.first { $0.id == id }?.words ?? [name], pieces: pieces, idea: words) {
+                // "One of your pictures shows a crab, so the world is Ocean."
+                return Match(score: found.score, why: found.why.map { "\($0.dropLast()), so the world is \(name)." })
+            }
+            return colorMatch(id, pieces: pieces)
         }
         out.selection.pickPack(world?.id, in: catalog)
-        if own.packID == nil, let why = world?.why { reasons.append(why) }
+        if out.roles.values.contains(.place) {
+            reasons.append("Your photo of a place is the background.")
+        } else if own.packID == nil, let why = world?.why {
+            reasons.append(why)
+        }
 
         // Who else is in it, where no picture is.
         let parts: [(String, CreateContentRole)] = [("hero", .hero), ("catch", .goodie), ("dodge", .hazard)]
