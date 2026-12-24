@@ -28,6 +28,7 @@ struct CreateRecommendedGame: View {
     let onReset: () -> Void
 
     @State private var showsMore = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private struct Row: Identifiable {
         var id: String
@@ -155,24 +156,17 @@ struct CreateRecommendedGame: View {
                         Image(systemName: row.icon)
                             .foregroundStyle(ArcadePulseTheme.playOrange)
                             .frame(width: 26)
-                        Text(row.title)
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
-                        Spacer(minLength: 8)
-                        ForEach(row.members.prefix(3)) { member in
-                            CreateCastPicture(member: member, style: game.style, size: 32)
+                        // Large text gets the value under its name.
+                        let line = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+                        line {
+                            Text(row.title)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                            value(of: row)
                         }
-                        if row.members.isEmpty || row.members.count == 1 {
-                            Text(row.value.prefix(1).uppercased() + row.value.dropFirst())
-                                .font(.subheadline)
-                                .foregroundStyle(row.isChanged ? ArcadePulseTheme.playOrange : ArcadePulseTheme.textSecondary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.trailing)
-                        } else if row.members.count > 3 {
-                            Text("+\(row.members.count - 3)")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(ArcadePulseTheme.textSecondary)
-                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(ArcadePulseTheme.textSecondary)
@@ -194,6 +188,26 @@ struct CreateRecommendedGame: View {
         .background(ArcadePulseTheme.surface,
                     in: RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous))
         .accessibilityElement(children: .contain)
+    }
+
+    /// Who or what a part has now, shown and named where there is room.
+    private func value(of row: Row) -> some View {
+        HStack(spacing: 8) {
+            ForEach(row.members.prefix(3)) { member in
+                CreateCastPicture(member: member, style: game.style, size: 32)
+            }
+            if row.members.count < 2 {
+                Text(row.value.prefix(1).uppercased() + row.value.dropFirst())
+                    .font(.subheadline)
+                    .foregroundStyle(row.isChanged ? ArcadePulseTheme.playOrange : ArcadePulseTheme.textSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+            } else if row.members.count > 3 {
+                Text("+\(row.members.count - 3)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ArcadePulseTheme.textSecondary)
+            }
+        }
     }
 }
 
