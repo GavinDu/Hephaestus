@@ -94,22 +94,24 @@ struct TemplateScene: View {
 
     var body: some View {
         let sink = self.sink
-        return sky.overlay(alignment: .bottom) {
+        return sky.overlay {
             if let art = pack?.backdrop,
                let url = TemplateCatalog.artURL(art, style: style?.id ?? "drawn", base: BackendConfig.baseURL) {
                 AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
+                    // Drawn, not laid out: the scene is far taller than its
+                    // card, and a clipped view that tall still covers what
+                    // is above it for touch and VoiceOver.
+                    Canvas { context, size in
+                        let scene = context.resolve(image)
+                        let height = size.width * scene.size.height / max(scene.size.width, 1)
+                        context.draw(scene, in: CGRect(
+                            x: 0, y: size.height - height * (1 - sink), width: size.width, height: height))
+                    }
                 } placeholder: {
                     Color.clear
                 }
-                // Scaled to the card's width, standing on its lower edge.
-                .fixedSize(horizontal: false, vertical: true)
-                .visualEffect { content, scene in content.offset(y: scene.size.height * sink) }
             }
         }
-        .clipped()
-        // Clipping hides the rest of the tall scene but still lets it take
-        // taps meant for whatever is above the card.
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

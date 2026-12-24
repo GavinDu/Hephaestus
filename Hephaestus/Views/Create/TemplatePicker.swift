@@ -279,11 +279,19 @@ private struct TemplatePreview: View {
                 .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.4), value: selection)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .overlay {
+            // One element for VoiceOver, exactly the size of the card.
+            Color.clear
+                .accessibilityElement()
+                .accessibilityLabel(spoken(hero: hero, goodies: goodies, hazard: hazard, pack: pack, style: style))
+                .accessibilityAddTraits(.isImage)
+                .accessibilityIdentifier("create.preview")
+                .allowsHitTesting(false)
+        }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken(hero: hero, goodies: goodies, hazard: hazard, pack: pack, style: style))
-        .accessibilityIdentifier("create.preview")
     }
 
     @ViewBuilder
