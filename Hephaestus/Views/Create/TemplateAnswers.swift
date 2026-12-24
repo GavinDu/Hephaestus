@@ -108,6 +108,10 @@ struct TemplateScene: View {
             }
         }
         .clipped()
+        // Clipping hides the rest of the tall scene but still lets it take
+        // taps meant for whatever is above the card.
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var sky: Color {

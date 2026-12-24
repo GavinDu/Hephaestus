@@ -64,7 +64,13 @@ final class CreateGuidedSmokeTests: XCTestCase {
         let place = row.map { app.scrollViews[$0].firstMatch } ?? answer
         for _ in 0..<4 where !place.isHittable { app.scrollViews["create.pick.root"].firstMatch.swipeUp() }
         if row != nil {
-            for _ in 0..<12 where !answer.isHittable { place.swipeLeft() }
+            // A slow drag of half a row: a flick runs past the answer.
+            for _ in 0..<16 where !answer.isHittable || !place.frame.contains(answer.frame) {
+                let ahead = answer.frame.midX > place.frame.midX
+                let from = place.coordinate(withNormalizedOffset: CGVector(dx: ahead ? 0.75 : 0.25, dy: 0.5))
+                let to = place.coordinate(withNormalizedOffset: CGVector(dx: ahead ? 0.25 : 0.75, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
         }
         XCTAssertTrue(answer.isHittable, "\(id) should be in reach.")
         XCTAssertGreaterThanOrEqual(answer.frame.height, 43.5)
