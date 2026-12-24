@@ -126,21 +126,27 @@ struct CreateDraft {
 
 /// Who or what plays a part: one of the creator's pictures, or ready-made.
 enum CreateCastMember: Identifiable, Equatable {
-    case picture(id: UUID, image: UIImage, isCutout: Bool, name: String)
+    /// `isNamed` says the creator named it.
+    case picture(id: UUID, image: UIImage, isCutout: Bool, name: String, isNamed: Bool)
     case art(TemplateCatalog.Item)
 
     var id: String {
         switch self {
-        case .picture(let id, _, _, _): id.uuidString
+        case .picture(let id, _, _, _, _): id.uuidString
         case .art(let item): item.art
         }
     }
 
     var name: String {
         switch self {
-        case .picture(_, _, _, let name): name
+        case .picture(_, _, _, let name, _): name
         case .art(let item): item.name
         }
+    }
+
+    /// "Mochi", but "the cat".
+    var spokenName: String {
+        if case .picture(_, _, _, let name, true) = self { name } else { "the \(name)" }
     }
 }
 
@@ -159,10 +165,11 @@ struct CreateGame {
     private func own(_ role: CreateContentRole) -> [CreateCastMember] {
         pictures.enumerated().compactMap { index, picture in
             guard recommendation.roles[picture.id] == role else { return nil }
-            let caption = CreateContentPolicy.cleaned(picture.caption)
+            let name = picture.name(as: role)
             return .picture(id: picture.id, image: picture.shownImage(as: role),
                             isCutout: picture.shownCutout(as: role) != nil,
-                            name: caption.isEmpty ? "picture \(index + 1)" : caption)
+                            name: name ?? "picture \(index + 1)",
+                            isNamed: name == nil || !CreateContentPolicy.cleaned(picture.caption).isEmpty)
         }
     }
 
@@ -211,11 +218,7 @@ struct CreateGame {
 
     /// The whole game in words, for VoiceOver.
     func spoken(title: String) -> String {
-        func the(_ role: CreateContentRole) -> String {
-            members(role).map { member in
-                if case .art(let item) = member { "the \(item.name)" } else { member.name }
-            }.joined(separator: " and ")
-        }
+        func the(_ role: CreateContentRole) -> String { members(role).map(\.spokenName).joined(separator: " and ") }
         var parts = ["Your game: \(title)."]
         if let play { parts.append("\(play.name).") }
         if !members(.hero).isEmpty { parts.append("You are \(the(.hero)).") }

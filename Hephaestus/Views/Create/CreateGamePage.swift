@@ -207,7 +207,7 @@ struct CreateCastPicture: View {
         switch member {
         case .art(let item)?:
             TemplateArt(art: item.art, style: style, size: size)
-        case .picture(_, let image, let isCutout, _)?:
+        case .picture(_, let image, let isCutout, _, _)?:
             if isCutout {
                 Image(uiImage: image)
                     .resizable()
@@ -299,7 +299,7 @@ struct CreateGamePreview: View {
 
     @ViewBuilder
     private var scene: some View {
-        if case .picture(_, let image, _, _)? = game.members(.place).first {
+        if case .picture(_, let image, _, _, _)? = game.members(.place).first {
             Color.clear
                 .overlay { Image(uiImage: image).resizable().scaledToFill() }
                 .overlay { Color.black.opacity(0.12) }
@@ -429,7 +429,7 @@ struct CreateQuestionSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(picture.caption.isEmpty ? "Picture \(index + 1)" : picture.caption)
+                .accessibilityLabel(picture.name(as: role) ?? "Picture \(index + 1)")
                 .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("create.\(role.rawValue).picture.\(index + 1)")
             }

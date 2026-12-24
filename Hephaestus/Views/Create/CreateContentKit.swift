@@ -65,6 +65,13 @@ struct CreatePicture: Identifiable {
     var role: CreateContentRole?
     var signals = CreateAssetSignals()
 
+    /// What the game calls it: the creator's name for it, else a plain one
+    /// for what it shows. The page shows it before it is sent.
+    func name(as role: CreateContentRole?) -> String? {
+        let own = CreateContentPolicy.cleaned(caption)
+        return own.isEmpty ? (role == .place ? nil : signals.plainName) : own
+    }
+
     /// The subject alone, when the creator keeps it that way. A place is
     /// always the whole picture.
     func shownCutout(as role: CreateContentRole?) -> SubjectCutout? {
@@ -173,10 +180,9 @@ enum CreateContentPolicy {
                     hero: String, keepsCutouts: Bool) -> BackendAPI.ContentKit {
         var assets = pictures.map { picture in
             let role = roles[picture.id] ?? picture.role
-            let caption = bounded(cleaned(picture.caption), max: maxCaption)
             return BackendAPI.ContentAsset(
                 image: picture.upload(as: role, keepsCutouts: keepsCutouts),
-                caption: caption.isEmpty ? nil : caption,
+                caption: picture.name(as: role).map { bounded($0, max: maxCaption) },
                 role: role?.rawValue)
         }
         if pictures.isEmpty {

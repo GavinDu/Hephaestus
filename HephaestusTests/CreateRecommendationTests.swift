@@ -219,6 +219,23 @@ struct CreateRecommendationTests {
         let request = try #require(draft.request(in: catalog))
         #expect(request.content?.title == "Mochi's day" && request.template?.title == nil)
         #expect(request.content?.assets.first?.role == "hero")
+        // Left unnamed, it goes by what it shows, and the page says so.
+        draft.pictures[0].caption = " "
+        #expect(draft.game(in: catalog).members(.hero).map(\.name) == ["cat"])
+        #expect(draft.game(in: catalog).spoken(title: "T").contains("You are the cat."))
+        #expect(draft.request(in: catalog)?.content?.assets.first?.caption == "cat")
+    }
+
+    @Test func onlyPlainThingsAreNamedAndNobodyIs() {
+        func name(_ labels: [String], subject: Bool = true, people: Bool = false) -> String? {
+            CreateAssetSignals(labels: labels, hasPeople: people, hasSubject: subject).plainName
+        }
+        #expect(name(["mammal", "structure", "dog"]) == "dog")
+        #expect(name(["strawberries"]) == "strawberry")
+        #expect(name(["structure", "material"]) == nil)
+        #expect(name(["dog"], people: true) == nil)
+        #expect(name(["child", "ball"]) == nil)
+        #expect(name(["boat", "ocean"], subject: false) == nil)
     }
 
     @Test func anIdeaNobodyReadyMadeFitsIsNotShownAsSomethingElse() throws {

@@ -832,7 +832,7 @@ struct CreateView: View {
         playCheck = nil
         phase = .starting
         do {
-            let resp: BackendAPI.CreateGameResponse
+            let resp: CreateGameResponse
             if let content = request.content {
                 resp = try await BackendAPI.shared.createGame(
                     content: content, intent: request.intent, style: request.style, template: request.template)

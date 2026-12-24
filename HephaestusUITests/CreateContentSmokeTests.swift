@@ -32,7 +32,7 @@ final class CreateContentSmokeTests: XCTestCase {
 
         XCTAssertEqual(app.staticTexts["create.media.count"].firstMatch.label, "7 of 10")
         let preview = app.descendants(matching: .any)["create.preview"].firstMatch
-        XCTAssertTrue(preview.label.contains("Adventure") && preview.label.contains("You are picture 1"), preview.label)
+        XCTAssertTrue(preview.label.contains("Adventure") && preview.label.contains("You are the cat"), preview.label)
         XCTAssertTrue(app.staticTexts["create.reason"].firstMatch.label.contains("7 pictures are enough"),
                       app.staticTexts["create.reason"].firstMatch.label)
         XCTAssertEqual(app.buttons["create.picture.1"].firstMatch.value as? String, "Hero")
@@ -60,7 +60,7 @@ final class CreateContentSmokeTests: XCTestCase {
         dog.tap()
         XCTAssertTrue(dog.isSelected)
         app.closeCreateSheet()
-        XCTAssertTrue(preview.label.contains("You are picture 2") && preview.label.contains("my cat Mochi"), preview.label)
+        XCTAssertTrue(preview.label.contains("You are the dog") && preview.label.contains("my cat Mochi"), preview.label)
         XCTAssertTrue(app.buttons["create.reset"].firstMatch.exists)
 
         app.tapCreate("create.row.catch")

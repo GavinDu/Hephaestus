@@ -105,6 +105,7 @@ struct CreateMediaTray: View {
 
     private func tile(_ picture: CreatePicture, number: Int) -> some View {
         let role = roles[picture.id] ?? picture.role
+        let name = picture.name(as: role).map { ", \($0)" } ?? ""
         return Button { onOpen(picture.id) } label: {
             VStack(spacing: 4) {
                 CreatePictureThumbnail(picture: picture, role: role)
@@ -134,7 +135,7 @@ struct CreateMediaTray: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(picture.isVideo ? "Video" : "Picture") \(number)\(picture.caption.isEmpty ? "" : ", \(picture.caption)")")
+        .accessibilityLabel("\(picture.isVideo ? "Video" : "Picture") \(number)\(name)")
         .accessibilityValue(role?.title ?? "")
         .accessibilityHint("Name it, change what it does, or remove it.")
         .accessibilityIdentifier("create.picture.\(number)")
@@ -188,7 +189,7 @@ struct CreatePictureSheet: View {
             }
             TemplateQuestion("Who or what is this?", detail: "A name goes in the game.") {
                 TextField("Who or what is this?", text: $picture.caption,
-                          prompt: Text("For example: my cat Mochi")
+                          prompt: Text(picture.signals.plainName.map { "Looks like: \($0)" } ?? "For example: my cat Mochi")
                             .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity)))
                     .submitLabel(.done)
                     .modifier(ArcadePulseCreatePublishFieldStyle())

@@ -26,9 +26,21 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     /// Separate words, so "night_sky" is a night and a sky.
     var words: Set<String> { CreateWords.set(in: labels.joined(separator: " ")) }
 
-    var showsPerson: Bool { hasPeople || !words.isDisjoint(with: CreateWords.people) }
+    var showsPerson: Bool { hasPeople || showsChild || !words.isDisjoint(with: CreateWords.people) }
     var showsChild: Bool { !words.isDisjoint(with: CreateWords.children) }
     var showsAnimal: Bool { !words.isDisjoint(with: CreateWords.animals) }
+
+    /// A plain name for the one thing it shows ("cat"), when Vision's word
+    /// for it is one a creator would use. Nobody in a picture gets one.
+    var plainName: String? {
+        guard hasSubject, !showsPerson else { return nil }
+        for label in labels {
+            for word in CreateWords.list(in: label) where CreateWords.things.contains(CreateWords.singular(word)) {
+                return CreateWords.singular(word)
+            }
+        }
+        return nil
+    }
 
     /// A picture of somewhere rather than of someone or something.
     var isPlace: Bool {
@@ -48,6 +60,14 @@ nonisolated enum CreateWords {
         "turtle", "lizard", "frog", "bear", "penguin", "duck", "chicken", "cow", "pig", "sheep", "goat", "deer",
         "squirrel", "mouse", "parrot", "canine", "feline", "mammal", "reptile", "insect", "butterfly",
     ]
+    /// What a creator would call something, unlike "mammal" or "material".
+    static let things: Set<String> = animals.subtracting(["animal", "canine", "feline", "mammal", "reptile", "insect"]).union([
+        "ball", "balloon", "boat", "ship", "car", "truck", "train", "bus", "tractor", "bicycle", "airplane", "rocket",
+        "robot", "doll", "dinosaur", "dragon", "teddy", "kite", "hat", "shoe", "book", "guitar", "drum", "crown", "star",
+        "heart", "shell", "flower", "tree", "leaf", "mushroom", "apple", "banana", "strawberry", "orange", "carrot",
+        "pumpkin", "cake", "cupcake", "cookie", "donut", "pizza", "candy", "snowman", "crab", "octopus", "dolphin",
+        "whale", "shark", "bee", "spider",
+    ])
     static let scenery: Set<String> = [
         "outdoor", "sky", "landscape", "beach", "shore", "mountain", "hill", "forest", "lake", "ocean", "sea",
         "river", "waterfall", "city", "cityscape", "street", "road", "building", "house", "castle", "bridge",
