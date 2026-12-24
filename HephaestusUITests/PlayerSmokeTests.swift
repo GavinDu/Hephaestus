@@ -650,14 +650,17 @@ final class PlayerSmokeTests: XCTestCase {
         let makeBar = app.buttons["create.make"].firstMatch
         let unobscuredBottom = min(tabBar.exists ? tabBar.frame.minY : window.frame.maxY,
                                    makeBar.exists ? makeBar.frame.minY : window.frame.maxY)
-        for _ in 0..<10 {
+        // Short drags, in whichever way the field is off: at this size a
+        // swipe can fling the page past it.
+        let highest = window.frame.minY + 8
+        let lowest = unobscuredBottom - 28
+        for _ in 0..<24 {
             let frame = keywords.frame
-            if keywords.isHittable &&
-               frame.minY >= window.frame.minY + 8 &&
-               frame.maxY <= unobscuredBottom - 28 {
-                break
-            }
-            scroll.swipeUp()
+            if keywords.isHittable && frame.minY >= highest && frame.maxY <= lowest { break }
+            let up = frame.maxY > lowest
+            let from = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.6 : 0.35))
+            let to = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.35 : 0.6))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(keywords.isHittable,
                       "At Accessibility5 the genuine idea prompt must be scroll-reachable.")

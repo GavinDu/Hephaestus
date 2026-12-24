@@ -91,6 +91,7 @@ final class CreateContentSmokeTests: XCTestCase {
         app.pickCreate("sticker", of: "style")
         for number in 1...7 {
             let picture = app.buttons["create.picture.\(number)"].firstMatch
+            app.scrollCreateUp(to: picture)
             XCTAssertFalse((picture.value as? String ?? "").isEmpty, "Picture \(number) should have a part.")
         }
         app.tapCreate("create.picture.7")
@@ -151,6 +152,7 @@ extension XCUIApplication {
     @MainActor
     func tapCreate(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let target = buttons[id].firstMatch
+        if !target.waitForExistence(timeout: 2) { scrollCreateUp(to: target) }
         XCTAssertTrue(target.waitForExistence(timeout: 5), "\(id) should be on the page.", file: file, line: line)
         let page = scrollViews["create.pick.root"].firstMatch
         let bottom = buttons["create.make"].firstMatch.frame.minY - 14
@@ -167,6 +169,16 @@ extension XCUIApplication {
         XCTAssertTrue(target.frame.minY >= top && target.frame.maxY <= bottom,
                       "\(id) should come into view: \(target.frame)", file: file, line: line)
         target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// The pictures are at the top, and the page lets go of them while they
+    /// are well out of sight.
+    @MainActor
+    func scrollCreateUp(to picture: XCUIElement) {
+        let page = scrollViews["create.pick.root"].firstMatch
+        for _ in 0..<6 where !picture.exists {
+            page.swipeDown()
+        }
     }
 
     @MainActor

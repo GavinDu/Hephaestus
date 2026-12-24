@@ -2018,7 +2018,8 @@ enum PlayerWebViewPool {
         emitFirstSceneTrace(.prepared, nonce: nonce)
         // Only installed native code can issue a fresh current-document
         // challenge. Page code cannot derive future navigation epochs.
-        // This app has no other WKUserScripts in this private pooled player.
+        // The only other WKUserScript in this private pooled player is the
+        // sign-in one below, set again for every page load.
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         let source = """
@@ -2031,6 +2032,22 @@ enum PlayerWebViewPool {
             source: source, injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
+        if let session = sessionScript() {
+            controller.addUserScript(WKUserScript(
+                source: session, injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            ))
+        }
+    }
+
+    /// A game nobody else can see yet still opens for the person who made it.
+    private static func sessionScript() -> String? {
+        #if DEBUG
+        if let user = BackendConfig.fakeBackendUserID {
+            return PlayerSessionScript.testAccountSource(baseURL: BackendConfig.baseURL, userID: user)
+        }
+        #endif
+        return PlayerSessionScript.source(baseURL: BackendConfig.baseURL, token: BackendConfig.loadSessionToken())
     }
 
     static func didStartDocumentNavigation(_ webView: WKWebView) {
