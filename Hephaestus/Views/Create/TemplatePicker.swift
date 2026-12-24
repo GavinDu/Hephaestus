@@ -1,233 +1,309 @@
 import SwiftUI
 
-/// The short questions of a ready-made game: how it plays, which world it
-/// happens in and how it looks. Everything starts answered, so a creator
-/// changes only what they want to.
+/// The guided flow: one page of questions at a time, with the game shown
+/// as it comes together. Everything starts answered, so a creator changes
+/// only what they want to and can make the game from any page.
 struct TemplatePicker: View {
     let catalog: TemplateCatalog
+    @Binding var step: TemplateStep
     @Binding var selection: TemplateSelection
     @Binding var title: String
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private var play: TemplateCatalog.Play? { selection.readyMadePlay(in: catalog) }
+    private var pack: TemplateCatalog.Pack? { selection.readyMadePack(in: catalog) }
+    private var style: TemplateCatalog.Style? { selection.style(for: play, in: catalog) }
+
     var body: some View {
-        let play = selection.readyMadePlay(in: catalog)
-        let pack = selection.readyMadePack(in: catalog)
-        VStack(alignment: .leading, spacing: 20) {
-            TemplatePlayRow(catalog: catalog, selected: play) { selection.pickPlay($0, in: catalog) }
-
-            TemplateQuestion(catalog.prompt("pack", or: "Where does it happen?")) {
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(catalog.packs) { world in
-                        TemplateWorldCard(
-                            pack: world,
-                            style: selection.style(for: play, in: catalog),
-                            isOn: world.id == pack?.id
-                        ) { selection.pickPack(world.id, in: catalog) }
-                    }
+        VStack(alignment: .leading, spacing: 18) {
+            TemplateStepBar(steps: catalog.steps, step: $step)
+            TemplatePreview(catalog: catalog, selection: selection, title: previewTitle)
+            VStack(alignment: .leading, spacing: 20) {
+                switch step {
+                case .play: playPage
+                case .world: worldPage
+                case .cast: castPage
+                case .feel: feelPage
+                case .look: lookPage
                 }
-            }
-
-            TemplateStyleRow(catalog: catalog, play: play, selection: $selection)
-
-            TemplateQuestion("What is it called?") {
-                TextField(
-                    "Name your game",
-                    text: $title,
-                    prompt: Text(play.flatMap { pack?.titles[$0.id] } ?? "Name your game")
-                        .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
-                )
-                .submitLabel(.done)
-                .modifier(ArcadePulseCreatePublishFieldStyle())
-                .onChange(of: title) { _, newValue in
-                    let bounded = CreateContentPolicy.bounded(newValue, max: CreateContentPolicy.maxTitle)
-                    if bounded != newValue { title = bounded }
-                }
-                .accessibilityLabel("Name your game")
-                .accessibilityHint("Optional. It already has a name.")
-                .accessibilityIdentifier("create.guided.title")
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("create.guided")
     }
 
-    private var columns: [GridItem] {
-        // Three worlds side by side on a phone; large text gets room.
-        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 160 : 100), spacing: 10)]
+    private var playPage: some View {
+        TemplateQuestion(catalog.prompt("play", or: "How do you play?")) {
+            LazyVGrid(columns: columns(150), spacing: 10) {
+                ForEach(catalog.plays) { way in
+                    TemplatePlayCard(play: way, isOn: way.id == play?.id) {
+                        selection.pickPlay(way.id, in: catalog)
+                    }
+                }
+            }
+        }
+    }
+
+    private var worldPage: some View {
+        TemplateQuestion(catalog.prompt("pack", or: "Where does it happen?")) {
+            // Three worlds side by side on a phone; large text gets room.
+            LazyVGrid(columns: columns(100), spacing: 10) {
+                ForEach(catalog.packs) { world in
+                    TemplateWorldCard(pack: world, style: style, isOn: world.id == pack?.id) {
+                        selection.pickPack(world.id, in: catalog)
+                    }
+                }
+            }
+        }
+    }
+
+    private var castPage: some View {
+        ForEach(catalog.extras(on: .cast, for: play), id: \.id) { question in
+            let shown = selection.shown(question, play: play, pack: pack, in: catalog)
+            TemplateQuestion(question.prompt, detail: (question.max ?? 1) > 1 ? "Pick up to \(question.max ?? 1)." : nil) {
+                TemplateCastRow(
+                    question: question,
+                    choices: ownFirst(question),
+                    style: style,
+                    shown: shown
+                ) { selection.pick($0, of: question, play: play, pack: pack, in: catalog) }
+            }
+        }
+    }
+
+    private var feelPage: some View {
+        ForEach(catalog.extras(on: .feel, for: play), id: \.id) { question in
+            TemplateQuestion(question.prompt) {
+                TemplateOptionRow(
+                    question: question,
+                    choices: catalog.choices(question, for: play),
+                    shown: selection.shown(question, play: play, pack: pack, in: catalog).first
+                ) { selection.pick($0, of: question, play: play, pack: pack, in: catalog) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var lookPage: some View {
+        TemplateQuestion(catalog.prompt("style", or: "How does it look?")) {
+            LazyVGrid(columns: columns(140), spacing: 10) {
+                ForEach(catalog.styles(for: play)) { look in
+                    TemplateLookCard(
+                        look: look,
+                        pack: pack,
+                        hero: selection.cast("hero", play: play, pack: pack, in: catalog).first,
+                        isOn: look.id == style?.id
+                    ) { selection.pickStyle(look.id, for: play, in: catalog) }
+                }
+            }
+        }
+        TemplateQuestion("What is it called?") {
+            TextField(
+                "Name your game",
+                text: $title,
+                prompt: Text(ownTitle ?? "We'll name it for you")
+                    .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
+            )
+            .submitLabel(.done)
+            .modifier(ArcadePulseCreatePublishFieldStyle())
+            .onChange(of: title) { _, newValue in
+                let bounded = CreateContentPolicy.bounded(newValue, max: CreateContentPolicy.maxTitle)
+                if bounded != newValue { title = bounded }
+            }
+            .accessibilityLabel("Name your game")
+            .accessibilityHint("Optional. It already has a name.")
+            .accessibilityIdentifier("create.guided.title")
+        }
+    }
+
+    /// The name the game gets by itself, when the app knows it.
+    private var ownTitle: String? {
+        selection.isRecast(play: play, pack: pack, in: catalog) ? nil : play.flatMap { pack?.titles[$0.id] }
+    }
+
+    private var previewTitle: String {
+        let typed = CreateContentPolicy.cleaned(title)
+        return typed.isEmpty ? (ownTitle ?? "Your game") : typed
+    }
+
+    /// The world's own cast comes first, where a creator sees it.
+    private func ownFirst(_ question: TemplateCatalog.Question) -> [TemplateCatalog.Choice] {
+        let own = pack?.art(for: question.id) ?? []
+        let choices = catalog.choices(question, for: play)
+        return choices.filter { own.contains($0.art ?? "") } + choices.filter { !own.contains($0.art ?? "") }
+    }
+
+    private func columns(_ minimum: CGFloat) -> [GridItem] {
+        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 160 : minimum), spacing: 10, alignment: .top)]
     }
 }
 
-/// How the creator's own game plays and looks, when they care to say.
+/// The same questions for a creator's own game, when they care to say.
+/// Anything left open is decided by their idea, pictures and story.
 struct TemplateOwnContentPicker: View {
     let catalog: TemplateCatalog
     @Binding var selection: TemplateSelection
 
     var body: some View {
         let play = catalog.play(selection.playID)
+        let pack = catalog.pack(selection.packID)
         VStack(alignment: .leading, spacing: 20) {
-            TemplatePlayRow(catalog: catalog, selected: play, openLabel: "Decide for me") {
-                selection.pickPlay($0, in: catalog)
+            TemplateChipRow(
+                title: catalog.prompt("play", or: "How do you play?"), prefix: "create.play",
+                chips: catalog.plays.map { .init(id: $0.id, name: $0.name, summary: $0.summary) },
+                picked: play?.id, openCaption: "Your idea decides how it plays."
+            ) { selection.pickPlay($0, in: catalog) }
+            if !catalog.extras(on: .feel, for: nil).isEmpty {
+                // Older backends keep a world for ready-made games.
+                TemplateChipRow(
+                    title: catalog.prompt("pack", or: "Where does it happen?"), prefix: "create.world",
+                    chips: catalog.packs.map { .init(id: $0.id, name: $0.name) },
+                    picked: pack?.id, openCaption: "Your idea decides where."
+                ) { selection.pickPack($0, in: catalog) }
             }
-            TemplateStyleRow(catalog: catalog, play: play, selection: $selection)
+            ForEach(catalog.extras(on: .feel, for: play), id: \.id) { question in
+                TemplateChipRow(
+                    title: question.prompt, prefix: "create.\(question.id)",
+                    chips: catalog.choices(question, for: play).map {
+                        .init(id: $0.id, name: $0.name, summary: $0.summary)
+                    },
+                    picked: selection.picked(question, play: play, in: catalog).first
+                ) { selection.pick($0, of: question, play: play, pack: pack, in: catalog) }
+            }
+            TemplateChipRow(
+                title: catalog.prompt("style", or: "How does it look?"), prefix: "create.look",
+                chips: catalog.styles(for: play).map { .init(id: $0.id, name: $0.name, summary: $0.summary) },
+                picked: selection.styleID
+            ) { selection.pickStyle($0, for: play, in: catalog) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
 }
 
-private struct TemplateQuestion<Content: View>: View {
-    let title: String
-    let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
+/// Where the creator is, and a way to jump to any page.
+private struct TemplateStepBar: View {
+    let steps: [TemplateStep]
+    @Binding var step: TemplateStep
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(.white)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct TemplatePlayRow: View {
-    let catalog: TemplateCatalog
-    let selected: TemplateCatalog.Play?
-    /// The label for leaving it open, when that is allowed.
-    var openLabel: String?
-    let onPick: (String?) -> Void
-
-    var body: some View {
-        TemplateQuestion(catalog.prompt("play", or: "How do you play?")) {
-            TemplateFlow(spacing: 8) {
-                if let openLabel {
-                    TemplateChip(title: openLabel, isOn: selected == nil) { onPick(nil) }
-                        .accessibilityIdentifier("create.play.open")
-                }
-                ForEach(catalog.plays) { play in
-                    TemplateChip(title: play.name, isOn: play.id == selected?.id) { onPick(play.id) }
-                        .accessibilityHint(play.summary)
-                        .accessibilityIdentifier("create.play.\(play.id)")
-                }
-            }
-            Text(selected?.summary ?? "Your idea decides how it plays.")
-                .font(.caption)
-                .foregroundStyle(ArcadePulseTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-private struct TemplateStyleRow: View {
-    let catalog: TemplateCatalog
-    let play: TemplateCatalog.Play?
-    @Binding var selection: TemplateSelection
-
-    var body: some View {
-        let chosen = selection.style(for: play, in: catalog)
-        TemplateQuestion(catalog.prompt("style", or: "How does it look?")) {
-            TemplateFlow(spacing: 8) {
-                ForEach(catalog.styles(for: play)) { style in
-                    TemplateChip(title: style.name, isOn: style.id == chosen?.id) {
-                        selection.pickStyle(style.id, for: play, in: catalog)
+        let current = steps.firstIndex(of: step) ?? 0
+        HStack(spacing: 6) {
+            ForEach(Array(steps.enumerated()), id: \.element) { index, page in
+                Button { step = page } label: {
+                    VStack(spacing: 6) {
+                        Capsule()
+                            .fill(index <= current ? AnyShapeStyle(ArcadePulseTheme.playGradient())
+                                  : AnyShapeStyle(ArcadePulseTheme.raisedSurface))
+                            .frame(height: 6)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text(page.name)
+                                .font(.caption.weight(index == current ? .bold : .medium))
+                                .foregroundStyle(index == current ? .white : ArcadePulseTheme.textSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
                     }
-                    .accessibilityHint(style.summary)
-                    .accessibilityIdentifier("create.look.\(style.id)")
+                    .frame(maxWidth: .infinity, minHeight: ArcadePulseTheme.minimumTarget)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Step \(index + 1) of \(steps.count), \(page.name)")
+                .accessibilityAddTraits(index == current ? .isSelected : [])
+                .accessibilityIdentifier("create.step.\(page.rawValue)")
             }
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
-private struct TemplateChip: View {
+/// The game so far: its place, its cast and its look, with the very
+/// pictures it will use.
+private struct TemplatePreview: View {
+    let catalog: TemplateCatalog
+    let selection: TemplateSelection
     let title: String
-    let isOn: Bool
-    let action: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button(action: action) {
+        let play = selection.readyMadePlay(in: catalog)
+        let pack = selection.readyMadePack(in: catalog)
+        let style = selection.style(for: play, in: catalog)
+        let hero = selection.cast("hero", play: play, pack: pack, in: catalog).first
+        let goodies = selection.cast("catch", play: play, pack: pack, in: catalog)
+        let hazard = selection.cast("dodge", play: play, pack: pack, in: catalog).first
+        let wide = horizontalSizeClass == .regular
+        let k: CGFloat = wide ? 1.5 : 1
+        ZStack {
+            piece(goodies.first, style, 40 * k).offset(x: -92 * k, y: -18 * k)
+            piece(goodies.dropFirst().first, style, 40 * k).offset(x: 96 * k, y: 12 * k)
+            piece(hazard, style, 40 * k).offset(x: goodies.isEmpty ? -92 * k : 44 * k, y: -12 * k)
+            piece(hero, style, 74 * k).offset(y: 34 * k)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 158 * k)
+        .background { TemplateScene(pack: pack, style: style, sink: 0.09) }
+        .overlay(alignment: .topLeading) {
             Text(title)
-                .font(.subheadline.weight(isOn ? .bold : .medium))
-                .foregroundStyle(isOn ? ArcadePulseTheme.onElectricViolet : .white)
-                .multilineTextAlignment(.leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(minHeight: ArcadePulseTheme.minimumTarget)
-                .background(isOn ? ArcadePulseTheme.electricViolet : ArcadePulseTheme.raisedSurface,
-                            in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius, style: .continuous))
-                .contentShape(Rectangle())
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.62), in: Capsule())
+                .padding(10)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-/// One world, shown with the pictures its game really uses in the look
-/// that is picked.
-private struct TemplateWorldCard: View {
-    let pack: TemplateCatalog.Pack
-    let style: TemplateCatalog.Style?
-    let isOn: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    art(pack.goodies.first, size: 26).offset(x: -34, y: -22)
-                    art(pack.hazards.first, size: 26).offset(x: 34, y: -22)
-                    art(pack.hero, size: 54).offset(y: 6)
+        .overlay(alignment: .bottomTrailing) {
+            let feel = catalog.extras(on: .feel, for: play).compactMap { question in
+                selection.shown(question, play: play, pack: pack, in: catalog).first
+            }
+            if !feel.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(feel, id: \.self) { Image(systemName: TemplateIcon.name(for: $0)) }
                 }
-                .frame(height: 78)
-                .frame(maxWidth: .infinity)
-                .background(sky, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text(pack.name)
-                    .font(.footnote.weight(isOn ? .bold : .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.62), in: Capsule())
+                .padding(10)
             }
-            .padding(6)
-            .frame(maxWidth: .infinity)
-            .background(ArcadePulseTheme.surface,
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isOn ? ArcadePulseTheme.playOrange : ArcadePulseTheme.subtleBorder,
-                                  lineWidth: isOn ? 3 : 1)
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .clipShape(RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: ArcadePulseTheme.surfaceRadius, style: .continuous)
+                .strokeBorder(ArcadePulseTheme.subtleBorder, lineWidth: 1)
+        }
+        .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.4), value: selection)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pack.name)
-        .accessibilityHint("Play as the \(pack.hero.name)")
-        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("create.world.\(pack.id)")
-    }
-
-    private var sky: Color {
-        TemplateSky.color(style?.sky) ?? TemplateSky.color(pack.sky) ?? ArcadePulseTheme.raisedSurface
+        .accessibilityLabel(spoken(hero: hero, goodies: goodies, hazard: hazard, pack: pack, style: style))
+        .accessibilityIdentifier("create.preview")
     }
 
     @ViewBuilder
-    private func art(_ item: TemplateCatalog.Item?, size: CGFloat) -> some View {
-        if let item, let url = TemplateCatalog.artURL(item, style: style?.id ?? "drawn", base: BackendConfig.baseURL) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Color.clear
-            }
-            .frame(width: size, height: size)
+    private func piece(_ item: TemplateCatalog.Item?, _ style: TemplateCatalog.Style?, _ size: CGFloat) -> some View {
+        if let item {
+            TemplateArt(art: item.art, style: style, size: size)
+                .id(item.art)
+                .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
         }
+    }
+
+    private func spoken(hero: TemplateCatalog.Item?, goodies: [TemplateCatalog.Item], hazard: TemplateCatalog.Item?,
+                        pack: TemplateCatalog.Pack?, style: TemplateCatalog.Style?) -> String {
+        var parts = ["Your game so far: \(title)."]
+        if let hero { parts.append("You are the \(hero.name).") }
+        if !goodies.isEmpty { parts.append("You collect the \(goodies.map(\.name).joined(separator: " and the ")).") }
+        if let hazard { parts.append("The \(hazard.name) gets in the way.") }
+        if let pack { parts.append("It happens in \(pack.name).") }
+        if let style { parts.append("Look: \(style.name).") }
+        return parts.joined(separator: " ")
     }
 }
 

@@ -132,4 +132,126 @@ struct CreateTemplateTests {
             #expect(TemplateSky.rgb(bad) == nil)
         }
     }
+
+    // MARK: The full guided questions
+
+    /// The same reply from a backend that asks about the cast and the feel.
+    private func guided() throws -> TemplateCatalog {
+        let art = "/v1/templates/art/{style}"
+        let more = """
+            {"id": "hero", "prompt": "Who is the hero?", "options": [], "default": "", "step": "cast", "max": 1, "choices": [
+              {"id": "space/rocket", "name": "rocket", "art": "\(art)/space/rocket.png"},
+              {"id": "more/robot", "name": "robot", "art": "\(art)/more/robot.png"}]},
+            {"id": "catch", "prompt": "What do you collect?", "options": [], "default": "", "step": "cast", "max": 2, "plays": ["dodge", "pop"], "choices": [
+              {"id": "space/star", "name": "star", "art": "\(art)/space/star.png"},
+              {"id": "more/gem", "name": "gem", "art": "\(art)/more/gem.png"},
+              {"id": "more/coin", "name": "coin", "art": "\(art)/more/coin.png"}]},
+            {"id": "dodge", "prompt": "What gets in the way?", "options": [], "default": "", "step": "cast", "max": 1, "plays": ["dodge"], "choices": [
+              {"id": "space/asteroid", "name": "asteroid", "art": "\(art)/space/asteroid.png"},
+              {"id": "more/crab", "name": "crab", "art": "\(art)/more/crab.png"}]},
+            {"id": "level", "prompt": "How hard is it?", "options": [], "default": "normal", "step": "feel", "max": 1, "choices": [
+              {"id": "easy", "name": "Easy", "summary": "Slow."}, {"id": "normal", "name": "Just right"}, {"id": "tricky", "name": "Tricky"}]},
+            {"id": "surprise", "prompt": "Any surprises?", "options": [], "default": "golden", "step": "feel", "max": 1, "choices": [
+              {"id": "golden", "name": "Golden star", "plays": ["pop"]}, {"id": "heart", "name": "Extra heart", "plays": ["dodge"]},
+              {"id": "none", "name": "No surprise"}]},
+            {"id": "weather", "prompt": "What is the weather?", "options": [], "default": "sun", "step": "feel", "choices": [
+              {"id": "sun", "name": "Sun"}, {"id": "rain", "name": "Rain"}]},
+            """
+        let json = catalogJSON.replacingOccurrences(of: "\"questions\": [", with: "\"questions\": [" + more)
+        return try JSONDecoder().decode(TemplateCatalog.self, from: Data(json.utf8))
+    }
+
+    private func question(_ id: String, in c: TemplateCatalog) throws -> TemplateCatalog.Question {
+        try #require(c.questions.first { $0.id == id })
+    }
+
+    @Test func pagesFollowWhatTheBackendAsks() throws {
+        let old = try catalog(), new = try guided()
+        #expect(old.steps == [.play, .world, .look])
+        #expect(new.steps == TemplateStep.allCases)
+        #expect(CreateGuidedPolicy.neighbor(of: .world, by: 1, in: old) == .look)
+        #expect(CreateGuidedPolicy.neighbor(of: .world, by: 1, in: new) == .cast)
+        #expect(CreateGuidedPolicy.neighbor(of: .play, by: -1, in: new) == nil)
+        #expect(CreateGuidedPolicy.neighbor(of: .look, by: 1, in: new) == nil)
+        // Tapping has nothing to dodge, and a question this version can't
+        // send isn't asked.
+        #expect(new.extras(on: .cast, for: new.play("dodge")).map(\.id) == ["hero", "catch", "dodge"])
+        #expect(new.extras(on: .cast, for: new.play("pop")).map(\.id) == ["hero", "catch"])
+        #expect(new.extras(on: .feel, for: new.play("pop")).map(\.id) == ["level", "surprise"])
+    }
+
+    @Test func everythingStartsAnswered() throws {
+        let c = try guided()
+        let s = TemplateSelection()
+        let play = s.readyMadePlay(in: c), pack = s.readyMadePack(in: c)
+        #expect(s.shown(try question("hero", in: c), play: play, pack: pack, in: c) == ["space/rocket"])
+        #expect(s.shown(try question("level", in: c), play: play, pack: pack, in: c) == ["normal"])
+        // The usual surprise is a star to tap; dodging gets the heart.
+        #expect(s.shown(try question("surprise", in: c), play: play, pack: pack, in: c) == ["heart"])
+        #expect(s.cast("catch", play: play, pack: pack, in: c).map(\.name) == ["star"])
+        #expect(s.cast("dodge", play: c.play("pop"), pack: pack, in: c).isEmpty)
+        #expect(!s.isRecast(play: play, pack: pack, in: c))
+        // And none of it is sent: the backend has the same defaults.
+        let request = try #require(CreateGuidedPolicy.request(s, title: "", catalog: c))
+        #expect(request.template == BackendAPI.TemplatePick(play: "dodge", pack: "space"))
+    }
+
+    @Test func answersAreSentOnlyWhereTheyMeanSomething() throws {
+        let c = try guided()
+        var s = TemplateSelection()
+        s.pickPlay("dodge", in: c)
+        let play = c.play("dodge"), pack = c.pack("space")
+        s.pick("more/robot", of: try question("hero", in: c), play: play, pack: pack, in: c)
+        s.pick("more/gem", of: try question("catch", in: c), play: play, pack: pack, in: c)
+        s.pick("more/crab", of: try question("dodge", in: c), play: play, pack: pack, in: c)
+        s.pick("tricky", of: try question("level", in: c), play: play, pack: pack, in: c)
+        s.pick("brutal", of: try question("level", in: c), play: play, pack: pack, in: c)
+        #expect(s.isRecast(play: play, pack: pack, in: c))
+
+        let body = BackendAPI.CreateGameBody(
+            ingest_id: nil, elements: [], intent: "",
+            template: CreateGuidedPolicy.request(s, title: "", catalog: c)?.template)
+        let json = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
+        let sent = try #require(json["template"] as? [String: Any])
+        #expect(sent["hero"] as? String == "more/robot")
+        #expect(sent["catch"] as? [String] == ["space/star", "more/gem"])
+        #expect(sent["dodge"] as? String == "more/crab")
+        #expect(sent["level"] as? String == "tricky")
+        #expect(sent["surprise"] == nil)
+
+        // Tapping has nothing to dodge; coming back finds the pick again.
+        s.pickPlay("pop", in: c)
+        #expect(CreateGuidedPolicy.request(s, title: "", catalog: c)?.template.dodge == nil)
+        s.pickPlay("dodge", in: c)
+        #expect(CreateGuidedPolicy.request(s, title: "", catalog: c)?.template.dodge == "more/crab")
+    }
+
+    @Test func severalAnswersKeepAtLeastOneAndAtMostTheLimit() throws {
+        let c = try guided()
+        let q = try question("catch", in: c), play = c.play("dodge"), pack = c.pack("space")
+        var s = TemplateSelection()
+        func shown() -> [String] { s.shown(q, play: play, pack: pack, in: c) }
+        s.pick("space/star", of: q, play: play, pack: pack, in: c)
+        #expect(shown() == ["space/star"])
+        s.pick("more/gem", of: q, play: play, pack: pack, in: c)
+        s.pick("more/coin", of: q, play: play, pack: pack, in: c)
+        #expect(shown() == ["more/gem", "more/coin"])
+        s.pick("more/gem", of: q, play: play, pack: pack, in: c)
+        #expect(shown() == ["more/coin"])
+    }
+
+    @Test func aCreatorsOwnGameSendsOnlyWhatTheySaid() throws {
+        let c = try guided()
+        var s = TemplateSelection()
+        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c) == nil)
+        s.pick("easy", of: try question("level", in: c), play: nil, pack: nil, in: c)
+        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c)
+                == BackendAPI.TemplatePick(answers: { $0 == "level" ? ["easy"] : [] }))
+        s.pick(nil, of: try question("level", in: c), play: nil, pack: nil, in: c)
+        s.pickPack("ocean", in: c)
+        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c) == BackendAPI.TemplatePick(pack: "ocean"))
+        s.pickPack(nil, in: c)
+        #expect(CreateGuidedPolicy.ownRequest(s, catalog: c) == nil)
+    }
 }
