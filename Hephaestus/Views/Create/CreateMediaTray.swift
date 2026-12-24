@@ -32,15 +32,17 @@ struct CreateMediaTray: View {
             if pictures.isEmpty && loading == 0 {
                 picker { bigAdd }
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 140 : 92),
-                                             spacing: 10, alignment: .top)], spacing: 10) {
+                // Four in a row on a phone, so the suggested game stays in
+                // sight under a full set of pictures.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 140 : 76),
+                                             spacing: 8, alignment: .top)], spacing: 8) {
                     ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
                         tile(picture, number: index + 1)
                     }
                     ForEach(0..<loading, id: \.self) { _ in
                         ProgressView()
                             .tint(.white)
-                            .frame(maxWidth: .infinity, minHeight: 92)
+                            .frame(maxWidth: .infinity, minHeight: tileHeight)
                             .background(ArcadePulseTheme.surface, in: shape)
                     }
                     if loading == 0, pictures.count < most { picker { smallAdd } }
@@ -62,6 +64,7 @@ struct CreateMediaTray: View {
         }
     }
 
+    private var tileHeight: CGFloat { dynamicTypeSize.isAccessibilitySize ? 92 : 78 }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 
     private func picker<Content: View>(@ViewBuilder _ label: () -> Content) -> some View {
@@ -98,7 +101,7 @@ struct CreateMediaTray: View {
             Text("Add more").font(.caption.weight(.semibold))
         }
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, minHeight: 92)
+        .frame(maxWidth: .infinity, minHeight: tileHeight)
         .overlay { shape.strokeBorder(Color.white.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])) }
         .contentShape(Rectangle())
     }
@@ -109,7 +112,7 @@ struct CreateMediaTray: View {
         return Button { onOpen(picture.id) } label: {
             VStack(spacing: 4) {
                 CreatePictureThumbnail(picture: picture, role: role)
-                    .frame(height: 92)
+                    .frame(height: tileHeight)
                     .frame(maxWidth: .infinity)
                     .background(ArcadePulseTheme.raisedSurface)
                     .clipShape(shape)
