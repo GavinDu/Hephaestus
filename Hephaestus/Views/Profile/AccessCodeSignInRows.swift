@@ -19,6 +19,7 @@ enum ProfileSignInMethod {
 struct AccessCodeSignInRows: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var code = ""
+    @State private var isCodeShown = false
     @State private var isSigningIn = false
     /// What Profile shows under the rows; nil clears it.
     let show: (String?) -> Void
@@ -26,14 +27,34 @@ struct AccessCodeSignInRows: View {
     private var isEmpty: Bool { code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        SecureField("Access code", text: $code)
+        HStack(spacing: 8) {
+            Group {
+                if isCodeShown {
+                    TextField("Access code", text: $code)
+                } else {
+                    SecureField("Access code", text: $code)
+                }
+            }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .keyboardType(.asciiCapable)
             .submitLabel(.go)
             .onSubmit(signIn)
             .disabled(isSigningIn)
             .frame(minHeight: 44)
             .accessibilityIdentifier("profile.accessCode.field")
+            // A long code is hard to type on a phone without seeing it.
+            Button {
+                isCodeShown.toggle()
+            } label: {
+                Image(systemName: isCodeShown ? "eye.slash" : "eye")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(isCodeShown ? "Hide access code" : "Show access code")
+            .accessibilityIdentifier("profile.accessCode.show")
+        }
         Button(action: signIn) {
             Group {
                 if isSigningIn {
@@ -65,11 +86,12 @@ struct AccessCodeSignInRows: View {
             switch outcome {
             case .signedIn:
                 code = ""
+                isCodeShown = false
                 show("Signed in. This session lasts 30 days.")
                 DevLog.info(.api, "signed in with an access code")
             case .failed(let message):
                 // Hidden text is easier to type again than to correct.
-                if message == AccessCodeRejection.wrongCode.message { code = "" }
+                if message == AccessCodeRejection.wrongCode.message, !isCodeShown { code = "" }
                 show(message)
                 DevLog.error(.api, "access code sign-in did not complete")
             }

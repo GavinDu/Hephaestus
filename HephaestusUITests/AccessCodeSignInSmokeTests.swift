@@ -99,6 +99,12 @@ final class AccessCodeSignInSmokeTests: XCTestCase {
                        "A test build can't use Apple sign-in, so it shouldn't offer it.")
         keep(app, "sign-in-start")
 
+        let show = app.buttons["profile.accessCode.show"].firstMatch
+        app.tapReceived(show)
+        XCTAssertTrue(app.textFields["profile.accessCode.field"].firstMatch.waitForExistence(timeout: 5),
+                      "The code can be shown while it is typed.")
+        app.tapReceived(show)
+
         submit("not-the-code", in: app)
         let status = app.staticTexts["session-status"].firstMatch
         XCTAssertTrue(status.label.contains("isn't right"), "Unexpected message: \(status.label)")
