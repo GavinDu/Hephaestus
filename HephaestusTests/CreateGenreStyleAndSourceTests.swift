@@ -168,7 +168,8 @@ struct CreateSourcePreparationTests {
             $0.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
         }
         let sideways = UIImage(cgImage: try #require(photo.cgImage), scale: 1, orientation: .right)
-        let loaded = try #require(CreateSourceImage.load(try #require(sideways.jpegData(compressionQuality: 0.8))))
+        let file = try #require(sideways.jpegData(compressionQuality: 0.8))
+        let loaded = try #require(CreateSourceImage.load(file))
         #expect(loaded.width == 960 && loaded.height == 1280)
 
         // Vision may be missing on a simulator; the rest never depends on it.
