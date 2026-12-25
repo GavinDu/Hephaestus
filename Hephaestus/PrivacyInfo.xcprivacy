@@ -46,7 +46,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Games people make: titles, ideas, notes and story. Also scores and taps from finished runs, which are sent without an account. -->
+		<!-- Games people make: titles, ideas, notes and story. Also scores and taps from finished runs, which are sent without an account. The kinds of games a person makes also order the game ideas they are shown. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeGameplayContent</string>
@@ -57,6 +57,7 @@
 			<key>NSPrivacyCollectedDataTypePurposes</key>
 			<array>
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+				<string>NSPrivacyCollectedDataTypePurposeProductPersonalization</string>
 			</array>
 		</dict>
 		<!-- Comments, captions, topics, reports and moderation appeals. -->
