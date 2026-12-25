@@ -141,7 +141,11 @@ struct ProfileView: View {
 
     private func deleteAccount() async {
         do {
+            let account = BackendConfig.currentUserID
             _ = try await BackendAPI.shared.deleteAccount()
+            #if DEBUG
+            AccessCodeSignIn.accountWasDeleted(account)
+            #endif
             BackendConfig.clearSessionToken()
             tokenDraft = ""
             sessionMessage = "Account deleted. Your social data was removed."
@@ -181,7 +185,11 @@ struct ProfileView: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("profile.account.session-row")
-                    if BackendConfig.currentUserID.isEmpty {
+                    if BackendConfig.currentUserID.isEmpty && ProfileSignInMethod.usesAccessCode() {
+                        #if DEBUG
+                        AccessCodeSignInRows { sessionMessage = $0 }
+                        #endif
+                    } else if BackendConfig.currentUserID.isEmpty {
                         SignInWithAppleButton(.signIn) { request in
                             // Identity only: no name or email scope is requested.
                             // The backend sees just an opaque Apple identifier.

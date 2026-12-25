@@ -40,6 +40,14 @@ UI tests pass it to the app through `XCUIApplication.hephaestus()`; set
 `TEST_RUNNER_HEPHAESTUS_BACKEND_URL` for `xcodebuild test` (CI does this through
 `$GITHUB_ENV`).
 
+### Try the access code sign-in
+
+`run.sh` also starts a second, empty server on `https://localhost:8444` with
+real sessions and the made-up access code `practice-code`. Point
+`HEPHAESTUS_BACKEND_URL` at it, without `HEPHAESTUS_FAKE_USER`, and sign in from
+Profile. Its account is kept in the simulator's Keychain; the server forgets it
+when it restarts.
+
 Stop it with `tools/fake-backend/run.sh --stop`.
 
 ## Update the generator

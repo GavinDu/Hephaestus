@@ -335,6 +335,25 @@ struct CreatorProfile: Decodable {
     var following_count: Int
     var is_following: Bool
     var is_friend: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case creator_id, display_name, avatar_url, posts, post_count
+        case follower_count, following_count, is_following, is_friend
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        creator_id = try c.decode(String.self, forKey: .creator_id)
+        display_name = try c.decodeIfPresent(String.self, forKey: .display_name)
+        avatar_url = try c.decodeIfPresent(String.self, forKey: .avatar_url)
+        // The backend sends null, not an empty list, before a first post.
+        posts = try c.decodeIfPresent([FeedGame].self, forKey: .posts) ?? []
+        post_count = try c.decode(Int.self, forKey: .post_count)
+        follower_count = try c.decode(Int.self, forKey: .follower_count)
+        following_count = try c.decode(Int.self, forKey: .following_count)
+        is_following = try c.decode(Bool.self, forKey: .is_following)
+        is_friend = try c.decode(Bool.self, forKey: .is_friend)
+    }
 }
 
 // Authenticated Creator Studio data only. Never substitute public creator posts
@@ -624,6 +643,10 @@ struct CreateGameResponse: Codable {
 
 // MARK: - API client
 
+/// A refused request whose fixed error code the UI explains.
+protocol BackendRejection: Error {}
+extension ContentKitRejection: BackendRejection {}
+
 enum APIError: Error, LocalizedError {
     case badStatus(Int)
     case decoding(Error)
@@ -786,6 +809,18 @@ final class BackendAPI: ObservableObject {
         return URLSession(configuration: configuration)
     }()
 
+    #if DEBUG
+    // Long enough for a server that is waking up, but always an end: a stalled
+    // connection must not leave the sign-in button spinning.
+    private let signInSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 60
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
+    #endif
+
     private func url(_ path: String) -> URL {
         URL(string: BackendConfig.baseURL.absoluteString + "/" + path)!
     }
@@ -805,7 +840,7 @@ final class BackendAPI: ObservableObject {
     /// few endpoints whose fixed error codes the UI explains.
     private func send<T: Decodable>(
         _ type: T.Type, _ req: URLRequest, using transport: URLSession? = nil,
-        rejection: ((Int, Data) -> ContentKitRejection?)? = nil
+        rejection: ((Int, Data) -> (any BackendRejection)?)? = nil
     ) async throws -> T {
         let started = Date()
         do {
@@ -835,7 +870,7 @@ final class BackendAPI: ObservableObject {
             }
         } catch let err as APIError {
             throw err
-        } catch let err as ContentKitRejection {
+        } catch let err as any BackendRejection {
             throw err
         } catch {
             let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -925,6 +960,27 @@ final class BackendAPI: ObservableObject {
         let req = try makeRequest("v1/auth/apple", method: "POST", body: AppleSignInBody(identity_token: identityToken))
         return try await send(AppleSignInResponse.self, req)
     }
+
+    #if DEBUG
+    // MARK: - Access code sign-in (test builds only)
+
+    struct AccessCodeSignInResponse: Decodable {
+        var access_token: String
+        var expires_in: Int
+        var subject: String
+    }
+    private struct AccessCodeSignInBody: Encodable { var access_code: String; var device_key: String }
+
+    /// Trades the server's access code for the same kind of session as Apple
+    /// sign-in. The account comes from `deviceKey`; see AccessCodeSignIn.
+    func signInWithAccessCode(_ code: String, deviceKey: String) async throws -> AccessCodeSignInResponse {
+        let req = try makeRequest("v1/auth/web", method: "POST",
+                                  body: AccessCodeSignInBody(access_code: code, device_key: deviceKey))
+        return try await send(AccessCodeSignInResponse.self, req, using: signInSession) { status, data in
+            AccessCodeRejection.from(status: status, body: data)
+        }
+    }
+    #endif
 
     /// Deletes the signed-in account server-side (social data purged,
     /// subject tombstoned). The caller clears the local session after.

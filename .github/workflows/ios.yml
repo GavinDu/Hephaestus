@@ -134,8 +134,10 @@ jobs:
           # second run's simulator clone was denied launch by
           # SpringBoard in two consecutive runs — the retry produced
           # noise, not signal.
+          # Signed for the simulator (Xcode's default, no account needed):
+          # an unsigned app has no Keychain, and the sign-in test needs it.
           set -o pipefail
-          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/PlayerSmokeTests -only-testing:HephaestusUITests/HomeFeedSmokeTests -only-testing:HephaestusUITests/ActivityInboxSmokeTests -only-testing:HephaestusUITests/CreateContentSmokeTests -only-testing:HephaestusUITests/CreateGuidedSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/PlayerSmokeTests -only-testing:HephaestusUITests/HomeFeedSmokeTests -only-testing:HephaestusUITests/ActivityInboxSmokeTests -only-testing:HephaestusUITests/CreateContentSmokeTests -only-testing:HephaestusUITests/CreateGuidedSmokeTests -only-testing:HephaestusUITests/AccessCodeSignInSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
       # Phase 2b producer: turn the smoke run into a test-feedback.json
       # artifact for the AI coding feedback loop. Advisory only — it
       # never fails this job (the script exits 0 even when it cannot
@@ -144,7 +146,7 @@ jobs:
       - name: Show fake backend logs after a failure
         if: failure()
         run: |
-          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/sign-in-server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
       - name: Build test-feedback artifact
         if: always()
         run: |
@@ -170,7 +172,7 @@ jobs:
       # without downloading the artifact. Advisory only.
       - name: Print Home feed and Create review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --limit 40 --max-px 900
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --prefix sign-in- --limit 44 --max-px 900
       # A raw app-window PNG may carry an EXIF orientation that makes its
       # stored width/height misleading. Validate the original full-screen
       # landscape attachments with the same byte-preserving verifier used

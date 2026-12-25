@@ -35,13 +35,11 @@ import (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8443", "HTTPS address to listen on")
 	upstream := flag.String("upstream", "http://127.0.0.1:8080", "plain HTTP fake backend")
+	signInListen := flag.String("sign-in-listen", "", "second HTTPS address, for the sign-in practice server")
+	signInUpstream := flag.String("sign-in-upstream", "", "plain HTTP sign-in practice server")
 	caOut := flag.String("ca-out", "fake-backend-ca.pem", "where to write the local CA certificate")
 	flag.Parse()
 
-	target, err := url.Parse(*upstream)
-	if err != nil {
-		log.Fatalf("upstream: %v", err)
-	}
 	cert, caPEM, err := makeCertificates()
 	if err != nil {
 		log.Fatalf("certificates: %v", err)
@@ -50,6 +48,21 @@ func main() {
 		log.Fatalf("write CA: %v", err)
 	}
 
+	// Both servers share the certificate, so a simulator trusts one authority.
+	if *signInListen != "" {
+		go serve(*signInListen, *signInUpstream, cert)
+	}
+	log.Printf("local CA at %s", *caOut)
+	serve(*listen, *upstream, cert)
+}
+
+// serve forwards HTTPS requests on listen to a plain HTTP server. It only
+// returns by ending the process.
+func serve(listen, upstream string, cert tls.Certificate) {
+	target, err := url.Parse(upstream)
+	if err != nil || target.Host == "" {
+		log.Fatalf("upstream %q is not a URL (%v)", upstream, err)
+	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.FlushInterval = -1
 	base := proxy.Director
@@ -67,7 +80,7 @@ func main() {
 		proxy.ServeHTTP(w, r)
 	})
 	srv := &http.Server{
-		Addr:    *listen,
+		Addr:    listen,
 		Handler: handler,
 		// net/http also uses this as the TLS handshake deadline. On a freshly
 		// booted simulator the client can take well over 10 s to evaluate
@@ -79,7 +92,7 @@ func main() {
 			MinVersion:   tls.VersionTLS12,
 		},
 	}
-	log.Printf("fake backend HTTPS on https://%s -> %s (CA at %s)", *listen, target, *caOut)
+	log.Printf("fake backend HTTPS on https://%s -> %s", listen, target)
 	log.Fatal(srv.ListenAndServeTLS("", ""))
 }
 
