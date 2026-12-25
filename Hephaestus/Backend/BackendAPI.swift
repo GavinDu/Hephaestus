@@ -809,6 +809,18 @@ final class BackendAPI: ObservableObject {
         return URLSession(configuration: configuration)
     }()
 
+    #if DEBUG
+    // Long enough for a server that is waking up, but always an end: a stalled
+    // connection must not leave the sign-in button spinning.
+    private let signInSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 60
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
+    #endif
+
     private func url(_ path: String) -> URL {
         URL(string: BackendConfig.baseURL.absoluteString + "/" + path)!
     }
@@ -964,7 +976,7 @@ final class BackendAPI: ObservableObject {
     func signInWithAccessCode(_ code: String, deviceKey: String) async throws -> AccessCodeSignInResponse {
         let req = try makeRequest("v1/auth/web", method: "POST",
                                   body: AccessCodeSignInBody(access_code: code, device_key: deviceKey))
-        return try await send(AccessCodeSignInResponse.self, req) { status, data in
+        return try await send(AccessCodeSignInResponse.self, req, using: signInSession) { status, data in
             AccessCodeRejection.from(status: status, body: data)
         }
     }

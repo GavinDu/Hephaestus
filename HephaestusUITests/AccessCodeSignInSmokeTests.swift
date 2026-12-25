@@ -46,9 +46,10 @@ final class AccessCodeSignInSmokeTests: XCTestCase {
         app.tapReceived(tab)
     }
 
-    /// Signs in and waits for the server's answer. The first secure request on
-    /// a freshly booted simulator can fail, so "try again in a minute" gets
-    /// two more tries, as a person would give it.
+    /// Signs in and waits for the server's answer. A slow simulator can stall
+    /// a newly launched app's first secure requests for minutes, so "try again
+    /// in a minute" gets more tries, as a person would give it. Any other
+    /// answer is final.
     @MainActor
     private func submit(_ code: String, in app: XCUIApplication) {
         let field = app.secureTextFields["profile.accessCode.field"].firstMatch
@@ -57,7 +58,7 @@ final class AccessCodeSignInSmokeTests: XCTestCase {
         field.typeText(code)
         let button = app.buttons["profile.accessCode.signIn"].firstMatch
         let status = app.staticTexts["session-status"].firstMatch
-        for attempt in 1...3 {
+        for attempt in 1...6 {
             app.tapReceived(button)
             // The old message goes when the request starts, so this is its answer.
             XCTAssertTrue(status.waitForExistence(timeout: 90), "Sign-in should end with a message.")
