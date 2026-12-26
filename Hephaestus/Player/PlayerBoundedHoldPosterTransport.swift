@@ -118,7 +118,8 @@ struct PlayerHoldPosterTransfer {
 @MainActor
 enum PlayerBoundedHoldPosterTransport {
     static func fetch(
-        original: URL, backendOrigin: URL, testProtocolClasses: [AnyClass]? = nil
+        original: URL, backendOrigin: URL, testProtocolClasses: [AnyClass]? = nil,
+        testDeadline: TimeInterval? = nil
     ) async -> Data? {
         guard !Task.isCancelled,
               let redirects = PlayerHoldPosterRedirectDelegate(
@@ -134,12 +135,18 @@ enum PlayerBoundedHoldPosterTransport {
         configuration.timeoutIntervalForRequest = 12
         configuration.timeoutIntervalForResource = 15
         if let testProtocolClasses { configuration.protocolClasses = testProtocolClasses }
+        var request = PlayerHoldPosterRedirectDelegate.request(for: original)
+        if let testDeadline {
+            request.timeoutInterval = testDeadline
+            configuration.timeoutIntervalForRequest = testDeadline
+            configuration.timeoutIntervalForResource = testDeadline
+        }
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 
         do {
             let (bytes, rawResponse) = try await session.bytes(
-                for: PlayerHoldPosterRedirectDelegate.request(for: original),
+                for: request,
                 delegate: redirects
             )
             guard !Task.isCancelled,
