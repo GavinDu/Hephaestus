@@ -102,6 +102,12 @@ final class CreateContentSmokeTests: XCTestCase {
         why.typeText("My cat and dog are best friends.")
         Thread.sleep(forTimeInterval: 2)
         keepCreateShot("create-content-92-comic-why", app)
+        // Scrolling on puts the keyboard away.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
+                      "The keyboard should not cover the panels.")
         let second = app.switches["comic.edit.include.2"].firstMatch
         scrollUp(app, to: second)
         XCTAssertEqual(second.value as? String, "1")
