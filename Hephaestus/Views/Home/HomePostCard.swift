@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// One Instagram-style post for a playable game: creator header, poster
-/// you tap (or press Play on) to play, double-tap to like, an action row
-/// (like, comment, share, save), the likes line, the caption and a link to
-/// the comments. Every number and name comes from the backend.
+/// One game's comic, opened from the gallery: who made it, the comic itself
+/// (double-tap its cover to like it, Play to play), an action row (like,
+/// comment, share, save), the likes line and a link to the comments. Every
+/// number and name comes from the backend.
 struct HomePostCard: View {
     let game: FeedGame
     let isLiked: Bool
@@ -21,6 +21,8 @@ struct HomePostCard: View {
     let onReport: () -> Void
     let onNotInterested: () -> Void
     let onPlayOriginal: () -> Void
+    /// Only for the author of the game.
+    var onEditComic: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var heartBurst = false
@@ -28,6 +30,8 @@ struct HomePostCard: View {
     private var creatorName: String {
         HomePostPolicy.creatorName(ownerID: game.ownerID, displayName: game.creatorDisplayName)
     }
+
+    private var comic: GameComic { ComicPolicy.comic(for: game) }
 
     private var hasCreator: Bool {
         !(game.ownerID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -38,7 +42,11 @@ struct HomePostCard: View {
             header
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-            media
+            ComicStrip(gameID: game.id, title: game.title, comic: comic, creatorName: creatorName,
+                       howToPlay: game.howItPlays?.line, onPlay: onPlay,
+                       onDoubleTapCover: likeFromDoubleTap)
+                .padding(.horizontal, 8)
+                .overlay(alignment: .top) { heart }
             actionRow
                 .padding(.horizontal, 6)
             details
@@ -85,6 +93,12 @@ struct HomePostCard: View {
             }
             Spacer(minLength: 0)
             Menu {
+                if let onEditComic {
+                    Button(action: onEditComic) {
+                        Label("Edit my comic", systemImage: "book")
+                    }
+                    .accessibilityIdentifier("home.post.editComic.\(game.id)")
+                }
                 if let link = HomeShareLink.url(for: game.id) {
                     ShareLink(item: link) { Label("Share", systemImage: "paperplane") }
                 }
@@ -106,46 +120,18 @@ struct HomePostCard: View {
         .foregroundStyle(ArcadePulseTheme.textPrimary)
     }
 
-    // MARK: Media
+    // MARK: Liking the cover
 
-    private var media: some View {
-        Color.clear
-            .aspectRatio(HomePostPolicy.mediaAspect(game.previewAspect), contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay { HomePoster(game: game, showsWholePoster: true) }
-            .clipped()
-            .overlay {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 96))
-                    .foregroundStyle(.white)
-                    .shadow(radius: 12)
-                    .scaleEffect(heartBurst ? 1 : 0.4)
-                    .opacity(heartBurst ? 0.95 : 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
-            // Instagram: a double tap on the photo likes it; a single tap
-            // opens the game, because the post is something to play.
-            .onTapGesture(count: 2) { likeFromDoubleTap() }
-            .onTapGesture(count: 1) { onPlay() }
-            .overlay(alignment: .bottomTrailing) {
-                Button(action: onPlay) {
-                    Label("Play", systemImage: "play.fill")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 18)
-                        .frame(minHeight: ArcadePulseTheme.playHeight)
-                        .background(ArcadePulseTheme.playGradient(), in: Capsule())
-                        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-                }
-                .buttonStyle(.plain)
-                .padding(12)
-                .accessibilityLabel("Play \(game.title)")
-                .accessibilityIdentifier("home.post.play.\(game.id)")
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("home.post.media.\(game.id)")
+    private var heart: some View {
+        Image(systemName: "heart.fill")
+            .font(.system(size: 96))
+            .foregroundStyle(.white)
+            .shadow(radius: 12)
+            .scaleEffect(heartBurst ? 1 : 0.4)
+            .opacity(heartBurst ? 0.95 : 0)
+            .padding(.top, 140)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private func likeFromDoubleTap() {
@@ -208,10 +194,6 @@ struct HomePostCard: View {
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("home.post.likes.\(game.id)")
             }
-            Text(game.title)
-                .font(.subheadline.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("home.post.title.\(game.id)")
             if let remixLine = HomePostPolicy.remixLine(game.remixOf) {
                 Button(action: onPlayOriginal) {
                     Label(remixLine, systemImage: "arrow.triangle.2.circlepath")
@@ -226,15 +208,12 @@ struct HomePostCard: View {
                 .accessibilityHint("Plays the original game")
                 .accessibilityIdentifier("home.post.remixedFrom.\(game.id)")
             }
-            if let caption = HomePostPolicy.caption(caption: game.caption, idea: game.idea) {
+            if let caption = ComicPolicy.captionBelow(game, comic: comic) {
                 (Text(creatorName).fontWeight(.semibold) + Text(" ") + Text(caption))
                     .font(.subheadline)
-                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("home.post.caption.\(game.id)")
             }
-            FeedHowToPlayLine(gameID: game.id, howItPlays: game.howItPlays,
-                              color: ArcadePulseTheme.textSecondary)
             if let topics = game.topics, !topics.isEmpty {
                 Text(topics.prefix(4).map { "#\($0)" }.joined(separator: " "))
                     .font(.subheadline)
@@ -256,16 +235,12 @@ struct HomePostCard: View {
     }
 }
 
-/// The post photo: the server-made poster when there is one, otherwise the
+/// A profile grid tile's photo: the server-made poster when there is one, otherwise the
 /// game's stable fallback gradient with its title. Never a fake screenshot.
 /// Once the poster has loaded it is an image for VoiceOver ("Poster for
 /// <title>", identifier `home.poster.<id>`); the fallback stays hidden.
 struct HomePoster: View {
     let game: FeedGame
-    /// Feed posts show the whole poster (games are tall, and the hero is
-    /// often at the bottom) over a blurred copy of itself; profile grid
-    /// tiles crop to fill, like Instagram thumbnails.
-    var showsWholePoster = false
     /// Told whether the real poster is on screen (true once it loads,
     /// false when there is none or it failed), so a tile can say so.
     var onPosterShown: ((Bool) -> Void)? = nil
@@ -288,19 +263,8 @@ struct HomePoster: View {
                 if let raw = game.previewPosterURL, let url = URL(string: raw) {
                     AsyncImage(url: url) { phase in
                         if let image = phase.image {
-                            Group {
-                                if showsWholePoster {
-                                    ZStack {
-                                        image.resizable().scaledToFill()
-                                            .blur(radius: 28)
-                                            .overlay(Color.black.opacity(0.35))
-                                        image.resizable().scaledToFit()
-                                    }
-                                } else {
-                                    image.resizable().scaledToFill()
-                                }
-                            }
-                            .onAppear { setPosterShown(true) }
+                            image.resizable().scaledToFill()
+                                .onAppear { setPosterShown(true) }
                         } else {
                             Color.clear
                                 .onAppear { if phase.error != nil { setPosterShown(false) } }

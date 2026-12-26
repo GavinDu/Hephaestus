@@ -1,8 +1,7 @@
 import Foundation
 
-/// Pure rules for the Instagram-style Home feed: one post per game, with a
-/// creator header, a poster you tap to play, an action row, a likes line, a
-/// caption and a comments link. Only real backend values are shown; a
+/// Pure rules for what stands around a comic on Home: a creator header, an
+/// action row, a likes line, a caption and a comments link. Only real backend values are shown; a
 /// missing count or poster is left out rather than invented.
 enum HomePostPolicy {
     /// "1 like", "12 likes", "1,204 likes", or nothing for zero/unknown.
@@ -85,13 +84,6 @@ enum HomePostPolicy {
     /// A profile grid tile's value: whether its real poster is on screen.
     static func posterValue(shown: Bool) -> String {
         shown ? "Poster displayed" : "No poster"
-    }
-
-    /// Instagram crops tall photos to 4:5 and wide ones to 1.91:1. Games are
-    /// mostly portrait, so posts keep 4:5 unless the poster is wider.
-    static func mediaAspect(_ previewAspect: Double?) -> CGFloat {
-        guard let aspect = previewAspect, aspect.isFinite, aspect > 0 else { return 4.0 / 5.0 }
-        return CGFloat(min(max(aspect, 4.0 / 5.0), 1.91))
     }
 
     /// "now", "5m", "3h", "2d", "4w" since publishing, like Instagram's

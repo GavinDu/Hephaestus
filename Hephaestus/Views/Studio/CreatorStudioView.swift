@@ -29,6 +29,7 @@ struct CreatorStudioView: View {
     @State private var loadError: String?
     @State private var lastFailureWasReset = false
     @State private var playerRequest: PixiPlayerRequest?
+    @State private var comicProject: CreatorProject?
 
     private enum ProjectFilter: String, CaseIterable, Identifiable {
         case all, draft, generating, ready, failed
@@ -186,6 +187,7 @@ struct CreatorStudioView: View {
                 isLoading = false
                 isLoadingMore = false
                 playerRequest = nil
+                comicProject = nil
                 // Only the new account's fetch is asynchronous. The exact
                 // credential snapshot in load rejects stale responses.
                 if !BackendConfig.currentUserID.isEmpty {
@@ -194,6 +196,9 @@ struct CreatorStudioView: View {
             }
             .fullScreenCover(item: $playerRequest) { req in
                 PixiPlayerSheet(gameID: req.gameID, title: req.title)
+            }
+            .sheet(item: $comicProject) { project in
+                PostedComicSheet(gameID: project.gameID, title: project.title)
             }
             .accessibilityIdentifier("studio.arcadePulse.root")
         }
@@ -395,6 +400,14 @@ struct CreatorStudioView: View {
                 ArcadePulsePlayCTA {
                     playerRequest = PixiPlayerRequest(gameID: project.gameID, title: project.title)
                 }
+                Button { comicProject = project } label: {
+                    Label("Edit comic", systemImage: "book")
+                        .frame(maxWidth: .infinity, minHeight: ArcadePulseTheme.minimumTarget)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .accessibilityLabel("Edit the comic of \(project.title)")
+                .accessibilityIdentifier("studio.project.comic.\(project.gameID)")
             } else {
                 Label("Not publicly playable yet", systemImage: "lock")
                     .font(.caption)

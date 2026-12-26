@@ -41,14 +41,6 @@ struct HomePostPolicyTests {
         #expect(HomePostPolicy.initials("!!") == "?")
     }
 
-    @Test func mediaKeepsInstagramsPortraitAndWideLimits() {
-        #expect(HomePostPolicy.mediaAspect(nil) == 0.8)
-        #expect(HomePostPolicy.mediaAspect(0.462) == 0.8)
-        #expect(HomePostPolicy.mediaAspect(1.0) == 1.0)
-        #expect(HomePostPolicy.mediaAspect(3.0) == 1.91)
-        #expect(HomePostPolicy.mediaAspect(-1) == 0.8)
-    }
-
     @Test func ageSincePublishing() {
         let now = HomePostPolicy.parseDate("2026-12-19T12:00:00Z")!
         #expect(HomePostPolicy.age(publishedAt: "2026-12-19T11:59:30Z", now: now) == "now")

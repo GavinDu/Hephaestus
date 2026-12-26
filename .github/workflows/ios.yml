@@ -172,7 +172,7 @@ jobs:
       # without downloading the artifact. Advisory only.
       - name: Print Home feed and Create review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --prefix sign-in- --limit 44 --max-px 900
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --prefix sign-in- --limit 56 --max-px 900
       # A raw app-window PNG may carry an EXIF orientation that makes its
       # stored width/height misleading. Validate the original full-screen
       # landscape attachments with the same byte-preserving verifier used
@@ -295,6 +295,7 @@ jobs:
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorTopicSearchKeyboardAndApplyAreReachable \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorDirectoryNormalDoneKeepsFeedDestination \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadGameDetailsAdaptiveLayout \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests/testTheGalleryOpensACreatorsComicAndPlaysItsGame \
             -parallel-testing-enabled NO -resultBundlePath /tmp/ipad-feed-ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/ipad-feed-ui.log || {
               grep -E "error:|XCTAssert" /tmp/ipad-feed-ui.log | sort -u | head -30 | while read -r l; do
@@ -378,6 +379,9 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
+      - name: Print Home gallery review screenshots
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/ipad-feed-ui-screenshots --prefix home- --limit 8 --max-px 900
       # Native app-window landscape attachments can export with a misleading
       # portrait crop and black bands. Keep originals; validate and separately
       # publish orientation-correct *full-screen* evidence for review.

@@ -38,12 +38,12 @@ final class ActivityInboxSmokeTests: XCTestCase {
     @MainActor
     private func openHome(_ app: XCUIApplication) {
         app.launch()
-        let play = firstElement(app, prefix: "home.post.play.")
+        let cover = firstElement(app, prefix: "home.cover.")
         let retry = app.buttons["home.retry"].firstMatch
-        for _ in 1...3 where !play.waitForExistence(timeout: 20) {
+        for _ in 1...3 where !cover.waitForExistence(timeout: 20) {
             if retry.exists { retry.tap() }
         }
-        XCTAssertTrue(play.waitForExistence(timeout: 20), "Home should show at least one playable post.")
+        XCTAssertTrue(cover.waitForExistence(timeout: 20), "Home should show at least one cover.")
     }
 
     @MainActor
@@ -103,14 +103,22 @@ final class ActivityInboxSmokeTests: XCTestCase {
         self.app = app
         openHome(app)
 
-        let credit = firstElement(app, prefix: "home.post.remixedFrom.")
         let window = app.windows.firstMatch
-        for _ in 0..<12 {
-            if credit.exists && credit.isHittable { break }
-            // Short drags, so the line can't be skipped between two looks.
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.7))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)))
+        func scroll(to element: XCUIElement, above bottom: CGFloat) {
+            for _ in 0..<16 where !(element.exists && element.isHittable && element.frame.maxY < bottom) {
+                // Short drags, so nothing can be skipped between two looks.
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
+                    .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.42)))
+            }
         }
+        let remix = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "home.cover.", "Remixed from ")).firstMatch
+        scroll(to: remix, above: window.frame.height * 0.9)
+        XCTAssertTrue(remix.exists && remix.isHittable, "The seeded remix should be in the gallery.")
+        remix.tap()
+        let credit = firstElement(app, prefix: "home.post.remixedFrom.")
+        XCTAssertTrue(app.descendants(matching: .any)["comic.panel.1"].firstMatch.waitForExistence(timeout: 10))
+        scroll(to: credit, above: window.frame.height * 0.8)
         XCTAssertTrue(credit.exists && credit.isHittable, "The seeded remix should credit its original.")
         XCTAssertTrue(credit.label.hasPrefix("Remixed from ") && credit.label.hasSuffix(" by Mika Draws"),
                       "Unexpected credit: \(credit.label)")
@@ -119,10 +127,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
         let comments = app.buttons["home.post.viewComments.\(id)"].firstMatch
         XCTAssertTrue(comments.waitForExistence(timeout: 10))
         XCTAssertEqual(comments.label, "View all 2 comments")
-        for _ in 0..<3 where !comments.isHittable {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.45)))
-        }
+        scroll(to: comments, above: window.frame.height * 0.9)
         Thread.sleep(forTimeInterval: 1)
         keep(app, "activity-remix-post")
     }

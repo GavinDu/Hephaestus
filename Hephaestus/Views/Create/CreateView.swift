@@ -138,6 +138,12 @@ struct CreatePublishAttemptGate {
         state = .unconfirmed
     }
 
+    /// The backend answered that it posted nothing, so trying again is safe.
+    mutating func refuse(for gameID: String) {
+        guard self.gameID == gameID, state == .inFlight else { return }
+        state = .ready
+    }
+
     mutating func resetForNewLocalGame() {
         self = CreatePublishAttemptGate()
     }
@@ -228,6 +234,11 @@ struct CreateView: View {
     @State private var publishMessage: String?
     @State private var isPublishing = false
     @State private var publishAttemptGate = CreatePublishAttemptGate()
+    /// What could go in the game's comic; nil on a backend without comics.
+    @State private var comic: ComicDraft?
+    /// Off until the creator turns it on: their pictures and story stay
+    /// private unless they choose to show them.
+    @State private var showsComic = false
     @State private var playerRequest: PixiPlayerRequest?
     @State private var showsProjects = false
     @State private var studioProfileDismissGate = CreatorStudioProfileDismissGate()
@@ -249,7 +260,12 @@ struct CreateView: View {
                         .accessibilityIdentifier("create.progress")
                         .task(id: job.job_id) { await pollJob(job.job_id) }
                 case .done(let gameID):
-                    doneView(gameID: gameID)
+                    ScrollView {
+                        doneView(gameID: gameID)
+                            .frame(maxWidth: .infinity)
+                    }
+                        .scrollDismissesKeyboard(.interactively)
+                        .task(id: gameID) { await loadComic(gameID: gameID) }
                         .onAppear {
                             // Straight into play: the finished game opens once.
                             if autoPlayedGameID != gameID {
@@ -730,8 +746,7 @@ struct CreateView: View {
                 .modifier(ArcadePulseCreatePublishFieldStyle())
                 .accessibilityLabel("Topics, separated by commas")
                 .accessibilityIdentifier("create.publish.topics")
-                Text("Publishing submits this game, its idea line, caption, and topics for public distribution. It enters moderation before appearing in feeds.")
-                    .font(.caption).foregroundStyle(.secondary)
+                comicChoice(gameID: gameID)
                 Toggle("Let others remix this game", isOn: $allowRemixes)
                     .disabled(isPublishing || publishAttemptGate.state != .ready)
                     .accessibilityIdentifier("create.publish.allowRemixes")
@@ -743,14 +758,17 @@ struct CreateView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("create.publish.status")
-                    Button {
-                        showsProjects = true
-                    } label: {
-                        Label("Check My Projects", systemImage: "square.stack.3d.up")
-                            .frame(maxWidth: .infinity, minHeight: 48)
+                    // A refused post is not there to look for.
+                    if publishAttemptGate.state != .ready {
+                        Button {
+                            showsProjects = true
+                        } label: {
+                            Label("Check My Projects", systemImage: "square.stack.3d.up")
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("create.publish.projects")
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("create.publish.projects")
                 }
                 Button {
                     Task { await publish(gameID: gameID) }
@@ -765,7 +783,8 @@ struct CreateView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!PlayableExpression.canPublishPublicly(hasConsent: hasPublicPublishConsent, isPublishing: isPublishing) ||
+                .disabled((showsComic && comic?.canSend != true) ||
+                          !PlayableExpression.canPublishPublicly(hasConsent: hasPublicPublishConsent, isPublishing: isPublishing) ||
                           !publishAttemptGate.canBegin(for: gameID))
                 .accessibilityIdentifier("create.publish.action")
             }
@@ -775,6 +794,23 @@ struct CreateView: View {
                 .accessibilityIdentifier("create.publish.makeAnother")
         }
         .padding()
+    }
+
+    /// Whether the comic goes with it, and what posting makes public.
+    @ViewBuilder
+    private func comicChoice(gameID: String) -> some View {
+        if let current = comic {
+            ComicPublishChoice(gameID: gameID, draft: Binding(
+                get: { comic ?? current }, set: { comic = $0 }), isOn: $showsComic)
+                .disabled(isPublishing || publishAttemptGate.state != .ready)
+                // What was agreed to has changed.
+                .onChange(of: showsComic) { _, isOn in if isOn { hasPublicPublishConsent = false } }
+                .onChange(of: current.choice) { if showsComic { hasPublicPublishConsent = false } }
+        }
+        Text(showsComic
+             ? "Publishing submits this game, its idea line, caption, topics, and the comic with the pictures and words you chose for public distribution. It enters moderation before appearing in feeds."
+             : "Publishing submits this game, its idea line, caption, and topics for public distribution. It enters moderation before appearing in feeds.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 
     private func publish(gameID: String) async {
@@ -788,15 +824,26 @@ struct CreateView: View {
             _ = try await BackendAPI.shared.publishPost(
                 gameID: gameID, caption: publishCaption, topics: topics,
                 allowRemixes: allowRemixes,
-                idea: idea.isEmpty ? nil : idea)
+                idea: idea.isEmpty ? nil : idea,
+                comic: showsComic ? comic?.choice : nil)
             publishAttemptGate.acknowledge(for: gameID)
             publishMessage = "Submitted for moderation. The post appears in feeds after approval."
+        } catch let refused as ComicRejection {
+            publishAttemptGate.refuse(for: gameID)
+            publishMessage = refused.message
         } catch {
             // The server may have accepted a public POST even if the response
             // was lost. Do not offer another blind submit in this session.
             publishAttemptGate.markUnconfirmed(for: gameID)
             publishMessage = CreateErrorPresentation.message(for: error, stage: .publish)
         }
+    }
+
+    private func loadComic(gameID: String) async {
+        guard comic == nil else { return }
+        // Left out quietly when it can't be loaded: the game still posts,
+        // with nothing private in it.
+        comic = try? await BackendAPI.shared.fetchComicDraft(gameID: gameID)
     }
 
     private func reset() {
@@ -815,6 +862,8 @@ struct CreateView: View {
         publishTopics = ""
         publishMessage = nil
         publishAttemptGate.resetForNewLocalGame()
+        comic = nil
+        showsComic = false
         hasSourceConsent = false
         hasPublicPublishConsent = false
         allowRemixes = true
