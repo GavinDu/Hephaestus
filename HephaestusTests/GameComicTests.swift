@@ -83,11 +83,11 @@ struct GameComicTests {
 
     @Test func theBylineOnlyCreditsWhatTheAuthorGave() {
         let photo = panel(), told = panel(.art, "I made this.", from: .author), helped = panel(.art, "And then.", from: .helper)
-        #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [photo, told]), name: "Ada") == "Story and pictures by Ada")
-        #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [photo, helped]), name: "Ada") == "Pictures by Ada")
+        #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [photo, photo, told]), name: "Ada") == "Story and pictures by Ada")
+        #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [photo, helped]), name: "Ada") == "Picture by Ada")
         #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [told]), name: "Ada") == "Story by Ada")
         #expect(ComicPolicy.byline(GameComic(isAuthors: false, panels: [told]), name: "Ada") == "By Ada")
-        #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [photo], why: "Hi"), name: nil) == "Story and pictures by you")
+        #expect(ComicPolicy.byline(GameComic(isAuthors: true, panels: [photo], why: "Hi"), name: nil) == "Story and picture by you")
     }
 
     @Test func theLegendNamesOnlyTheWritersOnThePage() {

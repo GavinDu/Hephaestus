@@ -47,6 +47,7 @@ enum ComicImageLoader {
 
 struct ComicRemoteImage<Content: View>: View {
     let url: URL?
+    var alignment: Alignment = .center
     var onShown: ((Bool) -> Void)?
     @ViewBuilder let content: (Image?) -> Content
 
@@ -55,7 +56,7 @@ struct ComicRemoteImage<Content: View>: View {
     var body: some View {
         // The clear layer keeps the view, and so the loading, alive while
         // there is nothing to show yet.
-        ZStack {
+        ZStack(alignment: alignment) {
             Color.clear
             content(image.map { Image(uiImage: $0) })
         }
@@ -109,16 +110,19 @@ struct ComicGround: View {
 struct ComicPicture: View {
     let panel: GameComic.Panel
     let gameID: String
-    /// Covers are tall and narrow; the hero of a game stands low in its
-    /// scene, so a poster keeps its lower part.
+    /// A gallery cover, where art gets more air.
     var isTile = false
     var onShown: ((Bool) -> Void)?
 
+    private var alignment: Alignment { panel.kind == .poster ? .bottom : .center }
+
     var body: some View {
         ComicGround(gameID: gameID)
-            .overlay(alignment: panel.kind == .poster && isTile ? .bottom : .center) {
+            // The hero of a game stands low in its scene, so a poster keeps
+            // its lower part.
+            .overlay(alignment: alignment) {
                 if panel.hasPicture {
-                    ComicRemoteImage(url: panel.imageURL, onShown: onShown) { image in
+                    ComicRemoteImage(url: panel.imageURL, alignment: alignment, onShown: onShown) { image in
                         if let image { placed(image) }
                     }
                 }
@@ -131,13 +135,6 @@ struct ComicPicture: View {
         switch panel.kind {
         case .art:
             image.resizable().scaledToFit().padding(isTile ? 22 : 14)
-        case .poster where !isTile:
-            ZStack {
-                image.resizable().scaledToFill()
-                    .blur(radius: 28)
-                    .overlay(Color.black.opacity(0.35))
-                image.resizable().scaledToFit()
-            }
         default:
             image.resizable().scaledToFill()
         }

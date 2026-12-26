@@ -247,7 +247,7 @@ struct ComicEditor: View {
             .frame(maxWidth: .infinity)
             .padding(16)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
         .background(ArcadePulseTheme.canvas)
         .foregroundStyle(ArcadePulseTheme.textPrimary)
     }

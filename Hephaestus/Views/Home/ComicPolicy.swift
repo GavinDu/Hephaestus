@@ -68,12 +68,13 @@ enum ComicPolicy {
     /// Who made it, on the cover. `name` is nil for the reader's own comic.
     static func byline(_ comic: GameComic, name: String?) -> String {
         let who = name ?? "you"
-        let ownPictures = comic.panels.contains { $0.kind == .photo }
+        let photos = comic.panels.filter { $0.kind == .photo }.count
+        let pictures = photos == 1 ? "picture" : "pictures"
         let ownWords = comic.why != nil || comic.panels.contains { $0.writer == .author }
         guard comic.isAuthors else { return "By \(who)" }
-        switch (ownWords, ownPictures) {
-        case (true, true): return "Story and pictures by \(who)"
-        case (false, true): return "Pictures by \(who)"
+        switch (ownWords, photos > 0) {
+        case (true, true): return "Story and \(pictures) by \(who)"
+        case (false, true): return "\(pictures.capitalized) by \(who)"
         case (true, false): return "Story by \(who)"
         case (false, false): return "By \(who)"
         }

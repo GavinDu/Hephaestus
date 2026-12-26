@@ -102,7 +102,6 @@ final class CreateContentSmokeTests: XCTestCase {
         why.typeText("My cat and dog are best friends.")
         Thread.sleep(forTimeInterval: 2)
         keepCreateShot("create-content-92-comic-why", app)
-        app.swipeUp()
         let second = app.switches["comic.edit.include.2"].firstMatch
         scrollUp(app, to: second)
         XCTAssertEqual(second.value as? String, "1")
