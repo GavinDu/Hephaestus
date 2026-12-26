@@ -92,7 +92,7 @@ enum ComicPolicy {
             entries.append(.init(writer: .author, title: name.map { "\($0)'s own words" } ?? "Your own words"))
         }
         if comic.panels.contains(where: { $0.writer == .helper }) {
-            entries.append(.init(writer: .helper, title: "Added to link the story"))
+            entries.append(.init(writer: .helper, title: "Added by the story helper"))
         }
         return entries
     }
@@ -110,7 +110,7 @@ enum ComicPolicy {
         if let text = panel.text {
             switch panel.writer {
             case .author: parts.append(name.map { "\($0) wrote: \(text)" } ?? "You wrote: \(text)")
-            case .helper: parts.append("Added to link the story: \(text)")
+            case .helper: parts.append("The story helper added: \(text)")
             case nil: parts.append(text)
             }
         }

@@ -175,7 +175,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         // Lines the generator wrote never read as the creator's.
         let helped = app.descendants(matching: .any)["comic.panel.2"].firstMatch
         XCTAssertTrue(helped.waitForExistence(timeout: 5))
-        XCTAssertTrue(helped.label.contains("Added to link the story:"), helped.label)
+        XCTAssertTrue(helped.label.contains("The story helper added:"), helped.label)
         XCTAssertFalse(app.descendants(matching: .any)["comic.why"].exists,
                        "Nobody but the creator can say why they made it.")
         Thread.sleep(forTimeInterval: 2)

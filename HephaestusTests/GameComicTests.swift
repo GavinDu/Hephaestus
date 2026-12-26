@@ -92,7 +92,7 @@ struct GameComicTests {
 
     @Test func theLegendNamesOnlyTheWritersOnThePage() {
         let both = GameComic(isAuthors: true, panels: [panel(.photo, "Mine", from: .author), panel(.art, "Ours", from: .helper)])
-        #expect(ComicPolicy.legend(both, name: "Ada").map(\.title) == ["Ada's own words", "Added to link the story"])
+        #expect(ComicPolicy.legend(both, name: "Ada").map(\.title) == ["Ada's own words", "Added by the story helper"])
         #expect(ComicPolicy.legend(both, name: nil).first?.title == "Your own words")
         #expect(ComicPolicy.legend(GameComic(isAuthors: true, panels: [panel()]), name: "Ada").isEmpty)
         // Words with no known writer explain nothing.
@@ -103,7 +103,7 @@ struct GameComicTests {
         #expect(ComicPolicy.spoken(panel(.photo, "Boo!", from: .author), number: 2, of: 6, name: "Ada")
                 == "Panel 2 of 6. Ada's own picture. Ada wrote: Boo!")
         #expect(ComicPolicy.spoken(panel(.art, "And then.", from: .helper), number: 3, of: 6, name: "Ada")
-                == "Panel 3 of 6. Art from the game. Added to link the story: And then.")
+                == "Panel 3 of 6. Art from the game. The story helper added: And then.")
         #expect(ComicPolicy.spoken(panel(.words, "Told."), number: 1, of: 1, name: "Ada") == "Panel 1 of 1. Told.")
         #expect(ComicPolicy.coverLabel(title: "Pip", creator: "Ada", panels: 6, likes: 2) == "Pip, a comic by Ada, 6 panels, 2 likes")
         #expect(ComicPolicy.coverLabel(title: "Pip", creator: "Ada", panels: 1, likes: 0) == "Pip, a comic by Ada")

@@ -308,7 +308,7 @@ struct ComicEditor: View {
                     .accessibilityLabel("Words for panel \(number)")
                     .accessibilityIdentifier("comic.edit.text.\(number)")
                 if value.writer == .helper {
-                    Label("Added to link the story. Change it and it's yours.", systemImage: "sparkles")
+                    Label("Added by the story helper. Change it and it's yours.", systemImage: "sparkles")
                         .font(.caption)
                         .foregroundStyle(ArcadePulseTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
