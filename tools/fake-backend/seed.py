@@ -10,7 +10,9 @@ Games are made from one-line ideas by the free heuristic generator, so no
 paid model is called. Each published game gets a poster from the server.
 """
 import argparse
+import base64
 import json
+import pathlib
 import sys
 import time
 import urllib.error
@@ -46,6 +48,30 @@ GAMES = [
 # A remix, so a post can say what it was made from and Mika's activity
 # inbox has one: (remixer id, index of the original in GAMES, caption, topics).
 REMIX = ("fake-rae", 0, "Same bunny, twice the speed.", ["animals", "arcade"])
+
+# Games made from a creator's own pictures and story, posted with a comic they
+# chose. The pictures are drawings made by a script for this backend. Each
+# asset is (file, caption, role); a comic panel is (asset number, words, speech).
+# Their topics are ones used above: more would push buttons off the topic sheet.
+COMIC_GAMES = [
+    {"creator": "fake-juno", "title": "Mochi the Cat", "idea": "a cat catches falling fish",
+     "caption": "I drew my cat.", "topics": ["animals", "casual"], "story": [],
+     "assets": [("cat.jpg", "my cat Mochi", "hero")],
+     # One picture and not a word: still a comic.
+     "comic": {"why": "", "panels": [(1, "", False)]}},
+    {"creator": "fake-rae", "title": "Pip's Little Light", "idea": "a snail carries a light up the hill",
+     "caption": "My first story game.", "topics": ["animals", "cozy"],
+     "assets": [("pip-cover.jpg", "Pip the snail", "hero"), ("pip-hill.jpg", "the big hill", "place"),
+                ("pip-fireflies.jpg", "fireflies", "goodie"), ("pip-shadows.jpg", "the shadows", "hazard"),
+                ("pip-bedroom.jpg", "Theo's room", "place")],
+     "story": ["Pip is small, and the hill is big.", "The fireflies share their light.",
+               "\"Boo!\" said the shadows.", "Now Theo sleeps with a little light."],
+     "comic": {"why": "My little brother Theo is scared of the dark. I wanted him to see that a small light can go a long way.",
+               "panels": [(1, "", False), (2, "Pip is small, and the hill is big.", False),
+                          (3, "The fireflies share their light.", False), (4, "\"Boo!\" said the shadows.", True),
+                          (5, "Now Theo sleeps with a little light.", False)]}},
+]
+PICTURES = pathlib.Path(__file__).resolve().parent / "pictures"
 
 COMMENTS = [
     ("fake-juno", "This is so good, I got 14!"),
@@ -98,8 +124,19 @@ def wait_ready(client, seconds):
     sys.exit("fake backend did not become healthy")
 
 
-def make_game(client, user, idea, parent=None):
+def content_kit(game):
+    """The request a creator's app sends for their own pictures and story."""
+    return {"title": game["title"], "story": game["story"], "assets": [
+        {"image": {"data_url": "data:image/jpeg;base64,"
+                   + base64.b64encode((PICTURES / name).read_bytes()).decode()},
+         "caption": caption, "role": role}
+        for name, caption, role in game["assets"]]}
+
+
+def make_game(client, user, idea, parent=None, content=None):
     body = {"intent": idea, "elements": [], "keywords": [], "auto_confirm": True}
+    if content:
+        body = {"intent": idea, "content": content, "auto_confirm": True}
     if parent:
         body = {"parent_game_id": parent, "auto_confirm": True, "recipe_changes": {"pace": "fast"}}
     created = client.call("POST", "/v1/games", user=user, body=body)
@@ -144,6 +181,7 @@ def main():
 
     seeded = []
     remix_id = None
+    comics = []
     for i, (user, idea, caption, topics) in enumerate(GAMES):
         if i == len(GAMES) - 1:
             # Just before the last game, which stays the newest post.
@@ -153,12 +191,21 @@ def main():
             publish(remix_id, remixer, {"caption": remix_caption, "topics": remix_topics,
                                         "remix_parent_id": parent, "allow_remixes": True})
             print(f"seeded {remix_id} by {remixer}: remix of {parent}")
+            for game in COMIC_GAMES:
+                gid = make_game(c, game["creator"], game["idea"], content=content_kit(game))
+                publish(gid, game["creator"], {
+                    "caption": game["caption"], "topics": game["topics"], "allow_remixes": True,
+                    "comic": {"why": game["comic"]["why"], "panels": [
+                        {"picture": f"asset_{n}", "text": text, "speech": speech}
+                        for n, text, speech in game["comic"]["panels"]]}})
+                comics.append(gid)
+                print(f"seeded {gid} by {game['creator']}: comic of {game['title']}")
         gid = make_game(c, user, idea)
         publish(gid, user, {"caption": caption, "idea": idea, "topics": topics, "allow_remixes": True})
         seeded.append({"game_id": gid, "creator": user, "idea": idea})
         print(f"seeded {gid} by {user}: {idea}")
 
-    all_games = [g["game_id"] for g in seeded] + INVENTORY_GAME_IDS + [remix_id]
+    all_games = [g["game_id"] for g in seeded] + INVENTORY_GAME_IDS + [remix_id] + comics
     for i, gid in enumerate(all_games):
         for j, (user, _) in enumerate(CREATORS):
             if (i + j) % 2 == 0:
@@ -174,8 +221,8 @@ def main():
 
     if args.summary:
         with open(args.summary, "w") as f:
-            json.dump({"creators": [u for u, _ in CREATORS], "games": seeded, "remix": remix_id}, f, indent=2)
-    print(f"fake backend seeded: {len(seeded)} new games, 1 remix, {len(CREATORS)} creators")
+            json.dump({"creators": [u for u, _ in CREATORS], "games": seeded, "remix": remix_id, "comics": comics}, f, indent=2)
+    print(f"fake backend seeded: {len(seeded)} new games, 1 remix, {len(comics)} comics, {len(CREATORS)} creators")
 
 
 if __name__ == "__main__":

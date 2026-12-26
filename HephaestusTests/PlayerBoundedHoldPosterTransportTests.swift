@@ -105,16 +105,18 @@ struct PlayerBoundedHoldPosterTransportTests {
             let url = URL(string: "https://cdn.example.test/\(path)")!
             let data = await PlayerBoundedHoldPosterTransport.fetch(
                 original: url, backendOrigin: backend,
-                testProtocolClasses: [PosterTransportFixtureProtocol.self])
+                testProtocolClasses: [PosterTransportFixtureProtocol.self], testDeadline: 120)
             #expect(data == nil)
         }
     }
 
     @Test func actualURLSessionReturnsOnlyCompleteEncodedPNG() async throws {
         let url = URL(string: "https://cdn.example.test/valid")!
+        // The unit tests share one main actor, and on a busy runner the
+        // player's own 12 seconds can pass before this gets its turn.
         let data = await PlayerBoundedHoldPosterTransport.fetch(
             original: url, backendOrigin: backend,
-            testProtocolClasses: [PosterTransportFixtureProtocol.self])
+            testProtocolClasses: [PosterTransportFixtureProtocol.self], testDeadline: 120)
         let accepted = try #require(data)
         #expect(accepted.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
         #expect(accepted.count < 1000)

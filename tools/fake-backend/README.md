@@ -12,6 +12,9 @@ with fresh in-memory state, and fills it with fake data from `seed.py`:
   each with display names, follows between them, and six games made from
   one-line ideas by the free heuristic generator, with posters;
 - a remix of one of them, credited to the original;
+- two games made from a creator's own pictures (drawn by a script, in
+  `pictures/`) and posted with the comic they chose: a whole story, and one
+  picture without a word;
 - likes and comments on every game.
 
 `tlsproxy` puts it on `https://localhost:8443` with a throwaway local

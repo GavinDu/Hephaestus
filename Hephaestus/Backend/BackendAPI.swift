@@ -87,6 +87,9 @@ struct FeedGame: Codable, Identifiable {
     var playCheck: PlayCheckResult?
     /// The game this one was remixed from, while that can still be opened.
     var remixOf: RemixOrigin?
+    /// The comic that tells its story, on a backend that makes them. Only a
+    /// feed card carries it.
+    var comic: GameComic?
 
     enum CodingKeys: String, CodingKey {
         case id, game_id, title, orientation, owner_id, caption, idea, topics, published_at, published_version, remix_parent_id, moderation_status, created_at
@@ -209,6 +212,7 @@ struct FeedGame: Codable, Identifiable {
         likeCount = card.stats?.likes
         commentCount = card.stats?.comments
         remixOf = card.remix_of
+        comic = card.comic
         playStarts = card.stats?.play_starts
         completions = card.stats?.completions
         replays = card.stats?.replays
@@ -278,6 +282,7 @@ struct FeedCard: Decodable {
     var viewer: Viewer
     var playable_expression: FeedPlayableExpression?
     var remix_of: RemixOrigin?
+    var comic: GameComic?
 }
 
 struct FeedResponse: Codable {
@@ -916,6 +921,9 @@ final class BackendAPI: ObservableObject {
         /// The creator's one-line idea, shown on the game's card. Omitted
         /// when they leave it off.
         var idea: String? = nil
+        /// What the creator chose to show of their pictures and story.
+        /// Omitted, none of their originals go public.
+        var comic: ComicChoice? = nil
     }
     private struct ReactionBody: Encodable { var reaction: String }
     private struct CommentBody: Encodable { var body: String }
@@ -1228,11 +1236,46 @@ final class BackendAPI: ObservableObject {
 
     func publishPost(gameID: String, caption: String, topics: [String], remixParentID: String? = nil,
                      allowRemixes: Bool = false,
-                     idea: String? = nil) async throws -> FeedGame {
+                     idea: String? = nil, comic: ComicChoice? = nil) async throws -> FeedGame {
         let body = PublishBody(caption: caption, topics: topics, remix_parent_id: remixParentID,
-                               allow_remixes: allowRemixes, idea: idea)
+                               allow_remixes: allowRemixes, idea: idea, comic: comic)
         let req = try makeRequest("v1/games/\(gameID)/publish", method: "POST", body: body)
-        return try await send(PostResponse.self, req).post
+        return try await send(PostResponse.self, req, rejection: { status, data in
+            ComicRejection.from(status: status, body: data)
+        }).post
+    }
+
+    // MARK: - Comics
+
+    private struct ComicStatusReply: Decodable { var status: String }
+
+    private func comicPath(_ gameID: String) throws -> String {
+        guard PublishedGameIDPolicy.valid(gameID) else {
+            throw APIError.invalidInput("Invalid game identifier.")
+        }
+        return "v1/games/\(gameID)/comic"
+    }
+
+    /// Everything the creator could put in a game's comic, laid out. A
+    /// backend without comics answers 404, and the choice is not offered.
+    func fetchComicDraft(gameID: String) async throws -> ComicDraft {
+        let req = try makeRequest(comicPath(gameID) + "/draft")
+        return ComicDraft(try await send(ComicDraftReply.self, req))
+    }
+
+    /// Changes the comic of a posted game and answers where it stands: it
+    /// usually shows only once reviewed.
+    func saveComic(gameID: String, comic: ComicChoice) async throws -> String {
+        let req = try makeRequest(comicPath(gameID), method: "PUT", body: comic)
+        return try await send(ComicStatusReply.self, req, rejection: { status, data in
+            ComicRejection.from(status: status, body: data)
+        }).status
+    }
+
+    /// Takes the creator's comic down at once.
+    func removeComic(gameID: String) async throws {
+        let req = try makeRequest(comicPath(gameID), method: "DELETE")
+        _ = try await send(ComicStatusReply.self, req)
     }
 
     // MARK: - Player telemetry + incidents (detect-and-fix flow)

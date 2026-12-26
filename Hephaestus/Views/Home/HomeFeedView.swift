@@ -4,10 +4,14 @@ private struct HomeCreatorRequest: Identifiable {
     let id: String
 }
 
-/// Home: an Instagram-style feed of playable games. A row of creator
-/// circles on top, then one post per game you scroll through, each with
-/// the creator, the poster (tap to play, double-tap to like), like /
-/// comment / share / save, the likes line and the caption. Discover keeps
+private struct HomeComicEdit: Identifiable {
+    let id: String
+    let title: String
+}
+
+/// Home: a gallery of comics. A row of creator circles on top, then a wall
+/// of covers, one per game. A cover opens the comic that tells the game's
+/// story, with Play, like / comment / share / save under it. Discover keeps
 /// the full-screen one-game-at-a-time feed.
 struct HomeFeedView: View {
     var onOpenProfile: (() -> Void)?
@@ -30,6 +34,11 @@ struct HomeFeedView: View {
     @State private var reportingGame: FeedGame?
     @State private var creatorRequest: HomeCreatorRequest?
     @State private var openProfileAfterCreatorDismiss = false
+    @State private var openComicID: String?
+    /// The game the open comic belongs to, so a feed that reloads
+    /// underneath can't empty the page.
+    @State private var openedGame: FeedGame?
+    @State private var editingComic: HomeComicEdit?
     /// Comments the viewer added or deleted here since the feed was loaded.
     @State private var commentChanges: [String: Int] = [:]
     /// Unread inbox rows; nil while signed out, or until the backend shows
@@ -37,6 +46,8 @@ struct HomeFeedView: View {
     @State private var unreadActivity: Int?
     @State private var showsActivity = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var viewerID: String { BackendConfig.currentUserID }
     private var visibleGames: [FeedGame] { games.filter { !hiddenIDs.contains($0.id) } }
@@ -50,8 +61,7 @@ struct HomeFeedView: View {
                     scopePicker
                     content
                 }
-                // One readable column on iPad, like Instagram's.
-                .frame(maxWidth: 614)
+                .frame(maxWidth: 1_100)
                 .frame(maxWidth: .infinity)
             }
             .background(ArcadePulseTheme.canvas)
@@ -61,8 +71,7 @@ struct HomeFeedView: View {
                 await refreshActivityCount()
             }
             .toolbar(.hidden, for: .navigationBar)
-            .task { await load() }
-            .task { await refreshActivityCount() }
+            .navigationDestination(item: $openComicID) { comicPage($0) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await refreshActivityCount() } }
             }
@@ -73,35 +82,42 @@ struct HomeFeedView: View {
                 if !HomePostPolicy.scopes(signedIn: !viewerID.isEmpty).contains(scope) { scope = .forYou }
                 Task { await load() }
             }
-            .alert("Couldn't update this post", isPresented: Binding(
-                get: { actionError != nil }, set: { if !$0 { actionError = nil } }
-            )) {
-                Button("OK", role: .cancel) { actionError = nil }
-            } message: {
-                Text(actionError ?? "Try again.")
+        }
+        // On the stack itself: coming back from a comic doesn't load the
+        // gallery again, and the rest also comes up over an open comic.
+        .task { await load() }
+        .task { await refreshActivityCount() }
+        .alert("Couldn't update this post", isPresented: Binding(
+            get: { actionError != nil }, set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "Try again.")
+        }
+        .fullScreenCover(item: $playerRequest) { request in
+            PixiPlayerSheet(gameID: request.gameID, title: request.title,
+                            holdPosterURL: request.posterURL, tappedAt: request.tappedAt)
+        }
+        .sheet(item: $commentsGame) { game in
+            CommentsSheet(game: game) { change in commentChanges[game.id, default: 0] += change }
+        }
+        .sheet(isPresented: $showsActivity) {
+            ActivityInboxView { unread in unreadActivity = unread }
+        }
+        .sheet(item: $editingComic) { edit in
+            PostedComicSheet(gameID: edit.id, title: edit.title) { Task { await load() } }
+        }
+        .sheet(item: $reportingGame) { game in ReportGameSheet(game: game) }
+        .sheet(item: $creatorRequest, onDismiss: {
+            if openProfileAfterCreatorDismiss {
+                openProfileAfterCreatorDismiss = false
+                onOpenProfile?()
             }
-            .fullScreenCover(item: $playerRequest) { request in
-                PixiPlayerSheet(gameID: request.gameID, title: request.title,
-                                holdPosterURL: request.posterURL, tappedAt: request.tappedAt)
-            }
-            .sheet(item: $commentsGame) { game in
-                CommentsSheet(game: game) { change in commentChanges[game.id, default: 0] += change }
-            }
-            .sheet(isPresented: $showsActivity) {
-                ActivityInboxView { unread in unreadActivity = unread }
-            }
-            .sheet(item: $reportingGame) { game in ReportGameSheet(game: game) }
-            .sheet(item: $creatorRequest, onDismiss: {
-                if openProfileAfterCreatorDismiss {
-                    openProfileAfterCreatorDismiss = false
-                    onOpenProfile?()
-                }
-            }) { request in
-                CreatorProfileSheet(creatorID: request.id, onRequestSignIn: onOpenProfile == nil ? nil : {
-                    openProfileAfterCreatorDismiss = true
-                    creatorRequest = nil
-                })
-            }
+        }) { request in
+            CreatorProfileSheet(creatorID: request.id, onRequestSignIn: onOpenProfile == nil ? nil : {
+                openProfileAfterCreatorDismiss = true
+                creatorRequest = nil
+            })
         }
         .preferredColorScheme(.dark)
     }
@@ -222,46 +238,90 @@ struct HomeFeedView: View {
                 .frame(minHeight: 280)
                 .accessibilityIdentifier("home.empty")
         } else {
-            ForEach(visibleGames) { game in
-                HomePostCard(
-                    game: game,
-                    isLiked: likedIDs.contains(game.id),
-                    isSaved: savedIDs.contains(game.id),
-                    isFollowing: followedIDs.contains(game.ownerID ?? ""),
-                    likeCount: HomePostPolicy.likeCount(
-                        served: game.likeCount, servedLiked: game.viewerLiked ?? false,
-                        nowLiked: likedIDs.contains(game.id)),
-                    commentCount: HomePostPolicy.commentCount(
-                        served: game.commentCount, change: commentChanges[game.id] ?? 0),
-                    viewerID: viewerID,
-                    onPlay: { play(game) },
-                    onToggleLike: { toggleLike(game) },
-                    onToggleSave: { toggleSave(game) },
-                    onFollow: { follow(game) },
-                    onComments: { commentsGame = game },
-                    onCreator: {
-                        if let owner = game.ownerID, !owner.isEmpty {
-                            creatorRequest = HomeCreatorRequest(id: owner)
-                        }
-                    },
-                    onReport: { reportingGame = game },
-                    onNotInterested: { notInterested(game) },
-                    onPlayOriginal: {
-                        if let origin = game.remixOf {
-                            play(gameID: origin.game_id, title: origin.title, posterURL: nil)
-                        }
+            LazyVGrid(columns: columns, alignment: .center, spacing: 22) {
+                ForEach(visibleGames) { game in
+                    ComicCoverTile(game: game, likeCount: likeCount(game)) {
+                        openedGame = game
+                        openComicID = game.id
                     }
-                )
-                .onAppear {
-                    if game.id == visibleGames.last?.id { Task { await loadMore() } }
+                    .onAppear {
+                        if game.id == visibleGames.last?.id { Task { await loadMore() } }
+                    }
                 }
-                Divider().overlay(ArcadePulseTheme.subtleBorder)
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 24)
             if isLoadingMore {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 60)
             }
         }
+    }
+
+    /// Two covers side by side on iPhone, more on iPad, and one at the
+    /// largest text sizes.
+    private var columns: [GridItem] {
+        if dynamicTypeSize.isAccessibilitySize {
+            return [GridItem(.adaptive(minimum: 280, maximum: 480), spacing: 14, alignment: .top)]
+        }
+        return [GridItem(.adaptive(minimum: horizontalSizeClass == .regular ? 200 : 138, maximum: 280),
+                         spacing: 14, alignment: .top)]
+    }
+
+    private func likeCount(_ game: FeedGame) -> Int? {
+        HomePostPolicy.likeCount(served: game.likeCount, servedLiked: game.viewerLiked ?? false,
+                                 nowLiked: likedIDs.contains(game.id))
+    }
+
+    @ViewBuilder
+    private func comicPage(_ id: String) -> some View {
+        if let game = games.first(where: { $0.id == id }) ?? openedGame {
+            comicPage(game)
+        }
+    }
+
+    private func comicPage(_ game: FeedGame) -> some View {
+        let isMine = !viewerID.isEmpty && game.ownerID == viewerID
+        return ScrollView {
+            HomePostCard(
+                game: game,
+                isLiked: likedIDs.contains(game.id),
+                isSaved: savedIDs.contains(game.id),
+                isFollowing: followedIDs.contains(game.ownerID ?? ""),
+                likeCount: likeCount(game),
+                commentCount: HomePostPolicy.commentCount(
+                    served: game.commentCount, change: commentChanges[game.id] ?? 0),
+                viewerID: viewerID,
+                onPlay: { play(game) },
+                onToggleLike: { toggleLike(game) },
+                onToggleSave: { toggleSave(game) },
+                onFollow: { follow(game) },
+                onComments: { commentsGame = game },
+                onCreator: {
+                    if let owner = game.ownerID, !owner.isEmpty {
+                        creatorRequest = HomeCreatorRequest(id: owner)
+                    }
+                },
+                onReport: { reportingGame = game },
+                onNotInterested: { notInterested(game) },
+                onPlayOriginal: {
+                    if let origin = game.remixOf {
+                        play(gameID: origin.game_id, title: origin.title, posterURL: nil)
+                    }
+                },
+                onEditComic: isMine ? { editingComic = HomeComicEdit(id: game.id, title: game.title) } : nil
+            )
+            // One readable column on iPad.
+            .frame(maxWidth: 614)
+            .frame(maxWidth: .infinity)
+        }
+        .background(ArcadePulseTheme.canvas)
+        .scrollContentBackground(.hidden)
+        .navigationTitle(game.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .accessibilityIdentifier("home.comic")
     }
 
     // MARK: Data
@@ -396,6 +456,7 @@ struct HomeFeedView: View {
     private func notInterested(_ game: FeedGame) {
         guard requireAccount() else { return }
         hiddenIDs.insert(game.id)
+        openComicID = nil
         Task {
             do {
                 try await BackendAPI.shared.markNotInterested(gameID: game.id)

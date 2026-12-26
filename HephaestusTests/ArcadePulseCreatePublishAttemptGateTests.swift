@@ -29,6 +29,20 @@ struct ArcadePulseCreatePublishAttemptGateTests {
         #expect(gate.state == .unconfirmed)
     }
 
+    /// A refusal is an answer: nothing was posted, so it can be fixed and
+    /// sent again.
+    @Test func aRefusedPostCanBeSentAgain() {
+        var gate = CreatePublishAttemptGate()
+        let admitted = gate.begin(for: "real-server-game-id")
+        #expect(admitted)
+        gate.refuse(for: "wrong-game")
+        #expect(gate.state == .inFlight)
+        gate.refuse(for: "real-server-game-id")
+        #expect(gate.canBegin(for: "real-server-game-id"))
+        gate.markUnconfirmed(for: "real-server-game-id")
+        #expect(gate.state == .ready)
+    }
+
     @Test func realAcknowledgementCannotBeResubmitted() {
         var gate = CreatePublishAttemptGate()
         let admitted = gate.begin(for: "real-server-game-id")

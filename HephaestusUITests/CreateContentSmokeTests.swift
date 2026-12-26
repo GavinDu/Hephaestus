@@ -76,6 +76,101 @@ final class CreateContentSmokeTests: XCTestCase {
         keepCreateShot("create-content-6-permission", app)
         agree.tap()
         app.playNewCreateGame(shot: "create-content-7-game", in: self)
+        try postWithAComic(app)
+    }
+
+    /// Posting it: the pictures stay private unless the creator turns the
+    /// comic on, and then they see it, change it and leave one out first.
+    @MainActor
+    private func postWithAComic(_ app: XCUIApplication) throws {
+        let comic = app.switches["create.publish.comic"].firstMatch
+        XCTAssertTrue(comic.waitForExistence(timeout: 20), "A game made from pictures should offer a comic.")
+        XCTAssertEqual(comic.value as? String, "0", "Nothing private goes public unless the creator says so.")
+        let agree = app.switches["create.publicPublishConsent"].firstMatch
+        scrollUp(app, to: agree)
+        flip(agree)
+        XCTAssertEqual(agree.value as? String, "1")
+        scrollDown(app, to: comic)
+        keepCreateShot("create-content-91-post", app)
+        flip(comic)
+
+        // Turning it on opens the comic, panel by panel.
+        let why = app.descendants(matching: .any)["comic.edit.why"].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 10), "Turning the comic on should show what goes in it.")
+        why.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { why.tap() }
+        why.typeText("My cat and dog are best friends.")
+        Thread.sleep(forTimeInterval: 2)
+        keepCreateShot("create-content-92-comic-why", app)
+        // Scrolling on puts the keyboard away.
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
+                      "The keyboard should not cover the panels.")
+        let second = app.switches["comic.edit.include.2"].firstMatch
+        scrollUp(app, to: second)
+        XCTAssertEqual(second.value as? String, "1")
+        flip(second)
+        XCTAssertEqual(second.value as? String, "0")
+        XCTAssertFalse(app.descendants(matching: .any)["comic.edit.text.2"].exists,
+                       "A panel that is left out needs no words.")
+        keepCreateShot("create-content-93-comic-choose", app)
+
+        for _ in 0..<6 where !app.buttons["Preview"].firstMatch.isHittable { app.swipeDown() }
+        app.buttons["Preview"].firstMatch.tap()
+        let cover = app.descendants(matching: .any)["comic.panel.1"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 10))
+        XCTAssertTrue(cover.label.contains("Your own picture."), cover.label)
+        Thread.sleep(forTimeInterval: 2)
+        keepCreateShot("create-content-94-comic-preview", app)
+        app.buttons["comic.edit.done"].firstMatch.tap()
+
+        let summary = app.staticTexts["create.publish.comic.summary"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("6 of your own pictures"), summary.label)
+        // What they agreed to has changed, so they are asked again.
+        scrollUp(app, to: agree)
+        XCTAssertEqual(agree.value as? String, "0")
+        flip(agree)
+        let publish = app.buttons["create.publish.action"].firstMatch
+        scrollUp(app, to: publish)
+        keepCreateShot("create-content-95-ready-to-post", app)
+        publish.tap()
+        let status = app.staticTexts["create.publish.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        XCTAssertTrue(status.label.hasPrefix("Submitted for moderation"), status.label)
+    }
+
+    /// A switch in a row of its own: its handle is at the right end.
+    @MainActor
+    private func flip(_ toggle: XCUIElement) {
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -25, dy: 0)).tap()
+    }
+
+    @MainActor
+    private func scrollUp(_ app: XCUIApplication, to element: XCUIElement) {
+        drag(app, to: element, from: 0.62, to: 0.42)
+    }
+
+    @MainActor
+    private func scrollDown(_ app: XCUIApplication, to element: XCUIElement) {
+        drag(app, to: element, from: 0.42, to: 0.62)
+    }
+
+    /// Short drags along the edge, clear of the fields, until it can be used.
+    @MainActor
+    private func drag(_ app: XCUIApplication, to element: XCUIElement, from: Double, to: Double) {
+        let window = app.windows.firstMatch
+        let page = window.frame.height
+        for _ in 0..<16 {
+            if element.exists, element.isHittable,
+               element.frame.minY > page * 0.12, element.frame.maxY < page * 0.86 { break }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: from))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: to)))
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "\(element) should come into view.")
     }
 
     /// The pictures come back in reach after changing the way to play, each

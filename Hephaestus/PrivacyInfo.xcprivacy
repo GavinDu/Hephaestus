@@ -33,7 +33,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Up to ten pictures added on Create, sent when the person makes a game. They show in it, a picture of a place as its background. A video stays on the device; only one still from it is sent. What the pictures show is read on the device to suggest a game. Of that, only a plain name such as cat, which the page shows first, is sent with a picture. -->
+		<!-- Up to ten pictures added on Create, sent when the person makes a game. They show in it, a picture of a place as its background. A video stays on the device; only one still from it is sent. What the pictures show is read on the device to suggest a game. Of that, only a plain name such as cat, which the page shows first, is sent with a picture. A picture shows in the public comic of a posted game only when its maker puts it there. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
@@ -46,7 +46,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Games people make: titles, ideas, notes and story. Also scores and taps from finished runs, which are sent without an account. The kinds of games a person makes also order the game ideas they are shown. -->
+		<!-- Games people make: titles, ideas, notes, story, and the comic their maker chooses to show with a posted one. Also scores and taps from finished runs, which are sent without an account. The kinds of games a person makes also order the game ideas they are shown. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeGameplayContent</string>
