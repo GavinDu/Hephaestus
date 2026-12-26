@@ -52,14 +52,15 @@ REMIX = ("fake-rae", 0, "Same bunny, twice the speed.", ["animals", "arcade"])
 # Games made from a creator's own pictures and story, posted with a comic they
 # chose. The pictures are drawings made by a script for this backend. Each
 # asset is (file, caption, role); a comic panel is (asset number, words, speech).
+# Their topics are ones used above: more would push buttons off the topic sheet.
 COMIC_GAMES = [
     {"creator": "fake-juno", "title": "Mochi the Cat", "idea": "a cat catches falling fish",
-     "caption": "I drew my cat.", "topics": ["animals", "drawing"], "story": [],
+     "caption": "I drew my cat.", "topics": ["animals", "casual"], "story": [],
      "assets": [("cat.jpg", "my cat Mochi", "hero")],
      # One picture and not a word: still a comic.
      "comic": {"why": "", "panels": [(1, "", False)]}},
     {"creator": "fake-rae", "title": "Pip's Little Light", "idea": "a snail carries a light up the hill",
-     "caption": "My first story game.", "topics": ["story", "cozy"],
+     "caption": "My first story game.", "topics": ["animals", "cozy"],
      "assets": [("pip-cover.jpg", "Pip the snail", "hero"), ("pip-hill.jpg", "the big hill", "place"),
                 ("pip-fireflies.jpg", "fireflies", "goodie"), ("pip-shadows.jpg", "the shadows", "hazard"),
                 ("pip-bedroom.jpg", "Theo's room", "place")],
