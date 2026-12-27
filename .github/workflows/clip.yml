@@ -42,7 +42,7 @@ jobs:
           ls -l /tmp/raw.mov
       - name: Print the clip
         run: |
-          avconvert --preset Preset1280x720 --source /tmp/raw.mov --output /tmp/clip.mp4 --replace || true
+          avconvert --preset Preset1280x720 --source /tmp/raw.mov --output /tmp/clip.mp4 --start 62 --duration 45 --replace || true
           ls -l /tmp/clip.mp4 /tmp/raw.mov
           f=/tmp/clip.mp4; [ -s $f ] || f=/tmp/raw.mov
           base64 -i $f | fold -w 30000 | sed 's/^/CLIP64 /'
