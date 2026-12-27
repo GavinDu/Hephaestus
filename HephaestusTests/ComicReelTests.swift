@@ -40,6 +40,13 @@ struct ComicReelTests {
         #expect(ComicReel.seconds(.why, in: comic) == 8)
     }
 
+    @Test func onlyAWidePictureIsLookedAcross() {
+        #expect(ComicReel.looksAcross(CGSize(width: 1200, height: 800)))
+        #expect(!ComicReel.looksAcross(CGSize(width: 800, height: 800)))
+        #expect(!ComicReel.looksAcross(CGSize(width: 800, height: 1200)))
+        #expect(!ComicReel.looksAcross(.zero))
+    }
+
     @Test func neighborsNeverStartTogether() {
         let starts = (0..<4).map { ComicReel.startDelay(position: $0) }
         #expect(Set(starts).count == 4 && starts == starts.sorted())
