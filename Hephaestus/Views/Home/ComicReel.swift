@@ -39,6 +39,12 @@ enum ComicReel {
         }
     }
 
+    /// A wide picture would lose its sides on a tall cover, and with them
+    /// who the story is about, so the view moves across it instead.
+    static func looksAcross(_ size: CGSize) -> Bool {
+        size.height > 0 && size.width / size.height > 1.05
+    }
+
     /// Neighbors start one after the other, so the wall never turns as one.
     static func startDelay(position: Int) -> Double {
         1.2 + 0.9 * Double(max(position, 0) % 4)
@@ -89,6 +95,30 @@ struct ComicDrift: ViewModifier {
     }
 }
 
+/// A wide picture seen from its left side to its right.
+private struct ComicLookAcross: View {
+    let picture: UIImage
+    let seconds: Double
+
+    @State private var isAcross = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = max(proxy.size.width / picture.size.width, proxy.size.height / picture.size.height)
+            let width = picture.size.width * scale
+            let height = picture.size.height * scale
+            Image(uiImage: picture)
+                .resizable()
+                .frame(width: width, height: height)
+                .offset(x: isAcross ? proxy.size.width - width : 0, y: (proxy.size.height - height) / 2)
+        }
+        .clipped()
+        .onAppear {
+            withAnimation(.easeInOut(duration: seconds * 0.75).delay(0.4)) { isAcross = true }
+        }
+    }
+}
+
 /// A character of the game hops into its panel and keeps moving a little.
 private struct ComicSpriteLife: ViewModifier {
     let isAlive: Bool
@@ -127,6 +157,9 @@ struct ComicReelFrame: View {
     let gameID: String
     let picture: UIImage?
 
+    /// Where the small title lies while panels play.
+    private static let titleRoom: CGFloat = 34
+
     var body: some View {
         ZStack {
             switch beat {
@@ -146,10 +179,15 @@ struct ComicReelFrame: View {
     private func panel(_ panel: GameComic.Panel) -> some View {
         if let picture {
             VStack(spacing: 0) {
-                ComicPicture(panel: panel, gameID: gameID, isTile: true, loaded: picture, isAlive: true)
-                    .modifier(ComicDrift(isMoving: panel.kind != .art,
-                                         seconds: ComicReel.seconds(beat, in: comic)))
-                    .clipped()
+                if panel.kind == .photo, ComicReel.looksAcross(picture.size) {
+                    ComicLookAcross(picture: picture, seconds: ComicReel.seconds(beat, in: comic))
+                } else {
+                    ComicPicture(panel: panel, gameID: gameID, isTile: true, topRoom: Self.titleRoom,
+                                 loaded: picture, isAlive: true)
+                        .modifier(ComicDrift(isMoving: panel.kind != .art,
+                                             seconds: ComicReel.seconds(beat, in: comic)))
+                        .clipped()
+                }
                 if let text = panel.text {
                     ComicReelWords(text: text, writer: panel.writer, isSpeech: panel.isSpeech)
                 }
@@ -178,7 +216,7 @@ struct ComicReelFrame: View {
         .multilineTextAlignment(.leading)
         .padding(12)
         // Clear of the title.
-        .padding(.top, 34)
+        .padding(.top, Self.titleRoom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ComicStyle.authorCaption)
     }

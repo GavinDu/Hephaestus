@@ -129,6 +129,8 @@ struct ComicPicture: View {
     let gameID: String
     /// A gallery cover, where art gets more air.
     var isTile = false
+    /// Room left above a game's character for a title.
+    var topRoom: CGFloat = 0
     /// A picture that is already here, instead of loading the panel's.
     var loaded: UIImage?
     /// Lets a character of the game move in its panel.
@@ -160,6 +162,7 @@ struct ComicPicture: View {
             image.resizable().scaledToFit()
                 .comicSpriteLife(isAlive)
                 .padding(isTile ? 22 : 14)
+                .padding(.top, max(topRoom - 22, 0))
         default:
             image.resizable().scaledToFill()
         }
@@ -179,6 +182,7 @@ struct ComicTitlePlate: View {
             .font(font)
             .foregroundStyle(ComicStyle.ink)
             .lineLimit(lineLimit)
+            .minimumScaleFactor(lineLimit == 1 ? 0.7 : 1)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
