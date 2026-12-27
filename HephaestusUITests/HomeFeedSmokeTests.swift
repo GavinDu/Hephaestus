@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Home's gallery of comics on a real simulator. Runs against the local
@@ -180,6 +181,37 @@ final class HomeFeedSmokeTests: XCTestCase {
                        "Nobody but the creator can say why they made it.")
         Thread.sleep(forTimeInterval: 2)
         keep(app, "home-8-older-game")
+    }
+
+    /// Every cover plays its comic by itself. The pictures come straight from
+    /// the screen, because asking the app for anything waits for it to hold
+    /// still, and here it never does.
+    @MainActor
+    func testCoversPlayTheirComics() throws {
+        let app = XCUIApplication.hephaestus(startOnHome: true, movingComics: true)
+        self.app = app
+        app.launch()
+        // The first covers and their next panels have to arrive.
+        Thread.sleep(forTimeInterval: 15)
+        var looks: [Data] = []
+        for number in 1...6 {
+            let shot = XCUIScreen.main.screenshot()
+            let kept = XCTAttachment(screenshot: shot)
+            kept.name = "home-moving-\(number)"
+            kept.lifetime = .keepAlways
+            add(kept)
+            looks.append(try XCTUnwrap(Self.middle(of: shot.image)))
+            Thread.sleep(forTimeInterval: 1.4)
+        }
+        XCTAssertGreaterThanOrEqual(Set(looks).count, 5, "The gallery's covers should be moving.")
+    }
+
+    /// The part of the screen that only the gallery is on.
+    private static func middle(of image: UIImage) -> Data? {
+        guard let whole = image.cgImage else { return nil }
+        let height = CGFloat(whole.height)
+        let part = CGRect(x: 0, y: height * 0.4, width: CGFloat(whole.width), height: height * 0.4)
+        return whole.cropping(to: part).flatMap { UIImage(cgImage: $0).pngData() }
     }
 
     /// The circles across the top open that creator's games.
