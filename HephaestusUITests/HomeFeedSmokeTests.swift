@@ -204,6 +204,10 @@ final class HomeFeedSmokeTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.4)
         }
         XCTAssertGreaterThanOrEqual(Set(looks).count, 5, "The gallery's covers should be moving.")
+        app.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 18)
+        app.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 18)
     }
 
     /// The part of the screen that only the gallery is on.
