@@ -69,7 +69,14 @@ struct CreatePicture: Identifiable {
     /// for what it shows. The page shows it before it is sent.
     func name(as role: CreateContentRole?) -> String? {
         let own = CreateContentPolicy.cleaned(caption)
-        return own.isEmpty ? (role == .place ? nil : signals.plainName) : own
+        return own.isEmpty ? plainName(as: role) : own
+    }
+
+    /// What it shows, said plainly. Whoever is in a drawing is somebody, not
+    /// "the drawing", but a drawing can be collected.
+    func plainName(as role: CreateContentRole?) -> String? {
+        guard role != .place, let plain = signals.plainName else { return nil }
+        return role != .goodie && CreateWords.drawn.contains(plain) ? nil : plain
     }
 
     /// The subject alone, when the creator keeps it that way. A place is

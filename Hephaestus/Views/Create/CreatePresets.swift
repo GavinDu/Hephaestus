@@ -111,7 +111,7 @@ enum CreatePresets {
                     preset.answers.pickPlay(play.id, in: catalog)
                     preset.answers.pickPack(pack, in: catalog)
                     preset.answers.pickStyle(style, for: play, in: catalog)
-                    let isSwapped = n % 2 == 1 && canSwap(play, pieces: pieces, own: own, catalog: catalog)
+                    let isSwapped = n % 2 == 1 && canSwap(play, pieces: pieces, own: own, fit: fit, catalog: catalog)
                     if !pieces.isEmpty {
                         cast(&preset.answers, for: play, turn: n, withHero: isSwapped, fit: fit, catalog: catalog)
                     }
@@ -152,17 +152,29 @@ enum CreatePresets {
     /// A cake can be the hero, or what a hero is after. Only pictures of
     /// things swap: whoever is in a picture plays.
     private static func canSwap(_ play: TemplateCatalog.Play, pieces: [Piece], own: TemplateSelection,
-                                catalog: TemplateCatalog) -> Bool {
+                                fit: CreateFit, catalog: TemplateCatalog) -> Bool {
+        if isEating(play), !inedible(pieces, fit: fit).isEmpty { return false }
         let things = pieces.filter { !$0.isPlace }
         return !things.isEmpty && !own.isAnswered("hero") && !own.isAnswered("catch")
             && catalog.question("hero") != nil && catalog.asks("catch", for: play)
             && things.allSatisfy { !$0.isPerson && !$0.isAnimal && $0.role == nil && $0.signals != CreateAssetSignals() }
     }
 
+    private static func isEating(_ play: TemplateCatalog.Play) -> Bool { play.id == "grow" }
+
+    /// Their things that nobody should eat, such as a drawing.
+    private static func inedible(_ pieces: [Piece], fit: CreateFit) -> [Piece] {
+        let foods: Set<String> = ["sweets", "fruit", "vegetables", "meal", "food", "drink"]
+        let edible = Set(fit.found.filter { foods.contains($0.subject.id) }.map(\.piece))
+        return pieces.filter { !$0.isPlace && !$0.isPerson && !$0.isAnimal && !edible.contains($0.id) }
+    }
+
     /// Whether everything the creator added or named still has something to
     /// do when it is played this way.
     static func keepsEverything(_ play: TemplateCatalog.Play, pieces: [Piece], idea: String, fit: CreateFit,
                                 catalog: TemplateCatalog) -> Bool {
+        let isSomebody = pieces.contains { $0.isPerson || $0.isAnimal }
+        if isEating(play), inedible(pieces, fit: fit).count > (isSomebody ? 0 : 1) { return false }
         for (question, role) in [("catch", CreateContentRole.goodie), ("dodge", .hazard)] {
             guard let q = catalog.question(question), !CreateRecommender.offers(role, for: play, in: catalog) else { continue }
             if pieces.contains(where: { $0.role == role }) { return false }
@@ -171,7 +183,7 @@ enum CreatePresets {
                 // One of their things plays the hero; more of them are there
                 // to be collected.
                 let things = pieces.filter { !$0.isPlace && !$0.isPerson && !$0.isAnimal }.count
-                if things > (pieces.contains { $0.isPerson || $0.isAnimal } ? 0 : 1) { return false }
+                if things > (isSomebody ? 0 : 1) { return false }
             }
         }
         return true

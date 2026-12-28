@@ -214,6 +214,24 @@ struct CreateFromPhotosTests {
         #expect(request.template?.pack == game.pack?.id && request.style == game.style?.id)
     }
 
+    @Test func nobodyEatsADrawing() throws {
+        // The way to play where the hero eats what it finds.
+        var catalog = try catalog()
+        let from = try #require(catalog.plays.firstIndex { $0.id == "catch" })
+        catalog.plays[from].id = "grow"
+        let asked = try #require(catalog.questions.firstIndex { $0.id == "catch" })
+        catalog.questions[asked].plays?.append("grow")
+        for (label, isFood) in [("illustrations", false), ("motorcycle", false), ("cake", true)] {
+            var draft = draft(picture([label])), eaten = false
+            for _ in 0..<40 {
+                guard draft.feelLucky(in: catalog) else { break }
+                let game = draft.game(in: catalog)
+                if game.play?.id == "grow", game.recommendation.roles.values.contains(.goodie) { eaten = true }
+            }
+            #expect(eaten == isFood, "\(label)")
+        }
+    }
+
     @Test func aPictureNobodyNamedIsATreasureToCollect() throws {
         let catalog = try catalog()
         let odd = picture(["material"])
@@ -221,6 +239,9 @@ struct CreateFromPhotosTests {
         #expect(game.recommendation.roles[odd.id] == .goodie)
         #expect(draft(cat, odd).request(in: catalog)?.content?.assets.last?.caption == "treasure")
         #expect(draft(odd).request(in: catalog)?.content?.assets.first?.caption == nil, "A hero is left unnamed.")
+        // Whoever they drew is somebody, not "the drawing".
+        let drawing = picture(["illustrations"])
+        #expect(drawing.name(as: .hero) == nil && drawing.name(as: .goodie) == "drawing")
     }
 
     @Test func wordsAreFilledInWhole() {
