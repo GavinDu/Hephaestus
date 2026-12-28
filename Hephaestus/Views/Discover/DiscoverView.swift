@@ -16,10 +16,31 @@ private struct FinishedRun: Identifiable {
     var id: String { result.runID }
 }
 
-/// Discover, the app's first tab: a gallery of comics. A row of creator
-/// circles on top, then a wall of covers, one per game, with search and the
-/// creator directory above it. A cover opens the comic that tells the game's
-/// story, with Play, like / comment / share / save under it.
+/// Asks before blocking a creator. An alert, and on the scrolling page
+/// itself: from the stack around it, a confirmation dialog never came up on
+/// iPad.
+private struct BlockQuestion: ViewModifier {
+    @Binding var game: FeedGame?
+    let onBlock: (FeedGame) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Block this creator?", isPresented: Binding(
+                get: { game != nil }, set: { if !$0 { game = nil } }
+            ), presenting: game) { game in
+                Button("Block creator", role: .destructive) { onBlock(game) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("You won't see their games, and they won't see yours.")
+            }
+    }
+}
+
+/// Discover, the app's first tab: a feed of comics, one game after another.
+/// A row of creator circles on top, with search and the creator directory
+/// above it, then a card per game: its moving cover, with Play, like /
+/// comment / share / save and a menu right there. A cover opens the comic
+/// that tells the game's whole story.
 struct DiscoverView: View {
     var onOpenProfile: (() -> Void)?
 
@@ -66,7 +87,6 @@ struct DiscoverView: View {
     /// Covers already counted as seen since the feed was loaded.
     @State private var seenIDs = Set<String>()
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var viewerID: String { BackendConfig.currentUserID }
@@ -77,11 +97,11 @@ struct DiscoverView: View {
 
     var body: some View {
         // In three steps, because the compiler gives up on one long chain.
-        feedSheets(on: postSheets(on: gallery))
+        feedSheets(on: postSheets(on: feed))
             .preferredColorScheme(.dark)
     }
 
-    private var gallery: some View {
+    private var feed: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -105,6 +125,7 @@ struct DiscoverView: View {
                 await refreshActivityCount()
             }
             .toolbar(.hidden, for: .navigationBar)
+            .modifier(asksBeforeBlocking(onComicPage: false))
             .navigationDestination(item: $openComicID) { comicPage($0) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await refreshActivityCount() } }
@@ -120,7 +141,7 @@ struct DiscoverView: View {
             }
         }
         // On the stack itself: coming back from a comic doesn't load the
-        // gallery again, and the rest also comes up over an open comic.
+        // feed again, and the rest also comes up over an open comic.
         .task { await load() }
         .task { await refreshActivityCount() }
     }
@@ -392,21 +413,23 @@ struct DiscoverView: View {
                 .frame(minHeight: 280)
                 .accessibilityIdentifier("home.empty")
         } else {
-            LazyVGrid(columns: columns, alignment: .center, spacing: 22) {
+            LazyVStack(spacing: 14) {
                 ForEach(Array(visibleGames.enumerated()), id: \.element.id) { position, game in
-                    ComicCoverTile(game: game, likeCount: likeCount(game),
-                                   position: position, isWatched: isGalleryWatched) {
+                    card(game, feed: HomePostCard.FeedPlace(position: position, isWatched: isFeedWatched) {
                         openedGame = game
                         openComicID = game.id
-                    }
+                    })
+                    // Narrower than a comic's page: on an iPad a whole card
+                    // fits the screen, also in landscape.
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity)
                     .onAppear {
                         if game.id == visibleGames.last?.id { Task { await loadMore() } }
                     }
                     .task { await countAsSeen(game) }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
+            .padding(.top, 4)
             .padding(.bottom, 24)
             if isLoadingMore {
                 ProgressView()
@@ -416,20 +439,10 @@ struct DiscoverView: View {
     }
 
     /// Covers play only while nothing stands in front of them.
-    private var isGalleryWatched: Bool {
+    private var isFeedWatched: Bool {
         scenePhase == .active && openComicID == nil && playerRequest == nil && commentsGame == nil
             && reportingGame == nil && creatorRequest == nil && editingComic == nil && !showsActivity
             && !showsCreators && !showsPreferences && remixGame == nil && finishedRun == nil && blockingGame == nil
-    }
-
-    /// Two covers side by side on iPhone, more on iPad, and one at the
-    /// largest text sizes.
-    private var columns: [GridItem] {
-        if dynamicTypeSize.isAccessibilitySize {
-            return [GridItem(.adaptive(minimum: 280, maximum: 480), spacing: 14, alignment: .top)]
-        }
-        return [GridItem(.adaptive(minimum: horizontalSizeClass == .regular ? 200 : 138, maximum: 280),
-                         spacing: 14, alignment: .top)]
     }
 
     private func likeCount(_ game: FeedGame) -> Int? {
@@ -445,59 +458,66 @@ struct DiscoverView: View {
     }
 
     private func comicPage(_ game: FeedGame) -> some View {
-        let isMine = !viewerID.isEmpty && game.ownerID == viewerID
-        return ScrollView {
-            HomePostCard(
-                game: game,
-                isLiked: likedIDs.contains(game.id),
-                isSaved: savedIDs.contains(game.id),
-                isFollowing: followedIDs.contains(game.ownerID ?? ""),
-                likeCount: likeCount(game),
-                commentCount: HomePostPolicy.commentCount(
-                    served: game.commentCount, change: commentChanges[game.id] ?? 0),
-                viewerID: viewerID,
-                onPlay: { play(game) },
-                onToggleLike: { toggleLike(game) },
-                onToggleSave: { toggleSave(game) },
-                onFollow: { follow(game) },
-                onComments: { commentsGame = game },
-                onCreator: {
-                    if let owner = game.ownerID, !owner.isEmpty {
-                        creatorRequest = HomeCreatorRequest(id: owner)
-                    }
-                },
-                onReport: { reportingGame = game },
-                onNotInterested: { notInterested(game) },
-                onRemix: { remixGame = game },
-                onBlock: ForYouPageLayout.canOfferCreatorBlock(ownerID: game.ownerID, viewerID: viewerID)
-                    ? { if requireAccount() { blockingGame = game } } : nil,
-                onPlayOriginal: {
-                    if let origin = game.remixOf {
-                        play(gameID: origin.game_id, title: origin.title, posterURL: nil)
-                    }
-                },
-                onEditComic: isMine ? { editingComic = HomeComicEdit(id: game.id, title: game.title) } : nil
-            )
-            // One readable column on iPad.
-            .frame(maxWidth: 614)
-            .frame(maxWidth: .infinity)
+        ScrollView {
+            card(game)
+                // One readable column on iPad.
+                .frame(maxWidth: 614)
+                .frame(maxWidth: .infinity)
         }
         .background(ArcadePulseTheme.canvas)
         .scrollContentBackground(.hidden)
         .navigationTitle(game.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        // An alert, and on the page itself: from the stack around it, a
-        // confirmation dialog never came up on iPad.
-        .alert("Block this creator?", isPresented: Binding(
-            get: { blockingGame != nil }, set: { if !$0 { blockingGame = nil } }
-        ), presenting: blockingGame) { game in
-            Button("Block creator", role: .destructive) { block(game) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("You won't see their games, and they won't see yours.")
-        }
+        .modifier(asksBeforeBlocking(onComicPage: true))
         .accessibilityIdentifier("home.comic")
+    }
+
+    /// One game with everything a viewer can do with it, in the feed or on
+    /// its comic's own page.
+    private func card(_ game: FeedGame, feed: HomePostCard.FeedPlace? = nil) -> HomePostCard {
+        let isMine = !viewerID.isEmpty && game.ownerID == viewerID
+        return HomePostCard(
+            game: game,
+            isLiked: likedIDs.contains(game.id),
+            isSaved: savedIDs.contains(game.id),
+            isFollowing: followedIDs.contains(game.ownerID ?? ""),
+            likeCount: likeCount(game),
+            commentCount: HomePostPolicy.commentCount(
+                served: game.commentCount, change: commentChanges[game.id] ?? 0),
+            viewerID: viewerID,
+            onPlay: { play(game) },
+            onToggleLike: { toggleLike(game) },
+            onToggleSave: { toggleSave(game) },
+            onFollow: { follow(game) },
+            onComments: { commentsGame = game },
+            onCreator: {
+                if let owner = game.ownerID, !owner.isEmpty {
+                    creatorRequest = HomeCreatorRequest(id: owner)
+                }
+            },
+            onReport: { reportingGame = game },
+            onNotInterested: { notInterested(game) },
+            onRemix: { remixGame = game },
+            onBlock: ForYouPageLayout.canOfferCreatorBlock(ownerID: game.ownerID, viewerID: viewerID)
+                ? { if requireAccount() { blockingGame = game } } : nil,
+            onPlayOriginal: {
+                if let origin = game.remixOf {
+                    play(gameID: origin.game_id, title: origin.title, posterURL: nil)
+                }
+            },
+            onEditComic: isMine ? { editingComic = HomeComicEdit(id: game.id, title: game.title) } : nil,
+            feed: feed
+        )
+    }
+
+    /// On the feed and on a comic's page, each for itself.
+    private func asksBeforeBlocking(onComicPage: Bool) -> BlockQuestion {
+        BlockQuestion(
+            game: Binding(
+                get: { (openComicID != nil) == onComicPage ? blockingGame : nil },
+                set: { blockingGame = $0 }),
+            onBlock: { block($0) })
     }
 
     // MARK: Data

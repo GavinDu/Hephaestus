@@ -1,7 +1,7 @@
 # For You pager design (Hephaestus #59)
 
 > **Retired Dec 28, 2026.** The full-screen pager was removed when Home, the
-> gallery of comics, became Discover. Kept as a record of the design.
+> gallery of comics (now a feed of one game a row), became Discover. Kept as a record of the design.
 
 Design proposal for the full-screen vertical pager for the For You feed.
 This document is the design step; implementation follows after review.

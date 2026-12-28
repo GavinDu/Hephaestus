@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Pure rules for a cover that plays its comic in the gallery: what it
+/// Pure rules for a cover that plays its comic in the feed: what it
 /// shows in which order, and how long each moment stays.
 enum ComicReel {
     enum Beat: Hashable {
@@ -29,7 +29,7 @@ enum ComicReel {
     }
 
     /// Long enough to read the words twice as slowly as most people do, and
-    /// never so long that the gallery stands still.
+    /// never so long that the feed stands still.
     static func seconds(_ beat: Beat, in comic: GameComic) -> Double {
         switch beat {
         case .cover: coverSeconds
@@ -45,7 +45,7 @@ enum ComicReel {
         size.height > 0 && size.width / size.height > 1.05
     }
 
-    /// Neighbors start one after the other, so the wall never turns as one.
+    /// Neighbors start one after the other, so two covers never turn as one.
     static func startDelay(position: Int) -> Double {
         1.2 + 0.9 * Double(max(position, 0) % 4)
     }
@@ -144,7 +144,7 @@ extension View {
 
 // MARK: - One moment
 
-/// A panel, or the author's reason, filling a gallery cover while it plays.
+/// A panel, or the author's reason, filling a cover in the feed while it plays.
 struct ComicReelFrame: View {
     let beat: ComicReel.Beat
     let comic: GameComic
@@ -152,7 +152,7 @@ struct ComicReelFrame: View {
     let picture: UIImage?
 
     /// Where the small title lies while panels play.
-    private static let titleRoom: CGFloat = 34
+    private static let titleRoom: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -192,24 +192,24 @@ struct ComicReelFrame: View {
                 .overlay {
                     ComicWords(text: text, writer: panel.writer, isSpeech: false, isCompact: true)
                         .overlay(Rectangle().strokeBorder(ComicStyle.ink, lineWidth: 2))
-                        .padding(12)
+                        .padding(24)
                         .padding(.top, 18)
                 }
         }
     }
 
     private var why: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Why I made this")
-                .font(.system(.caption, design: .rounded).weight(.heavy))
+                .font(.system(.headline, design: .rounded).weight(.heavy))
                 .foregroundStyle(ComicStyle.ink.opacity(0.85))
             Text(comic.why ?? "")
-                .font(.system(.footnote, design: .rounded).weight(.semibold))
+                .font(.system(.title3, design: .rounded).weight(.semibold))
                 .foregroundStyle(ComicStyle.ink)
                 .minimumScaleFactor(0.75)
         }
         .multilineTextAlignment(.leading)
-        .padding(12)
+        .padding(18)
         // Clear of the title.
         .padding(.top, Self.titleRoom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

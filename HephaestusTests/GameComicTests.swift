@@ -105,8 +105,8 @@ struct GameComicTests {
         #expect(ComicPolicy.spoken(panel(.art, "And then.", from: .helper), number: 3, of: 6, name: "Ada")
                 == "Panel 3 of 6. Art from the game. The story helper added: And then.")
         #expect(ComicPolicy.spoken(panel(.words, "Told."), number: 1, of: 1, name: "Ada") == "Panel 1 of 1. Told.")
-        #expect(ComicPolicy.coverLabel(title: "Pip", creator: "Ada", panels: 6, likes: 2) == "Pip, a comic by Ada, 6 panels, 2 likes")
-        #expect(ComicPolicy.coverLabel(title: "Pip", creator: "Ada", panels: 1, likes: 0) == "Pip, a comic by Ada")
+        #expect(ComicPolicy.coverLabel(title: "Pip", creator: "Ada", panels: 6) == "Pip, a comic by Ada, 6 panels")
+        #expect(ComicPolicy.coverLabel(title: "Pip", creator: "Ada", panels: 1) == "Pip, a comic by Ada")
     }
 
     // MARK: Choosing

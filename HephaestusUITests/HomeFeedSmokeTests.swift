@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// Discover's gallery of comics on a real simulator. Runs against the local
+/// Discover's feed of comics on a real simulator. Runs against the local
 /// fake backend in CI (tools/fake-backend): made-up creators with games,
 /// likes and comments, two of them posted with a comic their creator chose.
 /// Screenshots are kept for review.
@@ -38,7 +38,81 @@ final class HomeFeedSmokeTests: XCTestCase {
         wait(for: [shown], timeout: 25)
     }
 
-    /// From a wall of covers into a creator's own comic: their pictures and
+    /// One game a row, each with everything to do with it: like, comment,
+    /// share, Play, save and a menu, without opening its comic first.
+    @MainActor
+    func testEveryGameInTheFeedHasItsTools() throws {
+        let app = XCUIApplication.hephaestus(signedInAs: "fake-mika")
+        self.app = app
+        let first = app.openDiscover()
+        waitForPicture(first)
+        let game = first.identifier.replacingOccurrences(of: "home.cover.", with: "")
+        func tool(_ name: String) -> XCUIElement { app.buttons["feed.post.\(name).\(game)"].firstMatch }
+
+        // Short drags: the whole card has to fit on the screen at once.
+        let save = tool("save")
+        let window = app.windows.firstMatch
+        for _ in 0..<8 where !(save.exists && save.isHittable && save.frame.maxY < window.frame.height * 0.9) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.52)))
+        }
+        for name in ["creator", "more", "like", "comments", "share", "play", "save"] {
+            let button = tool(name)
+            XCTAssertTrue(button.exists && button.isHittable, "\(name) should be on the card.")
+            XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, name)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, name)
+        }
+        XCTAssertGreaterThanOrEqual(save.frame.minY, first.frame.maxY - 1, "Nothing should lie over the comic.")
+
+        // Saved and liked right there, and taken back for the next test.
+        XCTAssertTrue(save.label.hasPrefix("Save "), save.label)
+        app.tapReceived(save)
+        let saved = expectation(for: NSPredicate(format: "label ENDSWITH %@", "from saved"), evaluatedWith: save)
+        wait(for: [saved], timeout: 5)
+        let like = tool("like")
+        like.tap()
+        let liked = expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Unlike "), evaluatedWith: like)
+        wait(for: [liked], timeout: 5)
+        Thread.sleep(forTimeInterval: 2)
+        keep(app, "home-feed-1-saved-and-liked")
+        XCTAssertTrue(save.label.hasSuffix("from saved"), "The server should have kept it.")
+        save.tap()
+        like.tap()
+        let unsaved = expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Save "), evaluatedWith: save)
+        let unliked = expectation(for: NSPredicate(format: "label BEGINSWITH %@", "Like "), evaluatedWith: like)
+        wait(for: [unsaved, unliked], timeout: 5)
+
+        tool("more").tap()
+        XCTAssertTrue(app.buttons["Remix this game"].firstMatch.waitForExistence(timeout: 5))
+        for name in ["Not interested", "Report"] { XCTAssertTrue(app.buttons[name].firstMatch.exists, name) }
+        Thread.sleep(forTimeInterval: 1)
+        keep(app, "home-feed-2-menu")
+        app.buttons["Block creator"].firstMatch.tap()
+        let question = app.staticTexts["You won't see their games, and they won't see yours."].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "Blocking from the feed should ask first.")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+
+        tool("comments").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["comments.sheet.gameHeader"].firstMatch.waitForExistence(timeout: 15),
+                      "Comments should open over the feed.")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(tool("play").waitForExistence(timeout: 10))
+
+        tool("play").tap()
+        let done = app.buttons["player.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 30), "Play should open the game from the feed.")
+        done.tap()
+
+        let share = tool("share")
+        XCTAssertTrue(share.waitForExistence(timeout: 15))
+        share.tap()
+        Thread.sleep(forTimeInterval: 4)
+        keep(app, "home-feed-3-share")
+        XCTAssertTrue(app.otherElements["ActivityListView"].firstMatch.exists || !share.isHittable, "The share sheet should be in front of the feed.")
+    }
+
+    /// From the feed into a creator's own comic: their pictures and
     /// words in order, why they made it, then the game.
     @MainActor
     func testTheGalleryOpensACreatorsComicAndPlaysItsGame() throws {
@@ -46,15 +120,18 @@ final class HomeFeedSmokeTests: XCTestCase {
         self.app = app
         app.openDiscover()
 
-        // Covers stand side by side, each with its picture.
-        let pip = cover(app, of: "Pip's Little Light")
-        XCTAssertTrue(pip.waitForExistence(timeout: 10), "The seeded comic should be in the gallery.")
-        XCTAssertTrue(pip.label.contains("a comic by Rae Pixel, 6 panels"), pip.label)
-        waitForPicture(pip)
-        XCTAssertLessThan(pip.frame.width, app.windows.firstMatch.frame.width * 0.6,
-                          "A cover should share its row with another.")
+        waitForPicture(app.firstElement(prefix: "home.cover.", type: .button))
         Thread.sleep(forTimeInterval: 2)
         keep(app, "home-1-gallery")
+
+        let pip = cover(app, of: "Pip's Little Light")
+        app.scrollDiscover(to: pip)
+        XCTAssertTrue(pip.label.contains("a comic by Rae Pixel, 6 panels"), pip.label)
+        waitForPicture(pip)
+        XCTAssertGreaterThan(pip.frame.width, min(app.windows.firstMatch.frame.width, 520) * 0.9,
+                             "A cover should have the row to itself.")
+        Thread.sleep(forTimeInterval: 1)
+        keep(app, "home-1-next-game")
 
         app.tapReceived(pip)
         let first = app.descendants(matching: .any)["comic.panel.1"].firstMatch
@@ -105,7 +182,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         keep(app, "home-6-player")
         XCTAssertFalse(app.buttons["player.retry"].exists, "The game should load from its comic without an error.")
 
-        // Done is back at the comic, and Back at the gallery.
+        // Done is back at the comic, and Back at the feed.
         app.buttons["player.done"].firstMatch.tap()
         XCTAssertTrue(like.waitForExistence(timeout: 15))
         app.navigationBars.buttons.firstMatch.tap()
@@ -120,19 +197,9 @@ final class HomeFeedSmokeTests: XCTestCase {
         self.app = app
         app.openDiscover()
 
-        let mochi = cover(app, of: "Mochi the Cat")
-        XCTAssertTrue(mochi.waitForExistence(timeout: 10))
-        XCTAssertFalse(mochi.label.contains("panels"), mochi.label)
-        waitForPicture(mochi)
-        app.tapReceived(mochi)
-        XCTAssertTrue(app.descendants(matching: .any)["comic.panel.1"].firstMatch.waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 2)
-        keep(app, "home-7-one-picture")
-        app.navigationBars.buttons.firstMatch.tap()
-
         let frog = cover(app, of: "Frog's Tap Party")
-        XCTAssertTrue(frog.waitForExistence(timeout: 10))
-        frog.tap()
+        app.scrollDiscover(to: frog)
+        app.tapReceived(frog)
         let first = app.descendants(matching: .any)["comic.panel.1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertTrue(first.label.contains("The game's first scene."), first.label)
@@ -144,6 +211,16 @@ final class HomeFeedSmokeTests: XCTestCase {
                        "Nobody but the creator can say why they made it.")
         Thread.sleep(forTimeInterval: 2)
         keep(app, "home-8-older-game")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let mochi = cover(app, of: "Mochi the Cat")
+        app.scrollDiscover(to: mochi)
+        XCTAssertFalse(mochi.label.contains("panels"), mochi.label)
+        waitForPicture(mochi)
+        mochi.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        keep(app, "home-7-one-picture")
     }
 
     /// Every cover plays its comic by itself. The pictures come straight from
@@ -166,10 +243,10 @@ final class HomeFeedSmokeTests: XCTestCase {
             looks.append(try XCTUnwrap(Self.middle(of: shot.image)))
             Thread.sleep(forTimeInterval: 1.4)
         }
-        XCTAssertGreaterThanOrEqual(Set(looks).count, 5, "The gallery's covers should be moving.")
+        XCTAssertGreaterThanOrEqual(Set(looks).count, 5, "The feed's covers should be moving.")
     }
 
-    /// The part of the screen that only the gallery is on.
+    /// The part of the screen that only a cover is on.
     private static func middle(of image: UIImage) -> Data? {
         guard let whole = image.cgImage else { return nil }
         let height = CGFloat(whole.height)
@@ -196,8 +273,8 @@ final class HomeFeedSmokeTests: XCTestCase {
         keep(app, "home-creator-profile-grid")
     }
 
-    /// At the largest text size covers grow, to one a row on iPhone, and every
-    /// word of the comic grows with the reader's setting.
+    /// At the largest text size every word of the comic grows with the
+    /// reader's setting, and Play has a row of its own.
     @MainActor
     func testAComicReadsAtTheLargestTextSize() throws {
         let app = XCUIApplication.hephaestus()
@@ -223,14 +300,15 @@ final class HomeFeedSmokeTests: XCTestCase {
     }
 
     /// Search looks at titles, creators and topics, and clearing it brings
-    /// the whole gallery back.
+    /// the whole feed back.
     @MainActor
     func testSearchFindsAGameAndClearsAgain() throws {
         let app = XCUIApplication.hephaestus()
         self.app = app
         app.openDiscover()
-        let pip = cover(app, of: "Pip's Little Light")
-        XCTAssertTrue(pip.waitForExistence(timeout: 10))
+        // The feed's first game, so it needs no scrolling to be there.
+        let frog = cover(app, of: "Frog's Tap Party")
+        XCTAssertTrue(frog.waitForExistence(timeout: 10))
         let search = app.buttons["discover.search"].firstMatch
         XCTAssertGreaterThanOrEqual(search.frame.width, 43.5)
         XCTAssertGreaterThanOrEqual(search.frame.height, 43.5)
@@ -241,16 +319,16 @@ final class HomeFeedSmokeTests: XCTestCase {
         field.typeText("mochi")
         let mochi = cover(app, of: "Mochi the Cat")
         XCTAssertTrue(mochi.waitForExistence(timeout: 10))
-        XCTAssertTrue(pip.waitForNonExistence(timeout: 5), "Only what matches should stay.")
+        XCTAssertTrue(frog.waitForNonExistence(timeout: 5), "Only what matches should stay.")
         waitForPicture(mochi)
         keep(app, "home-search")
 
         app.buttons["discover.search.clear"].firstMatch.tap()
-        XCTAssertTrue(pip.waitForExistence(timeout: 5))
+        XCTAssertTrue(frog.waitForExistence(timeout: 5))
         field.typeText("zzzz")
         XCTAssertTrue(app.staticTexts["No games found"].firstMatch.waitForExistence(timeout: 30))
         search.tap()
-        XCTAssertTrue(pip.waitForExistence(timeout: 5), "Closing the search should bring every game back.")
+        XCTAssertTrue(frog.waitForExistence(timeout: 5), "Closing the search should bring every game back.")
         XCTAssertFalse(field.exists)
     }
 
@@ -280,7 +358,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         app.buttons["For You"].firstMatch.tap()
 
         let pip = cover(app, of: "Pip's Little Light")
-        XCTAssertTrue(pip.waitForExistence(timeout: 20))
+        app.scrollDiscover(to: pip)
         pip.tap()
         let more = app.firstElement(prefix: "home.post.more.", type: .button)
         XCTAssertTrue(more.waitForExistence(timeout: 10))

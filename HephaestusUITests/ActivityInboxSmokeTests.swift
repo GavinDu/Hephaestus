@@ -86,7 +86,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
 
         let window = app.windows.firstMatch
         func scroll(to element: XCUIElement, above bottom: CGFloat) {
-            for _ in 0..<16 where !(element.exists && element.isHittable && element.frame.maxY < bottom) {
+            for _ in 0..<28 where !(element.exists && element.isHittable && element.frame.maxY < bottom) {
                 // Short drags, so nothing can be skipped between two looks.
                 window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
                     .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.42)))
@@ -95,7 +95,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
         let remix = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "home.cover.", "Remixed from ")).firstMatch
         scroll(to: remix, above: window.frame.height * 0.9)
-        XCTAssertTrue(remix.exists && remix.isHittable, "The seeded remix should be in the gallery.")
+        XCTAssertTrue(remix.exists && remix.isHittable, "The seeded remix should be in the feed.")
         remix.tap()
         let credit = app.firstElement(prefix: "home.post.remixedFrom.", type: .button)
         XCTAssertTrue(app.descendants(matching: .any)["comic.panel.1"].firstMatch.waitForExistence(timeout: 10))

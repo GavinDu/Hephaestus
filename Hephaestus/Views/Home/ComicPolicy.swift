@@ -1,6 +1,6 @@
 import Foundation
 
-/// Pure rules for the comic gallery: which panels a game has, how they sit
+/// Pure rules for the comics: which panels a game has, how they sit
 /// on the page and what each one says out loud.
 enum ComicPolicy {
     /// Two short panels can share a row; a longer line gets the page's width.
@@ -122,13 +122,11 @@ enum ComicPolicy {
         count > 1 ? "\(count) panels" : nil
     }
 
-    /// The whole of a gallery cover in one sentence.
-    static func coverLabel(title: String, creator: String, panels: Int, likes: Int?,
-                           remix: RemixOrigin? = nil) -> String {
+    /// The whole of a cover in one sentence.
+    static func coverLabel(title: String, creator: String, panels: Int, remix: RemixOrigin? = nil) -> String {
         var label = "\(title), a comic by \(creator)"
         if let remix = HomePostPolicy.remixLine(remix) { label += ", \(remix)" }
         if let badge = panelBadge(panels) { label += ", \(badge)" }
-        if let likes = HomePostPolicy.likesLine(likes) { label += ", \(likes)" }
         return label
     }
 

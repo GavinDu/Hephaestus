@@ -173,7 +173,7 @@ enum HomePostPolicy {
         }
     }
 
-    /// The game to offer after this one: the next on the wall, from the top
+    /// The game to offer after this one: the next in the feed, from the top
     /// again after the last. Nil when there is no other.
     static func game(after id: String, in games: [FeedGame]) -> FeedGame? {
         guard let index = games.firstIndex(where: { $0.id == id }) else { return games.first }

@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// One comic on the gallery wall: its cover with the title on it, who made
-/// it, and how many people liked it. While it is on screen the cover turns
-/// through its own panels. A tap opens the comic.
+/// A game's comic cover in the feed, with the title on it. While it is on
+/// screen the cover turns through its own panels. A tap opens the comic.
 struct ComicCoverTile: View {
     let game: FeedGame
-    let likeCount: Int?
-    /// Its place on the wall, which sets when it starts to move.
+    /// Its place in the feed, which sets when it starts to move.
     var position = 0
-    /// False while something else is open over the gallery.
+    /// False while something else is open over the feed.
     var isWatched = true
     let onOpen: () -> Void
 
@@ -40,18 +38,14 @@ struct ComicCoverTile: View {
         let panels = ComicPolicy.panelCount(comic)
         let isLargeText = dynamicTypeSize.isAccessibilitySize
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 8) {
-                cover(comic, panels: panels, isLargeText: isLargeText)
-                byline
-            }
-            .contentShape(Rectangle())
+            cover(comic, panels: panels, isLargeText: isLargeText)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // The same words whatever the cover shows at the moment: VoiceOver
         // reads the story on the comic's own page.
         .accessibilityLabel(ComicPolicy.coverLabel(title: game.title, creator: creatorName,
-                                                   panels: panels, likes: likeCount,
-                                                   remix: game.remixOf))
+                                                   panels: panels, remix: game.remixOf))
         .accessibilityValue(coverShown ? "Cover displayed" : "No cover picture")
         .accessibilityHint("Opens the comic")
         .accessibilityIdentifier("home.cover.\(game.id)")
@@ -119,7 +113,8 @@ struct ComicCoverTile: View {
 
     private func cover(_ comic: GameComic, panels: Int, isLargeText: Bool) -> some View {
         Color.clear
-            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            // Leaves room on an iPhone for who made it and the actions.
+            .aspectRatio(4.0 / 5.0, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
                 ZStack {
@@ -140,7 +135,7 @@ struct ComicCoverTile: View {
             .overlay(alignment: .topLeading) { title }
             .overlay(alignment: .bottomTrailing) {
                 if beat == .cover, let badge = ComicPolicy.panelBadge(panels) {
-                    ComicTag(text: badge, font: .caption2.weight(.bold)).padding(8)
+                    ComicTag(text: badge).padding(12)
                 }
             }
             .padding(5)
@@ -176,42 +171,14 @@ struct ComicCoverTile: View {
     @ViewBuilder
     private var title: some View {
         if beat == .cover {
-            ComicTitlePlate(title: game.title, font: .system(.headline, design: .rounded).weight(.heavy),
-                            lineLimit: 3)
-                .padding(8)
+            ComicTitlePlate(title: game.title, lineLimit: 3)
+                .padding(12)
                 .transition(.opacity)
         } else {
-            ComicTitlePlate(title: game.title, font: .system(.caption, design: .rounded).weight(.heavy),
+            ComicTitlePlate(title: game.title, font: .system(.subheadline, design: .rounded).weight(.heavy),
                             lineLimit: 1)
                 .padding(8)
                 .transition(.opacity)
-        }
-    }
-
-    private var byline: some View {
-        HStack(spacing: 7) {
-            HomeAvatar(name: creatorName, avatarURL: game.creatorAvatarURL, size: 24)
-            Text(creatorName)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(ArcadePulseTheme.textPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            if let likeCount, likeCount > 0 {
-                Label("\(likeCount)", systemImage: "heart.fill")
-                    .labelStyle(ComicLikesLabelStyle())
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(ArcadePulseTheme.textSecondary)
-                    .fixedSize()
-            }
-        }
-    }
-}
-
-private struct ComicLikesLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.icon.foregroundStyle(ArcadePulseTheme.neonMagenta)
-            configuration.title
         }
     }
 }
