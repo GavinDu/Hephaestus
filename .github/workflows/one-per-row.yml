@@ -1,0 +1,57 @@
+name: One per row (scratch)
+on:
+  push:
+    branches: [tmp/one-per-row]
+permissions:
+  contents: read
+concurrency:
+  group: one-per-row
+  cancel-in-progress: true
+jobs:
+  look:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone
+            find: 'iPhone [0-9]'
+            tests: >-
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests
+              -only-testing:HephaestusUITests/ActivityInboxSmokeTests
+              -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverShowsOneGameARowInBothOrientations
+              -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCommentsSheetAndSafeAreaComposer
+              -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorProfileRendersLiveData
+          - device: iPad
+            find: 'iPad'
+            tests: >-
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testEveryGameInTheFeedHasItsTools
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testTheGalleryOpensACreatorsComicAndPlaysItsGame
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testDiscoverHoldsWhatTheOldFeedOffered
+              -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverShowsOneGameARowInBothOrientations
+              -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadComicPageInBothOrientations
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E '${{ matrix.find }}' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache-dependency-path: tools/fake-backend/generator.ref
+      - run: tools/fake-backend/run.sh --simulator "${{ steps.sim.outputs.udid }}"
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" ${{ matrix.tests }} -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/t.log | grep -E "error:|Test Case|Test case|TEST|DISCOVER|UI_TAP" 
+      - name: Pictures
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots
+          python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix home- --prefix feed-full-screen --limit 40 --max-px 1100
