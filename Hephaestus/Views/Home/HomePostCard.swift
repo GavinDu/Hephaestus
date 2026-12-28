@@ -199,10 +199,7 @@ struct HomePostCard: View {
                        id: id("comments"), action: onComments)
             if let link = HomeShareLink.url(for: game.id) {
                 ShareLink(item: link) {
-                    Image(systemName: "paperplane")
-                        .font(.title3)
-                        .frame(width: ArcadePulseTheme.minimumTarget, height: ArcadePulseTheme.minimumTarget)
-                        .contentShape(Rectangle())
+                    actionIcon("paperplane")
                 }
                 .foregroundStyle(ArcadePulseTheme.textPrimary)
                 .accessibilityLabel("Share \(game.title)")
@@ -225,14 +222,20 @@ struct HomePostCard: View {
             .accessibilityIdentifier(id("play"))
     }
 
+    /// Grows with the reader's text size, and never into its neighbor.
+    private func actionIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+            .frame(minWidth: ArcadePulseTheme.minimumTarget, minHeight: ArcadePulseTheme.minimumTarget)
+            .contentShape(Rectangle())
+    }
+
     private func iconButton(_ symbol: String, tint: Color, label: String, id: String,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.title3)
+            actionIcon(symbol)
                 .foregroundStyle(tint)
-                .frame(width: ArcadePulseTheme.minimumTarget, height: ArcadePulseTheme.minimumTarget)
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

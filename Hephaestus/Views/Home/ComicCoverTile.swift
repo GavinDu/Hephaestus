@@ -113,8 +113,9 @@ struct ComicCoverTile: View {
 
     private func cover(_ comic: GameComic, panels: Int, isLargeText: Bool) -> some View {
         Color.clear
-            // Leaves room on an iPhone for who made it and the actions.
-            .aspectRatio(4.0 / 5.0, contentMode: .fit)
+            // The shape a game's first scene has on the comic's page. It keeps
+            // the first card's actions clear of an iPhone's tab bar.
+            .aspectRatio(0.9, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
                 ZStack {
