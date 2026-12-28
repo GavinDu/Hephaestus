@@ -230,6 +230,15 @@ struct CreateFromPhotosTests {
         #expect(car.recommendation.reason.contains(car.members(.hero).first?.name ?? "?"), "\(car.recommendation.reason)")
     }
 
+    @Test func aFirstTryAtAnAdventureCanWin() throws {
+        let catalog = try catalog()
+        var draft = draft(cat)
+        draft.pick("quest", of: "play", in: catalog)
+        #expect(draft.game(in: catalog).selection.answers["level"] == ["easy"])
+        draft.pick("tricky", of: "level", in: catalog)
+        #expect(draft.game(in: catalog).selection.answers["level"] == ["tricky"])
+    }
+
     @Test func nobodyEatsADrawing() throws {
         // The way to play where the hero eats what it finds.
         var catalog = try catalog()
