@@ -35,7 +35,7 @@ class IPadCommentsEvidenceArtifactTests(unittest.TestCase):
         for token in ("/tmp/ipad-feed-ui.xcresult", "/tmp/ipad-feed-ui-screenshots",
                       "/tmp/ipad-comments-presenter.log", "/tmp/ipad-comments-presenter-stream.log"):
             self.assertIn(token, original)
-        self.assertIn("testArcadePulseGameGridSocialActionsHaveTrue44ptTargets", self.text)
+        self.assertIn("testArcadePulseCommentsSheetAndSafeAreaComposer", self.text)
         self.assertIn("CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/ipad-feed-ui.log || {", self.text)
 
 

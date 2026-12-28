@@ -20,6 +20,9 @@ struct HomePostCard: View {
     let onCreator: () -> Void
     let onReport: () -> Void
     let onNotInterested: () -> Void
+    let onRemix: () -> Void
+    /// Nil on the viewer's own game.
+    let onBlock: (() -> Void)?
     let onPlayOriginal: () -> Void
     /// Only for the author of the game.
     var onEditComic: (() -> Void)?
@@ -102,11 +105,21 @@ struct HomePostCard: View {
                 if let link = HomeShareLink.url(for: game.id) {
                     ShareLink(item: link) { Label("Share", systemImage: "paperplane") }
                 }
+                Button(action: onRemix) {
+                    Label("Remix this game", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .accessibilityIdentifier("home.post.remix.\(game.id)")
                 Button(action: onNotInterested) {
                     Label("Not interested", systemImage: "eye.slash")
                 }
                 Button(role: .destructive, action: onReport) {
                     Label("Report", systemImage: "exclamationmark.bubble")
+                }
+                if let onBlock {
+                    Button(role: .destructive, action: onBlock) {
+                        Label("Block creator", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("home.post.block.\(game.id)")
                 }
             } label: {
                 Image(systemName: "ellipsis")

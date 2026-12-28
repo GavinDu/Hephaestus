@@ -30,6 +30,17 @@ enum RemixProgressPolicy {
     }
 }
 
+/// What a creator reads after publishing. A post is public at once; the
+/// backend holds back only one whose words need a person to look first.
+enum PublishedPostWords {
+    static func button(waits: Bool) -> String { waits ? "Waiting for a check" : "Published" }
+
+    static func message(what: String, waits: Bool) -> String {
+        waits ? "Your \(what) needs a quick check before it shows in Discover. You can see where it stands in My Projects."
+              : "Your \(what) is in Discover now. Anyone can play it."
+    }
+}
+
 /// Remix a published game: check that its creator allows it, build a
 /// private copy, play it, then publish it with a link back to the original.
 struct RemixSheet: View {
@@ -46,6 +57,7 @@ struct RemixSheet: View {
     @State private var isPublishing = false
     @State private var publishGate = CreatePublishAttemptGate()
     @State private var publishMessage: String?
+    @State private var publishWaits = false
     /// The gameplay the creator picks, for a parent that kept its recipe.
     @State private var gameplay: RemixGameplayDraft?
     @State private var catalog: GenreCatalog?
@@ -188,10 +200,10 @@ struct RemixSheet: View {
             Toggle("Let others remix this game", isOn: $allowRemixes)
                 .disabled(isPublishing || publishGate.state != .ready)
                 .accessibilityIdentifier("remix.publish.allowRemixes")
-            Text("Publishing submits this remix, caption, and topics for public distribution, with a link to the original. It enters moderation before appearing in feeds.")
+            Text("Publishing puts this remix in Discover right away, with its caption, topics and a link to the original. Anyone can see and play it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Toggle("I agree to submit this game for public sharing and moderation",
+            Toggle("I agree to share this game with everyone",
                    isOn: $hasPublicPublishConsent)
                 .accessibilityIdentifier("remix.publicPublishConsent")
             if let publishMessage {
@@ -207,7 +219,7 @@ struct RemixSheet: View {
                 if isPublishing {
                     ProgressView()
                 } else if publishGate.state == .acknowledged {
-                    Label("Submitted for moderation", systemImage: "checkmark.circle.fill")
+                    Label(PublishedPostWords.button(waits: publishWaits), systemImage: "checkmark.circle.fill")
                 } else if publishGate.state == .unconfirmed {
                     Label("Submission unconfirmed", systemImage: "exclamationmark.circle")
                 } else {
@@ -315,11 +327,12 @@ struct RemixSheet: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         do {
-            _ = try await BackendAPI.shared.publishPost(
+            let post = try await BackendAPI.shared.publishPost(
                 gameID: gameID, caption: caption, topics: topicList,
                 remixParentID: parent.id, allowRemixes: allowRemixes)
             publishGate.acknowledge(for: gameID)
-            publishMessage = "Submitted for moderation. Your remix appears in feeds after approval."
+            publishWaits = post.moderationStatus == "pending"
+            publishMessage = PublishedPostWords.message(what: "remix", waits: publishWaits)
         } catch {
             // A lost response may still have published; never resend blindly.
             publishGate.markUnconfirmed(for: gameID)

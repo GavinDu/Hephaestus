@@ -80,41 +80,9 @@ enum ArcadePulseTheme {
     }
 }
 
-/// Approved Store feed chrome. UI decoration only, never gameplay artwork.
+/// The cool accent beside the warm play colors.
 enum ArcadePulseImmersiveFeedStyle {
-    static let violetStartRGB = (red: 0.29, green: 0.20, blue: 0.74)
-    static let violetEndRGB = (red: 0.45, green: 0.19, blue: 0.66)
-    static let navy = Color(red: 0.045, green: 0.065, blue: 0.13)
     static let cyan = Color(red: 0.32, green: 0.88, blue: 0.98)
-    private static func color(_ rgb: (red: Double, green: Double, blue: Double)) -> Color {
-        Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
-    }
-
-    static func playGradient(highContrast: Bool) -> LinearGradient {
-        LinearGradient(
-            colors: [color(violetStartRGB), color(highContrast ? violetStartRGB : violetEndRGB)],
-            startPoint: .leading, endPoint: .trailing
-        )
-    }
-
-    /// Reject missing or invalid metrics. Full localized counts are exposed
-    /// in the action's accessible value; no view/comment estimates.
-    static func metric(_ count: Int?) -> String? {
-        guard let count, count >= 0 else { return nil }
-        return count.formatted()
-    }
-
-    static func caption(_ title: String, count: Int?) -> String {
-        guard let count = metric(count) else { return title }
-        return count
-    }
-
-    static func whiteContrast(red: Double, green: Double, blue: Double) -> Double {
-        func linear(_ v: Double) -> Double {
-            v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
-        }
-        return 1.05 / (0.05 + 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue))
-    }
 }
 
 // The legacy platform-neutral tokens are retained for List, form, library
@@ -171,11 +139,8 @@ struct ArcadePulseRecoveryButtonStyle: ButtonStyle {
     }
 }
 
-/// A real action; never mount a zero-distance DragGesture here. In a
-/// swipe-to-browse feed that would steal the pager's vertical contact.
 struct ArcadePulsePlayCTA: View {
     @Environment(\.colorSchemeContrast) private var contrast
-    var immersiveFeed = false
     let action: () -> Void
 
     var body: some View {
@@ -188,17 +153,15 @@ struct ArcadePulsePlayCTA: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 8)
-                .foregroundStyle(immersiveFeed ? Color.white : Color.black)
+                .foregroundStyle(Color.black)
                 .frame(maxWidth: .infinity, minHeight: ArcadePulseTheme.playHeight)
                 .background(
-                    immersiveFeed
-                        ? ArcadePulseImmersiveFeedStyle.playGradient(highContrast: contrast == .increased)
-                        : ArcadePulseTheme.playGradient(highContrast: contrast == .increased),
+                    ArcadePulseTheme.playGradient(highContrast: contrast == .increased),
                     in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius, style: .continuous)
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius, style: .continuous)
-                        .strokeBorder(contrast == .increased ? (immersiveFeed ? Color.white : Color.black) : Color.clear, lineWidth: 2)
+                        .strokeBorder(contrast == .increased ? Color.black : Color.clear, lineWidth: 2)
                 }
                 .contentShape(RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
         }
@@ -245,132 +208,5 @@ enum ArcadePulseCreatorAvatarURLPolicy {
                   resolved.port == backendBaseURL.port else { return nil }
         }
         return resolved
-    }
-}
-
-/// Real creator name/approved avatar supplied by FeedGame; no fake avatar,
-/// follower count, or invented identity is displayed.
-struct ArcadePulseCreatorIdentity: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    let name: String
-    let avatarURL: String?
-    let foreground: Color
-    let action: () -> Void
-
-    /// A fixed one-line title made real long creator identities unreadable
-    /// to sighted users of Accessibility text sizes. Preserve a bounded
-    /// amount of visible identity without growing the feed rail indefinitely.
-    static func visibleNameLineLimit(for size: DynamicTypeSize) -> Int {
-        size.isAccessibilitySize ? 2 : 1
-    }
-
-    static func avatarDimension(for size: DynamicTypeSize) -> CGFloat {
-        size.isAccessibilitySize ? 32 : 26
-    }
-
-    /// A short legitimate account ID must not make the interactive Creator
-    /// target narrower than the accessibility minimum. The complete
-    /// authentic name still determines the natural width when longer.
-    static let minimumHitWidth: CGFloat = ArcadePulseTheme.minimumTarget
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Group {
-                    if let url = ArcadePulseCreatorAvatarURLPolicy.resolvedURL(
-                        raw: avatarURL, backendBaseURL: BackendConfig.baseURL
-                    ) {
-                        AsyncImage(url: url) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFill()
-                            } else {
-                                Image(systemName: "person.crop.circle.fill")
-                                    .resizable().scaledToFit()
-                            }
-                        }
-                    } else {
-                        Image(systemName: "person.crop.circle")
-                            .resizable().scaledToFit()
-                    }
-                }
-                .frame(width: Self.avatarDimension(for: dynamicTypeSize),
-                       height: Self.avatarDimension(for: dynamicTypeSize))
-                .clipShape(Circle())
-                .accessibilityHidden(true)
-                Text(name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(Self.visibleNameLineLimit(for: dynamicTypeSize))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(minWidth: Self.minimumHitWidth,
-                   minHeight: ArcadePulseTheme.minimumTarget,
-                   alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(foreground)
-        .accessibilityLabel("View profile for \(name)")
-    }
-}
-
-/// One shared native action anatomy for Button, Menu and ShareLink in the
-/// Arcade Pulse social rail. Fixed 10pt text failed Dynamic Type and three
-/// copies of this layout drifted independently. Compact visual captions are
-/// supplementary; the parent control always supplies its complete, truthful
-/// VoiceOver label.
-struct ArcadePulseActionGlyph: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let symbol: String
-    let caption: String?
-
-    /// When captions become too large for a narrow one-post social rail,
-    /// preserve the full 48pt icon target and let the parent's accessibility
-    /// label carry the name. Never shrink accessibility text to 8pt.
-    static func showsCaption(_ caption: String?, for size: DynamicTypeSize) -> Bool {
-        guard let caption, !caption.isEmpty else { return false }
-        return !usesAccessibleMenu(for: size)
-    }
-
-    /// A single visibly labeled Actions menu keeps social actions discoverable
-    /// to large-text users *without* requiring VoiceOver or squeezing Play.
-    static func usesAccessibleMenu(for size: DynamicTypeSize) -> Bool {
-        size >= .xxLarge
-    }
-
-    var body: some View {
-        let showCaption = Self.showsCaption(caption, for: dynamicTypeSize)
-        VStack(spacing: 1) {
-            Image(systemName: symbol)
-                .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 22 : 18,
-                              weight: .semibold))
-                .frame(width: 44, height: 44)
-            if showCaption, let caption {
-                Text(caption)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-            }
-        }
-        .frame(minWidth: 48, minHeight: showCaption ? 60 : 48)
-        .contentShape(Rectangle())
-    }
-}
-
-/// Identical action targets in portrait rail and compact landscape row.
-/// Captions never imply invented engagement counts or override VoiceOver.
-struct ArcadePulseAction: View {
-    let symbol: String
-    let accessibilityLabel: String
-    let caption: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            ArcadePulseActionGlyph(symbol: symbol, caption: caption)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(ArcadePulseTheme.textPrimary)
-        .accessibilityLabel(accessibilityLabel)
     }
 }

@@ -137,7 +137,8 @@ final class CreateContentSmokeTests: XCTestCase {
         publish.tap()
         let status = app.staticTexts["create.publish.status"].firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 20))
-        XCTAssertTrue(status.label.hasPrefix("Submitted for moderation"), status.label)
+        XCTAssertEqual(status.label, "Your game is in Discover now. Anyone can play it.")
+        keepCreateShot("create-content-96-posted", app)
     }
 
     /// A switch in a row of its own: its handle is at the right end.

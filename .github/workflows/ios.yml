@@ -77,7 +77,7 @@ jobs:
           if-no-files-found: ignore
 
   # Phase 4 device matrix: the player smoke test drives the real app on
-  # a simulator — Discover feed -> Play -> WKWebView player boots a game
+  # a simulator — Discover -> a comic -> Play -> WKWebView player boots a game
   # served by the production backend. Kept as its own job: it depends on
   # the live backend, so it must never gate the unit tests above.
   player-smoke:
@@ -168,9 +168,9 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
-      # Small copies of the Home feed and Create screenshots in the log, readable
+      # Small copies of the Discover and Create screenshots in the log, readable
       # without downloading the artifact. Advisory only.
-      - name: Print Home feed and Create review screenshots
+      - name: Print Discover and Create review screenshots
         if: always()
         run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --prefix sign-in- --limit 56 --max-px 900
       # A raw app-window PNG may carry an EXIF orientation that makes its
@@ -268,24 +268,14 @@ jobs:
           trap stop_comments_stream EXIT
           xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverFeedUIEvaluationAndSwipe \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadOneRealSearchResultCentered \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverFeedSupportsAccessibilityDynamicType \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseSocialWriteFailureDoesNotHideLiveGame \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseGameGridSocialActionsHaveTrue44ptTargets \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseRealGridMoreMenuReadOnly \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseRealExplicitApplySearchRetainsPublishedTitle \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverGalleryScrollsInBothOrientations \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseFeedPreferencesFailureStaysEditable \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCommentsSheetAndSafeAreaComposer \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseDiscoverToolbarButtonsOwnFull44ptTargets \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseDiscoverToolbarAccessibilityFiveKeepsNative44ptActions \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseStudioSignedOutState \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseStudioSignedOutAccessibilityTextSize \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreateEntryConsentAndControls \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreateIdeaAccessibility5ContrastAndInput \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseFeedUnavailableRecoveryToLibrary \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseStalledTransportReachesHonestRecovery \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseSlowLiveFeedCanOpenLibraryBeforeTimeout \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverOffersTryAgainWhenTheFeedCannotLoad \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseLibraryCompactLandscapeSignInClearOfTabBar \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseLibraryClearRecentToolbarHasReal44ptTarget \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseLibraryIPadAdaptiveLayout \
@@ -294,8 +284,9 @@ jobs:
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorGuestSignInRoutesToProfileAfterDismiss \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorTopicSearchKeyboardAndApplyAreReachable \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorDirectoryNormalDoneKeepsFeedDestination \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadGameDetailsAdaptiveLayout \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadComicPageInBothOrientations \
             -only-testing:HephaestusUITests/HomeFeedSmokeTests/testTheGalleryOpensACreatorsComicAndPlaysItsGame \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests/testDiscoverHoldsWhatTheOldFeedOffered \
             -parallel-testing-enabled NO -resultBundlePath /tmp/ipad-feed-ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/ipad-feed-ui.log || {
               grep -E "error:|XCTAssert" /tmp/ipad-feed-ui.log | sort -u | head -30 | while read -r l; do
@@ -379,20 +370,20 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
-      - name: Print Home gallery review screenshots
+      - name: Print Discover gallery review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/ipad-feed-ui-screenshots --prefix home- --limit 8 --max-px 900
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/ipad-feed-ui-screenshots --prefix home- --limit 12 --max-px 900
       # Native app-window landscape attachments can export with a misleading
       # portrait crop and black bands. Keep originals; validate and separately
       # publish orientation-correct *full-screen* evidence for review.
-      - name: Validate native iPad feed, Library, Game Details and feature screenshot evidence
+      - name: Validate native iPad gallery, Library, comic and feature screenshot evidence
         run: |
           python3 tools/test-feedback/verify-ui-screenshot-evidence.py \
             --input /tmp/ipad-feed-ui-screenshots \
             --out /tmp/ipad-feed-ui-review \
             --require-ipad-library \
             --require-ipad-arcade-features \
-            --require-ipad-details \
+            --require-ipad-comic \
             --require-ipad-sidebar
       - name: Upload iPad UI evaluation artifacts
         if: always()
