@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   read:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -24,3 +28,32 @@ jobs:
         run: |
           swiftc -swift-version 5 Hephaestus/Views/Create/CreateAssetSignals.swift scratch/main.swift -o /tmp/reader
           /tmp/reader scratch/drawing.jpg /tmp/s/*
+  shots:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare iPhone smoke simulator
+        id: smoke_device
+        timeout-minutes: 12
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - run: tools/fake-backend/run.sh --simulator "${{ steps.smoke_device.outputs.udid }}"
+        timeout-minutes: 12
+      - name: Create tests
+        env:
+          UDID: ${{ steps.smoke_device.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/CreateContentSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | grep -E "error|Test Case|Executed"
+      - name: Print pictures
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path /tmp/smoke.xcresult --output-path /tmp/iphone-smoke-screenshots
+          python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix create-content- --limit 40 --max-px 1400
