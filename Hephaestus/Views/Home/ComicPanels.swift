@@ -133,11 +133,13 @@ struct ComicPicture: View {
     var topRoom: CGFloat = 0
     /// A picture that is already here, instead of loading the panel's.
     var loaded: UIImage?
+    /// Which part stays in view when the picture is wider than its room.
+    var side: Alignment?
     /// Lets a character of the game move in its panel.
     var isAlive = false
     var onShown: ((Bool) -> Void)?
 
-    private var alignment: Alignment { panel.kind == .poster ? .bottom : .center }
+    private var alignment: Alignment { side ?? (panel.kind == .poster ? .bottom : .center) }
 
     var body: some View {
         ComicGround(gameID: gameID)
