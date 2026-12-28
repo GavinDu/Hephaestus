@@ -5,29 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
-  read:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26-intel, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  unit:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch sample pictures from their own projects
+      - name: Unit tests
         run: |
-          mkdir -p /tmp/s && cd /tmp/s
-          O=https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data
-          for f in fruits.jpg butterfly.jpg apple.jpg home.jpg building.jpg squirrel_cls.jpg messi5.jpg baboon.jpg aero1.jpg; do curl -sf -O $O/$f; done
-          for f in dog1.jpg dog2.jpg; do curl -sf -O https://raw.githubusercontent.com/pytorch/vision/main/gallery/assets/$f; done
-          for f in china.jpg flower.jpg; do curl -sf -O https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/images/$f; done
-          K=https://raw.githubusercontent.com/scikit-image/scikit-image/main/src/skimage/data
-          for f in chelsea.png coffee.png astronaut.png motorcycle_left.png rocket.jpg; do curl -sf -O $K/$f || curl -sf -O https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/$f; done
-          ls
-      - name: Read them as the app does
-        run: |
-          swiftc -swift-version 5 Hephaestus/Views/Create/CreateAssetSignals.swift scratch/main.swift -o /tmp/reader
-          /tmp/reader scratch/drawing.jpg /tmp/s/*
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          set -o pipefail
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusTests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error|failed|Test run|Executed|TEST"
   shots:
     runs-on: macos-26-intel
     timeout-minutes: 60
@@ -51,7 +38,7 @@ jobs:
           UDID: ${{ steps.smoke_device.outputs.udid }}
         run: |
           set -o pipefail
-          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/CreateContentSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | grep -E "error|Test Case|Executed"
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/CreateContentSmokeTests -only-testing:HephaestusUITests/CreateGuidedSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | grep -E "error|Test Case|Executed"
       - name: Print pictures
         if: always()
         run: |
