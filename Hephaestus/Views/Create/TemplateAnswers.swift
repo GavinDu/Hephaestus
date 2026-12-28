@@ -137,6 +137,8 @@ struct TemplateScene: View {
 
 struct TemplatePlayCard: View {
     let play: TemplateCatalog.Play
+    /// What it would be with the creator's own cast.
+    let summary: String
     let isOn: Bool
     let action: () -> Void
 
@@ -153,7 +155,7 @@ struct TemplatePlayCard: View {
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.leading)
                 }
-                Text(play.summary)
+                Text(summary)
                     .font(.caption)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
                     .multilineTextAlignment(.leading)
@@ -167,7 +169,7 @@ struct TemplatePlayCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(play.name)
-        .accessibilityHint(play.summary)
+        .accessibilityHint(summary)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("create.play.\(play.id)")
     }
@@ -177,6 +179,8 @@ struct TemplatePlayCard: View {
 struct TemplateWorldCard: View {
     let pack: TemplateCatalog.Pack
     let style: TemplateCatalog.Style?
+    /// The creator's own hero, who plays in any world.
+    var hero: CreateCastMember? = nil
     let isOn: Bool
     let action: () -> Void
 
@@ -186,7 +190,11 @@ struct TemplateWorldCard: View {
                 ZStack {
                     TemplateArt(art: pack.goodies.first?.art, style: style, size: 26).offset(x: -34, y: -22)
                     TemplateArt(art: pack.hazards.first?.art, style: style, size: 26).offset(x: 34, y: -22)
-                    TemplateArt(art: pack.hero.art, style: style, size: 54).offset(y: 10)
+                    Group {
+                        if hero != nil { CreateCastPicture(member: hero, style: style, size: 54) }
+                        else { TemplateArt(art: pack.hero.art, style: style, size: 54) }
+                    }
+                    .offset(y: 10)
                 }
                 .frame(height: 88)
                 .frame(maxWidth: .infinity)
@@ -205,7 +213,7 @@ struct TemplateWorldCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(pack.name)
-        .accessibilityHint("Play as the \(pack.hero.name)")
+        .accessibilityHint("Play as \(hero?.spokenName ?? "the \(pack.hero.name)")")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("create.world.\(pack.id)")
     }
@@ -281,6 +289,7 @@ struct TemplateOptionRow: View {
     let question: TemplateCatalog.Question
     let choices: [TemplateCatalog.Choice]
     let shown: String?
+    var summary: (TemplateCatalog.Choice) -> String? = { $0.summary }
     let onPick: (String) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -312,12 +321,12 @@ struct TemplateOptionRow: View {
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(choice.name)
-                    .accessibilityHint(choice.summary ?? "")
+                    .accessibilityHint(summary(choice) ?? "")
                     .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
                     .accessibilityIdentifier("create.\(question.id).\(choice.id)")
                 }
             }
-            if let summary = choices.first(where: { $0.id == shown })?.summary, !summary.isEmpty {
+            if let summary = choices.first(where: { $0.id == shown }).flatMap(summary), !summary.isEmpty {
                 Text(summary)
                     .font(.caption)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)

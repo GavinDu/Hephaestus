@@ -240,7 +240,22 @@ struct CreateRecommendationTests {
         #expect(name(["structure", "material"]) == nil)
         #expect(name(["dog"], people: true) == nil)
         #expect(name(["child", "ball"]) == nil)
+        // A drawing of a cat is a cat, and an apple is more than fruit.
+        #expect(name(["illustrations", "cat"]) == "cat" && name(["illustrations"]) == "drawing")
+        #expect(name(["fruit", "food", "apple"]) == "apple" && name(["fruit", "food"]) == "fruit")
+        #expect(name(["octopus"]) == "octopus" && name(["tableware", "mug", "coffee"]) == "mug")
         #expect(name(["boat", "ocean"], subject: false) == nil)
+    }
+
+    /// What Vision says of real photos with something cut out of each.
+    @Test func aHouseIsAPlaceAndADogIsNot() {
+        func isPlace(_ labels: [String], maybe: [String] = []) -> Bool {
+            CreateAssetSignals(labels: labels, maybe: maybe, hasSubject: true).isPlace
+        }
+        #expect(isPlace(["outdoor", "sky", "blue_sky"], maybe: ["structure", "building", "tower"]))
+        #expect(isPlace(["building", "structure"]) && isPlace(["shrub"], maybe: ["structure", "domicile"]))
+        #expect(!isPlace(["dog", "canine", "outdoor"]) && !isPlace(["machine", "rocket", "vehicle", "sky"]))
+        #expect(!isPlace(["flower", "plant", "dahlia"]) && !isPlace(["structure"]) && !isPlace([]))
     }
 
     @Test func anIdeaNobodyReadyMadeFitsIsNotShownAsSomethingElse() throws {

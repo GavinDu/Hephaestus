@@ -364,8 +364,14 @@ struct CreateView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("create.pick.selectionError")
                 }
-                ideaField
+                ideaField(game)
                 if let game {
+                    if let catalog, case let suggestions = draft.suggestions(in: catalog), !suggestions.isEmpty {
+                        CreateSuggestionRow(suggestions: suggestions, current: game, isLucky: draft.isLucky,
+                                            onChoose: { draft.choose($0) },
+                                            onLucky: { withAnimation(.snappy) { _ = draft.feelLucky(in: catalog) } })
+                            .sensoryFeedback(.selection, trigger: draft.luck)
+                    }
                     CreateRecommendedGame(game: game, draft: draft, onOpen: { sheet = $0 },
                                           onReset: { draft.useRecommendation() })
                 } else if isLoadingCatalog {
@@ -440,15 +446,17 @@ struct CreateView: View {
         .accessibilityIdentifier("create.pick.hero")
     }
 
-    private var ideaField: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func ideaField(_ game: CreateGame?) -> some View {
+        // With pictures the example is about who is in them.
+        let example = draft.pictures.isEmpty ? nil : game?.pitch
+        return VStack(alignment: .leading, spacing: 8) {
             Text("Your game idea (optional)")
                 .font(.headline)
                 .foregroundStyle(.white)
             TextField(
                 "Your game idea",
                 text: $draft.idea,
-                prompt: Text("A cat who catches fish and dodges crabs")
+                prompt: Text(example ?? "A cat who catches fish and dodges crabs")
                     .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity))
             )
             .submitLabel(.done)
@@ -546,7 +554,7 @@ struct CreateView: View {
             CreateSheetFrame(title: "Name") {
                 TemplateQuestion("What is it called?", detail: "Leave it empty and we'll name it for you.") {
                     TextField("Name your game", text: $draft.story.title,
-                              prompt: Text("For example: Mochi's Breakfast")
+                              prompt: Text(catalog.flatMap { draft.game(in: $0).suggestedTitle } ?? "For example: Mochi's Breakfast")
                                 .foregroundColor(.white.opacity(ArcadePulseCreateFieldTokens.promptOpacity)))
                         .submitLabel(.done)
                         .onSubmit { self.sheet = nil }
@@ -561,7 +569,10 @@ struct CreateView: View {
             }
         case .story:
             CreateSheetFrame(title: "Your story") {
-                CreateStoryEditor(draft: $draft.story, hasPictures: !draft.pictures.isEmpty)
+                let game = catalog.map { draft.game(in: $0) }
+                let example = game?.example
+                CreateStoryEditor(draft: $draft.story, hasPictures: !draft.pictures.isEmpty, told: game?.told ?? [],
+                                  hero: example?.hero ?? "Mochi", likes: example?.likes ?? "fish", avoids: example?.avoids ?? "the vacuum")
             }
         case .consent:
             CreateSheetFrame(title: "Before you make it") {
@@ -618,6 +629,7 @@ struct CreateView: View {
 
     private func removePicture(_ id: UUID) {
         draft.pictures.removeAll { $0.id == id }
+        if !draft.hasOwnThings { draft.forgetSuggestion() }
         if draft.pictures.isEmpty { hasSourceConsent = false }
     }
 

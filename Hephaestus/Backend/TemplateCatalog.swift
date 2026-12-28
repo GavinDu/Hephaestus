@@ -37,6 +37,28 @@ struct TemplateCatalog: Decodable, Equatable {
         var plays: [String]?
         /// The things in a picture or an idea that it goes with.
         var words: [String]?
+        /// What several of a character or thing are called.
+        var many: String?
+        /// The summary around the creator's own hero, `{hero}`.
+        var own: String?
+    }
+
+    /// One thing a creator's picture can show ("cat"), and the answers that
+    /// go with it, by question, best first. Create matches it on the device
+    /// and sends nothing of it back.
+    struct Subject: Decodable, Equatable {
+        /// Also what it is called.
+        var id: String
+        var words: [String]
+        /// Makes a hero or a friend, and is nothing to collect or avoid.
+        var alive: Bool?
+        /// As good to collect as to play as.
+        var handy: Bool?
+        /// Says less than anything else in the same picture.
+        var broad: Bool?
+        /// "at the beach", for a picture of somewhere.
+        var place: String?
+        var goes: [String: [String]]
     }
 
     /// How much of their own a creator can put in one game.
@@ -72,6 +94,12 @@ struct TemplateCatalog: Decodable, Equatable {
         var summary: String
         /// The looks that suit it, best first.
         var styles: [String]
+        /// A game played this way in words, with `{hero}`, `{catch}`,
+        /// `{dodge}` and `{place}` for the creator's own cast.
+        var pitch: String?
+        /// Names for one, with the same slots capitalized, and `{Thing}` for
+        /// one of what is collected.
+        var titles: [String]?
     }
 
     struct Item: Decodable, Equatable {
@@ -94,6 +122,18 @@ struct TemplateCatalog: Decodable, Equatable {
         /// The painted scene its game happens in, with `{style}` where the
         /// look goes.
         var backdrop: String?
+        /// "in the garden".
+        var place: String?
+        var told: Told?
+    }
+
+    /// What a world says in a game whose creator wrote no story, with
+    /// `{hero}`, `{goodies}` and `{hazards}` in it.
+    struct Told: Decodable, Equatable {
+        var open: String
+        /// How it opens when there is nothing to collect.
+        var dodge: String
+        var near: String
     }
 
     struct Style: Decodable, Equatable, Identifiable {
@@ -109,6 +149,8 @@ struct TemplateCatalog: Decodable, Equatable {
     var styles: [Style]
     var limits: Limits?
     var leanings: [Leaning]?
+    /// What goes with what a picture shows; absent on an older backend.
+    var subjects: [Subject]?
 
     var allowed: Limits { limits ?? .older }
 
@@ -188,6 +230,15 @@ struct TemplateSelection: Equatable {
     /// picked; `shown` adds the defaults.
     private(set) var answers: [String: [String]] = [:]
 
+    init() {}
+
+    private init(playID: String?, packID: String?, styleID: String?, answers: [String: [String]]) {
+        self.playID = playID
+        self.packID = packID
+        self.styleID = styleID
+        self.answers = answers
+    }
+
     /// Picking a way to play keeps the look when it suits it, and otherwise
     /// falls back to its best one, so the pair always fits.
     mutating func pickPlay(_ id: String?, in catalog: TemplateCatalog) {
@@ -258,6 +309,12 @@ struct TemplateSelection: Equatable {
         case "style": styleID != nil
         default: answers[question] != nil
         }
+    }
+
+    /// The answers to these questions alone.
+    func only(_ questions: Set<String>) -> TemplateSelection {
+        TemplateSelection(playID: questions.contains("play") ? playID : nil, packID: questions.contains("pack") ? packID : nil,
+                          styleID: questions.contains("style") ? styleID : nil, answers: answers.filter { questions.contains($0.key) })
     }
 
     /// These answers, with a creator's own on top.

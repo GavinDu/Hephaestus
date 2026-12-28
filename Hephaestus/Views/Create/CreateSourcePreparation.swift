@@ -317,6 +317,9 @@ nonisolated struct PreparedSource: Sendable {
         }
         return PreparedSource(
             jpeg: jpeg, preview: preview, cutout: cutout, cutoutFraction: lifted?.fraction ?? 0,
-            signals: CreateAssetReader.read(still, others: others, hasSubject: cutout != nil))
+            signals: CreateAssetReader.read(still, others: others, subject: lifted.flatMap {
+                // On white, as it is cut out: Vision reads see-through as black.
+                CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: true).cgImage
+            }))
     }
 }

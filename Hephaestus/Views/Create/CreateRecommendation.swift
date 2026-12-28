@@ -37,11 +37,11 @@ enum CreateRecommender {
             self.init(id: picture.id, caption: picture.caption, role: picture.role, signals: picture.signals)
         }
 
-        fileprivate var captionWords: Set<String> { CreateWords.set(in: caption) }
-        fileprivate var isPerson: Bool { signals.showsPerson || !captionWords.isDisjoint(with: CreateWords.people) || isChild }
-        fileprivate var isChild: Bool { signals.showsChild || !captionWords.isDisjoint(with: CreateWords.children) }
-        fileprivate var isAnimal: Bool { signals.showsAnimal || !captionWords.isDisjoint(with: CreateWords.animals) }
-        fileprivate var isPlace: Bool { role == .place || (role == nil && signals.isPlace) }
+        var captionWords: Set<String> { CreateWords.set(in: caption) }
+        var isPerson: Bool { signals.showsPerson || !captionWords.isDisjoint(with: CreateWords.people) || isChild }
+        var isChild: Bool { signals.showsChild || !captionWords.isDisjoint(with: CreateWords.children) }
+        var isAnimal: Bool { signals.showsAnimal || !captionWords.isDisjoint(with: CreateWords.animals) }
+        var isPlace: Bool { role == .place || (role == nil && signals.isPlace) }
     }
 
     private static let wordWeight = 3.0
@@ -49,32 +49,41 @@ enum CreateRecommender {
     /// So many pictures make an adventure: a round of catching shows fewer.
     static let adventureSize = 5
 
+    /// `preset` is a set of ready-made answers to use where the creator
+    /// chose none (`CreatePresets`); left out, the best ones are found.
     static func recommend(pieces: [Piece], idea: String, own: TemplateSelection,
-                          catalog: TemplateCatalog) -> CreateRecommendation {
+                          catalog: TemplateCatalog, preset: CreatePreset? = nil) -> CreateRecommendation {
+        recommend(pieces: pieces, idea: idea, own: own, catalog: catalog, preset: preset,
+                  fit: CreateFit(pieces: pieces, idea: idea, catalog: catalog))
+    }
+
+    static func recommend(pieces: [Piece], idea: String, own: TemplateSelection, catalog: TemplateCatalog,
+                          preset: CreatePreset?, fit: CreateFit) -> CreateRecommendation {
         var out = CreateRecommendation()
         var reasons: [String] = []
         let words = CreateWords.set(in: idea)
+        let given = preset?.answers ?? TemplateSelection()
 
         // How it plays.
-        let play = choose("play", among: catalog.plays.map(\.id), catalog: catalog) { id in
+        let play = given.playID.map { (id: $0, why: nil as String?) } ?? choose("play", among: catalog.plays.map(\.id), catalog: catalog, fit: fit) { id in
             playMatch(id, pieces: pieces, idea: words, catalog: catalog)
         }
         out.selection.pickPlay(play?.id, in: catalog)
         if own.playID == nil, let why = play?.why { reasons.append(why) }
         let playing = catalog.play(own.playID) ?? out.selection.readyMadePlay(in: catalog)
 
-        // What each picture does.
-        out.roles = roles(for: pieces, play: playing, own: own, catalog: catalog)
+        // What each picture does. A preset may put a ready-made hero in, and
+        // give their picture something else to do.
+        var cast = own
+        if !own.isAnswered("hero"), !pieces.contains(where: { $0.role == .hero }),
+           let q = catalog.question("hero"), case let hero = given.picked(q, play: playing, in: catalog), !hero.isEmpty {
+            cast.set(hero, of: q, play: playing, in: catalog)
+        }
+        out.roles = roles(for: pieces, play: playing, own: cast, catalog: catalog)
 
         // Where it happens.
-        let worlds = catalog.question("pack")?.choices ?? []
-        let world = choose("pack", among: catalog.packs.map(\.id), catalog: catalog) { id in
-            let name = catalog.pack(id)?.name ?? id
-            if let found = match(worlds.first { $0.id == id }?.words ?? [name], pieces: pieces, idea: words) {
-                // "One of your pictures shows a crab, so the world is Ocean."
-                return Match(score: found.score, why: found.why.map { "\($0.dropLast()), so the world is \(name)." })
-            }
-            return colorMatch(id, pieces: pieces)
+        let world = given.packID.map { (id: $0, why: nil as String?) } ?? choose("pack", among: catalog.packs.map(\.id), catalog: catalog, fit: fit) { id in
+            worldMatch(id, pieces: pieces, idea: words, catalog: catalog)
         }
         out.selection.pickPack(world?.id, in: catalog)
         if out.roles.values.contains(.place) {
@@ -82,24 +91,46 @@ enum CreateRecommender {
         } else if own.packID == nil, let why = world?.why {
             reasons.append(why)
         }
-
-        // Who else is in it, where no picture is.
-        let parts: [(String, CreateContentRole)] = [("hero", .hero), ("catch", .goodie), ("dodge", .hazard)]
-        for (question, role) in parts {
-            guard let q = catalog.question(question), !out.roles.values.contains(role) else { continue }
-            let found = named(in: idea, among: catalog.choices(q, for: playing))
-            let picks = found.isEmpty
-                ? [lean(question, among: catalog.choices(q, for: playing).map(\.id), catalog)?.answer].compactMap { $0 }
-                : found
-            out.selection.set(picks, of: q, play: playing, in: catalog)
+        if let why = pickedFor(pieces: pieces, fit: fit) {
+            // It names what they added, which says more than any one match.
+            reasons = [preset == nil && own.playID == nil ? play?.why : nil, why].compactMap { $0 }
         }
 
+        // Who else is in it, where no picture is: whoever their words name,
+        // else what goes with their pictures.
+        let parts: [(String, CreateContentRole)] = [("hero", .hero), ("catch", .goodie), ("dodge", .hazard), ("meet", .friend)]
+        var hero: [String] = []
+        for (question, role) in parts {
+            guard let q = catalog.question(question), !out.roles.values.contains(role) else { continue }
+            let offered = catalog.choices(q, for: playing)
+            var picks = question == "meet" ? [] : named(in: idea, among: offered)
+            if picks.isEmpty { picks = given.picked(q, play: playing, in: catalog) }
+            // With no pictures, who their words don't name is drawn from them.
+            if picks.isEmpty, !pieces.isEmpty {
+                picks = fit.ranked(question, among: offered.map(\.id).filter { !hero.contains($0) })
+                if question != "catch" { picks = Array(picks.prefix(1)) }
+            }
+            if picks.isEmpty, question != "meet" {
+                picks = [lean(question, among: offered.map(\.id), catalog)?.answer].compactMap { $0 }
+            }
+            if question == "catch", let star = out.roles.first(where: { $0.value == .hero })?.key, let word = fit.main(star)?.word {
+                // A cupcake is after cookies, not after cupcakes.
+                let others = picks.filter { id in !(offered.first { $0.id == id }?.words ?? []).contains(word) }
+                if !others.isEmpty { picks = others }
+            }
+            if question == "hero" { hero = picks }
+            out.selection.set(picks, of: q, play: playing, in: catalog)
+        }
         // How it feels and looks.
         for question in catalog.questions where ["level", "length", "surprise", "progress"].contains(question.id) {
             let picked = choose(question.id, among: catalog.choices(question, for: playing).map(\.id),
-                                catalog: catalog) { id in
+                                catalog: catalog, fit: fit) { id in
                 switch (question.id, id) {
                 case ("level", "easy") where pieces.contains(where: \.isChild): Match(score: 2)
+                case ("level", "easy") where !pieces.isEmpty && playing?.id == "quest":
+                    // An adventure is several places long, and a first try
+                    // should get to the end.
+                    Match(score: 1)
                 case ("length", "long") where !catalog.asks("meet", for: playing) && pieces.count > adventureSize:
                     // Time to see them all.
                     Match(score: 2)
@@ -108,9 +139,8 @@ enum CreateRecommender {
             }
             out.selection.set([picked?.id].compactMap { $0 }, of: question, play: playing, in: catalog)
         }
-        let dark = pieces.compactMap { $0.signals.color?.brightness }
-        let look = choose("style", among: catalog.styles(for: playing).map(\.id), catalog: catalog) { id in
-            id == "neon" && !dark.isEmpty && dark.reduce(0, +) / Double(dark.count) < 0.2 ? Match(score: 2) : nil
+        let look = given.styleID.map { (id: $0, why: nil as String?) } ?? choose("style", among: catalog.styles(for: playing).map(\.id), catalog: catalog, fit: fit) { id in
+            id == "neon" && isDark(pieces) ? Match(score: 3) : nil
         }
         out.selection.pickStyle(look?.id, for: playing, in: catalog)
 
@@ -119,8 +149,35 @@ enum CreateRecommender {
             reasons = [pieces.isEmpty ? "Ready to play as it is. Add photos to make it yours."
                        : out.roles.values.contains(.hero) ? "Your picture is the hero." : "Your pictures are in it."]
         }
-        out.reason = reasons.joined(separator: " ")
+        out.reason = reasons.enumerated().filter { reasons.firstIndex(of: $0.element) == $0.offset }.map(\.element)
+            .joined(separator: " ")
         return out
+    }
+
+    /// "Picked to go with the cat and the beach in your photos." Somebody in
+    /// a picture is never mentioned.
+    private static func pickedFor(pieces: [Piece], fit: CreateFit) -> String? {
+        var things: [String] = []
+        for piece in pieces {
+            guard let thing = fit.main(piece.id), !thing.word.isEmpty, !thing.isGuess else { continue }
+            let isPlain = CreateWords.things.contains(thing.word) || CreateWords.phrases.contains(thing.word)
+            let word = "the " + (CreateWords.usual[thing.word] ?? (isPlain ? thing.word : thing.subject.id))
+            if !things.contains(word) { things.append(word) }
+        }
+        guard !things.isEmpty else { return nil }
+        let shown = things.count > 3 ? things.prefix(3) + ["more"] : things[...]
+        return "Picked to go with \(list(Array(shown))) in your \(pieces.count == 1 ? "photo" : "photos")."
+    }
+
+    /// "a, b and c".
+    static func list(_ things: [String]) -> String {
+        guard things.count > 1, let last = things.last else { return things.first ?? "" }
+        return things.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    static func isDark(_ pieces: [Piece]) -> Bool {
+        let light = pieces.compactMap { $0.signals.color?.brightness }
+        return !light.isEmpty && light.reduce(0, +) / Double(light.count) < 0.2
     }
 
     // MARK: Roles
@@ -185,7 +242,7 @@ enum CreateRecommender {
                 out[piece.id] = .hazard
             } else if alive, room(.friend) {
                 out[piece.id] = .friend
-            } else if !piece.isPerson, open(.goodie, "catch") {
+            } else if !alive, open(.goodie, "catch") {
                 out[piece.id] = .goodie
             } else {
                 out[piece.id] = room(.friend) ? .friend : .scenery
@@ -196,22 +253,35 @@ enum CreateRecommender {
 
     // MARK: Matching
 
-    private struct Match {
+    struct Match {
         var score: Double
         var why: String?
     }
 
+    /// How far a creator's words, pictures and their colors speak for a
+    /// world.
+    static func worldMatch(_ id: String, pieces: [Piece], idea: Set<String>, catalog: TemplateCatalog) -> Match? {
+        let name = catalog.pack(id)?.name ?? id
+        let worlds = catalog.question("pack")?.choices ?? []
+        if let found = match(worlds.first { $0.id == id }?.words ?? [name], pieces: pieces, idea: idea) {
+            // "One of your pictures shows a crab, so the world is Ocean."
+            return Match(score: found.score, why: found.why.map { "\($0.dropLast()), so the world is \(name)." })
+        }
+        return colorMatch(id, pieces: pieces)
+    }
+
     /// The best answer, or nil when nothing speaks for any of them and the
     /// question keeps its own default. A leaning is added to every answer.
-    private static func choose(_ question: String, among ids: [String], catalog: TemplateCatalog,
+    private static func choose(_ question: String, among ids: [String], catalog: TemplateCatalog, fit: CreateFit,
                                by match: (String) -> Match?) -> (id: String, why: String?)? {
         var best: (id: String, score: Double, why: String?)?
         for id in ids {
             let found = match(id)
             let leaning = lean(question, among: [id], catalog)
-            let score = (found?.score ?? 0) + (leaning.map { min(max($0.weight, 0), 1) } ?? 0)
+            let fits = fit.score(question, id)
+            let score = (found?.score ?? 0) + fits + (leaning.map { min(max($0.weight, 0), 1) } ?? 0)
             if score > 0, score > (best?.score ?? 0) {
-                best = (id, score, found?.why ?? leaning?.because.flatMap { sentence($0) })
+                best = (id, score, found?.why ?? (fits > 0 ? nil : leaning?.because.flatMap { sentence($0) }))
             }
         }
         return best.map { ($0.id, $0.why) }
@@ -237,9 +307,12 @@ enum CreateRecommender {
         ("survive", ["escape", "survive"]),
         ("dodge", ["dodge", "avoid"]),
         ("catch", ["catch", "collect"]),
+        ("run", ["run", "race", "drive"]),
+        ("grow", ["eat", "grow", "hungry"]),
+        ("sort", ["sort", "tidy"]),
     ]
 
-    private static func playMatch(_ id: String, pieces: [Piece], idea: Set<String>,
+    static func playMatch(_ id: String, pieces: [Piece], idea: Set<String>,
                                   catalog: TemplateCatalog) -> Match? {
         if let word = playWords.first(where: { $0.play == id })?.words.first(where: {
             // "catches" is read as "catche".
@@ -295,7 +368,7 @@ enum CreateRecommender {
     }
 
     /// The answers an idea names, in the order it names them.
-    private static func named(in idea: String, among choices: [TemplateCatalog.Choice]) -> [String] {
+    static func named(in idea: String, among choices: [TemplateCatalog.Choice]) -> [String] {
         let words = CreateWords.set(in: idea)
         let order = CreateWords.list(in: idea).map(CreateWords.singular)
         func position(_ phrase: String) -> Int {

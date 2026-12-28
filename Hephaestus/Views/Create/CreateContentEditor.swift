@@ -6,6 +6,12 @@ struct CreateStoryEditor: View {
     @Binding var draft: CreateStoryDraft
     /// A picture can be the hero; without one the hero needs a name.
     let hasPictures: Bool
+    /// What the game says by itself, with their own cast in it.
+    var told: [String] = []
+    /// Who the examples are about, and what that one likes and avoids.
+    var hero = "Mochi"
+    var likes = "fish"
+    var avoids = "the vacuum"
 
     @FocusState private var focusedField: String?
 
@@ -15,6 +21,20 @@ struct CreateStoryEditor: View {
                 .font(.caption)
                 .foregroundStyle(ArcadePulseTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if draft.beats.isEmpty && !told.isEmpty {
+                section("Without a story of yours, it says") {
+                    ForEach(told, id: \.self) { line in
+                        Text("“\(line)”")
+                            .font(.subheadline)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    addButton("Start from these", id: "create.story.useTold") {
+                        draft.beats = told.map { CreateStoryBeat(text: CreateContentPolicy.bounded($0, max: CreateContentPolicy.maxBeat)) }
+                    }
+                }
+            }
 
             if !hasPictures {
                 section("Who is the hero?") {
@@ -28,7 +48,7 @@ struct CreateStoryEditor: View {
                     row(remove: "Remove story beat \(index + 1)", id: "create.story.beat.\(index + 1)") {
                         draft.beats.removeAll { $0.id == beat.id }
                     } content: {
-                        field(index == 0 ? "For example: Mochi wakes up hungry." : "What happens next?",
+                        field(index == 0 ? "For example: \(hero) wakes up hungry." : "What happens next?",
                               text: beatText(beat.id), max: CreateContentPolicy.maxBeat,
                               label: "Story beat \(index + 1)", id: "create.story.beat.\(index + 1)")
                     }
@@ -46,7 +66,7 @@ struct CreateStoryEditor: View {
                     row(remove: "Remove note \(index + 1)", id: "create.story.note.\(index + 1)") {
                         draft.notes.removeAll { $0.id == note.id }
                     } content: {
-                        field("For example: Mochi loves fish but is scared of the vacuum.",
+                        field("For example: \(hero) loves \(likes) but is scared of \(avoids).",
                               text: noteText(note.id), max: CreateContentPolicy.maxNote,
                               label: "Note \(index + 1)", id: "create.story.note.\(index + 1)")
                     }

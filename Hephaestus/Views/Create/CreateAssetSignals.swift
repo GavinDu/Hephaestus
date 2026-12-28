@@ -7,6 +7,9 @@ import Vision
 nonisolated struct CreateAssetSignals: Equatable, Sendable {
     /// What Vision sees, most certain first ("dog", "beach").
     var labels: [String] = []
+    /// What it may show as well. Good enough to suggest with when nothing
+    /// is certain, and never used as a name.
+    var maybe: [String] = []
     /// Somebody's face is in it. Who it is, is never looked at.
     var hasPeople = false
     /// Whether one thing stands out enough to be cut out.
@@ -33,19 +36,38 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     /// A plain name for the one thing it shows ("cat"), when Vision's word
     /// for it is one a creator would use. Nobody in a picture gets one.
     var plainName: String? {
-        guard hasSubject, !showsPerson else { return nil }
+        // A cake can fill the whole picture, and is still a cake.
+        guard hasSubject || words.isDisjoint(with: CreateWords.scenery), !showsPerson else { return nil }
+        var broad: String?
         for label in labels {
-            for word in CreateWords.list(in: label) where CreateWords.things.contains(CreateWords.singular(word)) {
-                return CreateWords.singular(word)
-            }
+            let whole = CreateWords.list(in: label).joined(separator: " ")
+            if CreateWords.phrases.contains(whole) { return whole }
+            let word = CreateWords.usual[whole] ?? CreateWords.list(in: label).map(CreateWords.singular)
+                .first { CreateWords.things.contains($0) }
+            guard let word else { continue }
+            // A drawing of a cat is a cat, and an apple is more than fruit.
+            if !CreateWords.broad.contains(word) { return word }
+            broad = broad ?? word
         }
-        return nil
+        return broad
     }
 
     /// A picture of somewhere rather than of someone or something.
     var isPlace: Bool {
-        !hasSubject && !showsPerson && words.isDisjoint(with: CreateWords.drawn)
+        (!hasSubject || showsOnlyScenery) && !showsPerson && words.isDisjoint(with: CreateWords.drawn)
             && !words.isDisjoint(with: CreateWords.scenery)
+    }
+
+    /// A house or a tower can be cut out of its photo, and is still a place:
+    /// nothing else was seen.
+    private var showsOnlyScenery: Bool {
+        let seen = Set((labels + maybe).flatMap(CreateWords.list(in:)).map(CreateWords.singular))
+        return !labels.isEmpty && !seen.isDisjoint(with: CreateWords.landmarks) && labels.allSatisfy { label in
+            CreateWords.list(in: label).allSatisfy {
+                let word = CreateWords.singular($0)
+                return CreateWords.scenery.contains(word) || CreateWords.sceneryToo.contains(word)
+            }
+        }
     }
 }
 
@@ -59,21 +81,61 @@ nonisolated enum CreateWords {
         "animal", "dog", "puppy", "cat", "kitten", "bird", "horse", "pony", "rabbit", "bunny", "hamster", "fish",
         "turtle", "lizard", "frog", "bear", "penguin", "duck", "chicken", "cow", "pig", "sheep", "goat", "deer",
         "squirrel", "mouse", "parrot", "canine", "feline", "mammal", "reptile", "insect", "butterfly",
+        "hound", "terrier", "donkey", "zebra", "llama", "elephant", "lion", "tiger", "giraffe", "monkey", "gorilla", "fox",
+        "raccoon", "hedgehog", "kangaroo", "koala", "panda", "wolf", "owl", "swan", "goose", "flamingo", "snail", "ladybug",
+        "dolphin", "whale", "shark", "octopus", "seal", "snake", "gecko", "tortoise", "toad", "ferret", "gerbil",        "chinchilla", "hare", "parakeet", "budgie", "rooster", "pigeon", "gull", "peacock", "hummingbird", "dove",
+        "ostrich", "toucan", "puffin", "foal", "calf", "lamb", "ram", "beagle", "bulldog", "corgi", "poodle", "pug",
+        "dragonfly", "caterpillar", "beetle", "moth", "ant", "lobster", "jellyfish", "starfish",
+        "seahorse", "stingray", "goldfish", "clownfish", "iguana", "chameleon", "crocodile", "alligator", "cheetah",
+        "leopard", "camel", "moose", "elk", "bison", "sloth", "skunk", "dinosaur", "dragon",
     ]
     /// What a creator would call something, unlike "mammal" or "material".
-    static let things: Set<String> = animals.subtracting(["animal", "canine", "feline", "mammal", "reptile", "insect"]).union([
+    static let things = objects.union(animals).subtracting(tooPlain)
+    private static let tooPlain: Set<String> = ["animal", "canine", "feline", "mammal", "reptile", "insect", "hound"]
+    private static let objects: Set<String> = [
         "ball", "balloon", "boat", "ship", "car", "truck", "train", "bus", "tractor", "bicycle", "airplane", "rocket",
         "robot", "doll", "dinosaur", "dragon", "teddy", "kite", "hat", "shoe", "book", "guitar", "drum", "crown", "star",
         "heart", "shell", "flower", "tree", "leaf", "mushroom", "apple", "banana", "strawberry", "orange", "carrot",
         "pumpkin", "cake", "cupcake", "cookie", "donut", "pizza", "candy", "snowman", "crab", "octopus", "dolphin",
-        "whale", "shark", "bee", "spider",
-    ])
+        "whale", "shark", "bee", "spider", "elephant", "lion", "tiger", "giraffe", "monkey", "zebra", "fox", "hedgehog",
+        "koala", "panda", "owl", "swan", "snail", "ladybug", "donkey", "llama", "burger", "hamburger", "sandwich", "taco",
+        "sushi", "popcorn", "pancake", "waffle", "pineapple", "watermelon", "lemon", "cherry", "grape", "peach", "pear",
+        "tomato", "broccoli", "corn", "cactus", "sunflower", "rose", "tulip", "helicopter", "sailboat", "motorcycle",
+        "scooter", "skateboard", "piano", "violin", "trumpet", "umbrella", "sandcastle", "lighthouse", "windmill",        "mug", "cup", "teapot", "bottle", "fruit", "bread", "bagel", "muffin", "pie", "cheese", "salad", "egg", "soup",
+        "chocolate", "lollipop", "berry", "blueberry", "raspberry", "mango", "kiwi", "melon", "avocado", "potato", "onion",
+        "cucumber", "eggplant", "coffee", "juice", "smoothie", "milkshake", "plant", "daisy", "orchid", "poppy", "lily",
+        "daffodil", "dandelion", "bouquet", "wreath", "toy", "puppet", "figurine", "clock", "camera", "lamp", "candle",
+        "bell", "chair", "bag", "backpack", "boot", "sock", "glove", "scarf", "ring", "necklace", "medal", "trophy", "coin",
+        "seashell", "canoe", "kayak", "submarine", "van", "taxi", "jeep", "bulldozer", "drone", "tricycle", "ukulele",
+        "saxophone", "flute", "microphone", "basketball", "football", "frisbee", "tent", "present", "painting", "drawing",
+    ]
+    /// Said only when nothing closer is seen.
+    static let broad: Set<String> = ["fruit", "berry", "plant", "toy", "drawing", "painting", "bag"]
+    /// The same, in two words.
+    static let phrases: Set<String> = [
+        "ice cream", "teddy bear", "polar bear", "birthday cake", "hot dog", "sea lion", "christmas tree", "guinea pig",
+    ]
+    /// What people call something that Vision has a stiffer word for.
+    static let usual: [String: String] = [
+        "automobile": "car", "suv": "car", "convertible": "car", "sportscar": "car", "aircraft": "airplane",
+        "jack o lantern": "pumpkin", "doughnut": "donut", "soccer": "ball", "firetruck": "fire truck", "feline": "cat",
+        "illustrations": "drawing", "illustration": "drawing", "sketch": "drawing",
+        "hotdog": "hot dog", "gift": "present", "bike": "bicycle",
+    ]
     static let scenery: Set<String> = [
         "outdoor", "sky", "landscape", "beach", "shore", "mountain", "hill", "forest", "lake", "ocean", "sea",
         "river", "waterfall", "city", "cityscape", "street", "road", "building", "house", "castle", "bridge",
         "grass", "park", "field", "garden", "snow", "desert", "sunset", "sunrise", "room", "interior", "kitchen",
-        "playground", "underwater", "land", "coast",
+        "playground", "underwater", "land", "coast", "cliff", "canyon", "island", "creek", "tower", "ruin", "apartment",
+        "domicile", "skyscraper", "shrub", "valley", "volcano", "glacier", "harbour", "pier",
     ]
+    /// Places that can be cut out of a photo.
+    static let landmarks: Set<String> = ["building", "house", "tower", "castle", "bridge", "mountain", "hill", "skyscraper",
+                                         "apartment", "domicile", "ruin", "cliff", "volcano", "island", "cityscape"]
+    /// What Vision also says of a place, and of many other things.
+    static let sceneryToo: Set<String> = ["structure", "blue", "cloudy", "cloud", "water", "body", "waterway", "liquid", "rock",
+                                          "plant", "vegetation", "foliage", "tree", "daytime", "night", "sun", "belltower",
+                                          "dome", "arch", "roof", "window", "door", "portal", "conveyance", "single", "other"]
     static let drawn: Set<String> = ["illustration", "drawing", "sketch", "painting", "document", "paper", "text"]
 
     /// What Vision calls something, in the words the questions use.
@@ -100,7 +162,7 @@ nonisolated enum CreateWords {
     }
 
     static func singular(_ word: String) -> String {
-        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
+        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss"), !word.hasSuffix("us") else { return word }
         if word.hasSuffix("ies"), word.count > 4 { return word.dropLast(3) + "y" }
         return String(word.dropLast())
     }
@@ -115,17 +177,22 @@ nonisolated enum CreateWords {
 /// Reads the signals with Vision. A device or simulator that can't leaves
 /// them empty, and the recommendation goes by how many pictures there are.
 nonisolated enum CreateAssetReader {
-    static func read(_ image: CGImage, others: [CGImage] = [], hasSubject: Bool) -> CreateAssetSignals {
-        var signals = CreateAssetSignals(hasSubject: hasSubject, color: averageColor(image))
-        for frame in [image] + others {
+    /// `others` are more frames of a video, and `subject` is what was cut
+    /// out of the picture. Read alone it says what the picture is of, and
+    /// the whole picture where that is: a dog first, then a beach.
+    static func read(_ image: CGImage, others: [CGImage] = [], subject: CGImage? = nil) -> CreateAssetSignals {
+        var signals = CreateAssetSignals(hasSubject: subject != nil, color: averageColor(image))
+        for frame in [subject, image].compactMap({ $0 }) + others {
             let seen = look(at: frame)
-            signals.labels += seen.labels.filter { !signals.labels.contains($0) }
+            signals.labels += seen.sure.filter { !signals.labels.contains($0) }
+            signals.maybe += seen.maybe.filter { !signals.maybe.contains($0) }
             signals.hasPeople = signals.hasPeople || seen.people
         }
+        signals.maybe.removeAll { signals.labels.contains($0) }
         return signals
     }
 
-    private static func look(at image: CGImage) -> (labels: [String], people: Bool) {
+    private static func look(at image: CGImage) -> (sure: [String], maybe: [String], people: Bool) {
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
         let classify = VNClassifyImageRequest()
         let animals = VNRecognizeAnimalsRequest()
@@ -133,13 +200,11 @@ nonisolated enum CreateAssetReader {
         // One at a time: a request this device can't run must not stop the
         // others.
         for request in [animals, classify, faces] as [VNRequest] { try? handler.perform([request]) }
-        var labels = (animals.results ?? []).flatMap { $0.labels }.map { $0.identifier.lowercased() }
-        labels += (classify.results ?? [])
-            .filter { $0.hasMinimumPrecision(0.8, forRecall: 0.01) }
-            .sorted { $0.confidence > $1.confidence }
-            .prefix(12)
-            .map { $0.identifier.lowercased() }
-        return (labels, !(faces.results ?? []).isEmpty)
+        let pets = (animals.results ?? []).flatMap { $0.labels }.map { $0.identifier.lowercased() }
+        let seen = (classify.results ?? []).sorted { $0.confidence > $1.confidence }
+        let sure = seen.filter { $0.hasMinimumPrecision(0.8, forRecall: 0.01) }.prefix(12).map { $0.identifier.lowercased() }
+        let maybe = seen.filter { $0.confidence > 0.1 }.prefix(8).map { $0.identifier.lowercased() }
+        return (pets + sure, maybe, !(faces.results ?? []).isEmpty)
     }
 
     /// The picture drawn onto a few pixels, and their average.
