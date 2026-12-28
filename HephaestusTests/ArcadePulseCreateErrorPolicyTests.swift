@@ -29,7 +29,7 @@ struct ArcadePulseCreateErrorPolicyTests {
             for: sensitive, stage: .publish)
         #expect(unknownPublish.contains("Couldn't confirm"))
         #expect(unknownPublish.contains("My Projects"))
-        #expect(!unknownPublish.contains("Submitted for moderation"))
+        #expect(!unknownPublish.contains("in Discover now"))
     }
 
     @Test func arcadePulseCreateStagesExplainActualFailuresWithoutRawNetworkText() {
@@ -46,7 +46,7 @@ struct ArcadePulseCreateErrorPolicyTests {
                 for: interrupted, stage: .publish)
             #expect(ambiguous.contains("Couldn't confirm"))
             #expect(ambiguous.contains("My Projects"))
-            #expect(!ambiguous.contains("Submitted for moderation"))
+            #expect(!ambiguous.contains("in Discover now"))
         }
         let offline = CreateErrorPresentation.message(
             for: URLError(.notConnectedToInternet), stage: .analyze)

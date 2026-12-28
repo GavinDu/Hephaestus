@@ -59,7 +59,7 @@ class ScreenshotEvidenceTests(unittest.TestCase):
                    if include_ipad_library else ())
         features = (tuple(module.IPAD_ARCADE_FEATURES)
                     if include_ipad_features else ())
-        details = (module.IPAD_DETAIL_LANDSCAPE + module.IPAD_DETAIL_PORTRAIT
+        details = (module.IPAD_COMIC_LANDSCAPE + module.IPAD_COMIC_PORTRAIT
                    if include_ipad_details else ())
         sidebar = (module.IPAD_SIDEBAR_LANDSCAPE + module.IPAD_SIDEBAR_PORTRAIT
                    if include_ipad_sidebar else ())
@@ -77,9 +77,9 @@ class ScreenshotEvidenceTests(unittest.TestCase):
                 payload = png(10, 20, 8, rgb=bytes((35 + 80 * index, 80, 140)))
             elif name in module.IPAD_SIDEBAR_PORTRAIT:
                 payload = png(10, 20, 1, rgb=bytes((85, 125, 165)))
-            elif name in module.IPAD_DETAIL_LANDSCAPE:
+            elif name in module.IPAD_COMIC_LANDSCAPE:
                 payload = png(10, 20, 8, rgb=bytes((64, 96, 128)))
-            elif name in module.IPAD_DETAIL_PORTRAIT:
+            elif name in module.IPAD_COMIC_PORTRAIT:
                 payload = png(10, 20, 1, rgb=bytes((96, 64, 32)))
             elif name in module.IPAD_ARCADE_FEATURES:
                 feature_number = list(module.IPAD_ARCADE_FEATURES).index(name)
@@ -260,39 +260,39 @@ class ScreenshotEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "iPad Library portrait/landscape: duplicate decoded screenshot pixels"):
                 module.verify_and_copy(folder, Path(directory) / "out", require_ipad_library=True)
 
-    def test_ipad_details_requires_original_distinct_both_orientation_captures(self):
+    def test_ipad_comic_requires_original_distinct_both_orientation_captures(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "source"
             out = Path(directory) / "review"
             folder.mkdir()
             self.fixture(folder, include_ipad_details=True)
-            report = module.verify_and_copy(folder, out, require_ipad_details=True)
-            self.assertTrue(report["ipad_details_required"])
-            for name in module.IPAD_DETAIL_LANDSCAPE + module.IPAD_DETAIL_PORTRAIT:
+            report = module.verify_and_copy(folder, out, require_ipad_comic=True)
+            self.assertTrue(report["ipad_comic_required"])
+            for name in module.IPAD_COMIC_LANDSCAPE + module.IPAD_COMIC_PORTRAIT:
                 self.assertTrue(report["verified"][name]["preferred_for_visual_review"])
                 self.assertEqual((out / (name + ".raw.png")).read_bytes(),
                                  (folder / (name + ".png")).read_bytes())
             self.assertGreater(
-                report["verified"][module.IPAD_DETAIL_LANDSCAPE[0]]["display_width"],
-                report["verified"][module.IPAD_DETAIL_LANDSCAPE[0]]["display_height"])
+                report["verified"][module.IPAD_COMIC_LANDSCAPE[0]]["display_width"],
+                report["verified"][module.IPAD_COMIC_LANDSCAPE[0]]["display_height"])
             self.assertLess(
-                report["verified"][module.IPAD_DETAIL_PORTRAIT[0]]["display_width"],
-                report["verified"][module.IPAD_DETAIL_PORTRAIT[0]]["display_height"])
+                report["verified"][module.IPAD_COMIC_PORTRAIT[0]]["display_width"],
+                report["verified"][module.IPAD_COMIC_PORTRAIT[0]]["display_height"])
 
-    def test_ipad_details_missing_or_wrong_orientation_fails_closed(self):
+    def test_ipad_comic_missing_or_wrong_orientation_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "source"
             folder.mkdir()
             self.fixture(folder)
-            with self.assertRaisesRegex(ValueError, "arcade-pulse-ipad-game-details-landscape-two-column: expected exactly one"):
-                module.verify_and_copy(folder, Path(directory) / "out", require_ipad_details=True)
+            with self.assertRaisesRegex(ValueError, "arcade-pulse-ipad-comic-page-landscape: expected exactly one"):
+                module.verify_and_copy(folder, Path(directory) / "out", require_ipad_comic=True)
             self.fixture(folder, include_ipad_details=True)
-            name = module.IPAD_DETAIL_LANDSCAPE[0]
+            name = module.IPAD_COMIC_LANDSCAPE[0]
             (folder / (name + ".png")).write_bytes(png(10, 20, 1, rgb=b"\x40\x60\x80"))
             with self.assertRaisesRegex(ValueError, "full-screen capture does not display in landscape"):
-                module.verify_and_copy(folder, Path(directory) / "out2", require_ipad_details=True)
+                module.verify_and_copy(folder, Path(directory) / "out2", require_ipad_comic=True)
 
-    def test_ipad_details_reencoded_pixels_cannot_masquerade_as_rotation(self):
+    def test_ipad_comic_reencoded_pixels_cannot_masquerade_as_rotation(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "source"
             folder.mkdir()
@@ -301,22 +301,22 @@ class ScreenshotEvidenceTests(unittest.TestCase):
             # identical RGB raster encoded as orientation 1 / PNG filter Sub.
             # Distinct raw bytes are NOT proof of two native view layouts.
             copied = png(10, 20, 1, rgb=b"\x40\x60\x80", level=9, filter_type=1)
-            (folder / (module.IPAD_DETAIL_PORTRAIT[0] + ".png")).write_bytes(copied)
-            with self.assertRaisesRegex(ValueError, "iPad Game Details portrait/landscape: duplicate decoded screenshot pixels"):
-                module.verify_and_copy(folder, Path(directory) / "out", require_ipad_details=True)
+            (folder / (module.IPAD_COMIC_PORTRAIT[0] + ".png")).write_bytes(copied)
+            with self.assertRaisesRegex(ValueError, "iPad comic page portrait/landscape: duplicate decoded screenshot pixels"):
+                module.verify_and_copy(folder, Path(directory) / "out", require_ipad_comic=True)
 
-    def test_ipad_details_rejects_cropped_but_correctly_rotated_screen(self):
+    def test_ipad_comic_rejects_cropped_but_correctly_rotated_screen(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "source"
             folder.mkdir()
             self.fixture(folder, include_ipad_library=True, include_ipad_details=True)
-            name = module.IPAD_DETAIL_PORTRAIT[0]
+            name = module.IPAD_COMIC_PORTRAIT[0]
             (folder / (name + ".png")).write_bytes(
                 png(9, 20, 1, rgb=bytes((96, 64, 32))))
             with self.assertRaisesRegex(ValueError, "does not match same-run portrait full-screen"):
                 module.verify_and_copy(folder, Path(directory) / "out",
                                        require_ipad_library=True,
-                                       require_ipad_details=True)
+                                       require_ipad_comic=True)
 
     def test_malformed_landscape_or_missing_evidence_fails(self):
         with tempfile.TemporaryDirectory() as directory:

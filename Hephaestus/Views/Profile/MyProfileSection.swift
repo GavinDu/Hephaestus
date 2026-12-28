@@ -25,7 +25,7 @@ struct MyProfileSection: View {
             if let creator {
                 metricsRow(creator)
                 if creator.posts.isEmpty {
-                    Text("No published games yet. Make one in Create; it appears here once moderation approves it.")
+                    Text("No published games yet. Make one in Create; it appears here as soon as you publish it.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -54,7 +54,7 @@ struct MyProfileSection: View {
         } header: {
             Text("Your creator profile")
         } footer: {
-            Text("Games waiting for moderation are in Studio.")
+            Text("Games you haven't published are in My Projects, under Create.")
         }
         .task(id: viewerID) { await load() }
         .sheet(isPresented: $isEditingName) {

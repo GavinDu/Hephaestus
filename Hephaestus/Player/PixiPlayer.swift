@@ -3417,13 +3417,9 @@ struct PlayerResultSheet: View {
     let result: VerifiedRunResult
     let isLiked: Bool
     let onPlayAgain: () -> Void
-    let onNextGame: () -> Void
+    /// Nil when there is no other game to offer.
+    let onNextGame: (() -> Void)?
     let onToggleLike: () -> Void
-    // The Discover presenter owns asynchronous Next Game dismissal. Keep
-    // the original synchronous behavior for any other callers.
-    var dismissesOnNextGame = true
-    var isAdvancingToNextGame = false
-    var nextGameFeedback: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -3468,31 +3464,16 @@ struct PlayerResultSheet: View {
                     .tint(ArcadePulseTheme.playOrangeDeep)
                     .frame(minHeight: HephaestusDesign.minimumActionHeight)
 
-                    Button {
-                        if dismissesOnNextGame { dismiss() }
-                        onNextGame()
-                    } label: {
-                        HStack {
-                            if isAdvancingToNextGame {
-                                ProgressView().accessibilityHidden(true)
-                                Text("Finding next game…")
-                            } else {
-                                Label("Next Game", systemImage: "chevron.up.2")
-                            }
+                    if let onNextGame {
+                        Button {
+                            dismiss()
+                            onNextGame()
+                        } label: {
+                            Label("Next Game", systemImage: "forward.fill")
+                                .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: HephaestusDesign.minimumActionHeight)
-                    .disabled(isAdvancingToNextGame)
-                    .accessibilityLabel(isAdvancingToNextGame ? "Finding next game" : "Next Game")
-
-                    if let nextGameFeedback, !isAdvancingToNextGame {
-                        Text(nextGameFeedback)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("player.result.nextFeedback")
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: HephaestusDesign.minimumActionHeight)
                     }
 
                     Button {

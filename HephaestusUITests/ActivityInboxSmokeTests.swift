@@ -27,30 +27,11 @@ final class ActivityInboxSmokeTests: XCTestCase {
         add(shot)
     }
 
-    private func firstElement(_ app: XCUIApplication, prefix: String, type: XCUIElement.ElementType = .button) -> XCUIElement {
-        app.descendants(matching: type)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
-            .firstMatch
-    }
-
-    /// Opens Home with a loaded feed. The first request on a freshly booted
-    /// simulator can fail, so use Try again a bounded number of times.
-    @MainActor
-    private func openHome(_ app: XCUIApplication) {
-        app.launch()
-        let cover = firstElement(app, prefix: "home.cover.")
-        let retry = app.buttons["home.retry"].firstMatch
-        for _ in 1...3 where !cover.waitForExistence(timeout: 20) {
-            if retry.exists { retry.tap() }
-        }
-        XCTAssertTrue(cover.waitForExistence(timeout: 20), "Home should show at least one cover.")
-    }
-
     @MainActor
     func testInboxShowsWhatHappenedAndMarksItSeen() throws {
-        let app = XCUIApplication.hephaestus(startOnHome: true, signedInAs: "fake-mika")
+        let app = XCUIApplication.hephaestus(signedInAs: "fake-mika")
         self.app = app
-        openHome(app)
+        app.openDiscover()
 
         let heart = app.buttons["home.activity"].firstMatch
         if !heart.waitForExistence(timeout: 20) {
@@ -67,7 +48,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
 
         heart.tap()
         for kind in ["follow", "comment", "like"] {
-            XCTAssertTrue(firstElement(app, prefix: "activity.row.\(kind):").waitForExistence(timeout: 20),
+            XCTAssertTrue(app.firstElement(prefix: "activity.row.\(kind):", type: .button).waitForExistence(timeout: 20),
                           "The inbox should show a \(kind).")
         }
         XCTAssertTrue(app.staticTexts["activity.section.new"].exists)
@@ -75,7 +56,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
         keep(app, "activity-inbox")
 
         // The remix is the oldest row; scroll to it if it isn't up yet.
-        let remix = firstElement(app, prefix: "activity.row.remix:")
+        let remix = app.firstElement(prefix: "activity.row.remix:", type: .button)
         for _ in 0..<4 where !(remix.exists && remix.isHittable) { app.swipeUp() }
         XCTAssertTrue(remix.exists, "The inbox should show the remix.")
 
@@ -90,7 +71,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["activity.section.earlier"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["activity.section.new"].exists)
         // A comment row opens the comments on that game.
-        let comment = firstElement(app, prefix: "activity.row.comment:")
+        let comment = app.firstElement(prefix: "activity.row.comment:", type: .button)
         XCTAssertTrue(comment.waitForExistence(timeout: 10))
         comment.tap()
         XCTAssertTrue(app.descendants(matching: .any)["comments.sheet.gameHeader"].firstMatch.waitForExistence(timeout: 15),
@@ -99,9 +80,9 @@ final class ActivityInboxSmokeTests: XCTestCase {
 
     @MainActor
     func testPostsShowCommentCountsAndWhereARemixCameFrom() throws {
-        let app = XCUIApplication.hephaestus(startOnHome: true, signedInAs: "fake-mika")
+        let app = XCUIApplication.hephaestus(signedInAs: "fake-mika")
         self.app = app
-        openHome(app)
+        app.openDiscover()
 
         let window = app.windows.firstMatch
         func scroll(to element: XCUIElement, above bottom: CGFloat) {
@@ -116,7 +97,7 @@ final class ActivityInboxSmokeTests: XCTestCase {
         scroll(to: remix, above: window.frame.height * 0.9)
         XCTAssertTrue(remix.exists && remix.isHittable, "The seeded remix should be in the gallery.")
         remix.tap()
-        let credit = firstElement(app, prefix: "home.post.remixedFrom.")
+        let credit = app.firstElement(prefix: "home.post.remixedFrom.", type: .button)
         XCTAssertTrue(app.descendants(matching: .any)["comic.panel.1"].firstMatch.waitForExistence(timeout: 10))
         scroll(to: credit, above: window.frame.height * 0.8)
         XCTAssertTrue(credit.exists && credit.isHittable, "The seeded remix should credit its original.")
@@ -134,9 +115,9 @@ final class ActivityInboxSmokeTests: XCTestCase {
 
     @MainActor
     func testGuestsHaveNoActivityButton() throws {
-        let app = XCUIApplication.hephaestus(startOnHome: true)
+        let app = XCUIApplication.hephaestus()
         self.app = app
-        openHome(app)
+        app.openDiscover()
         XCTAssertFalse(app.buttons["home.activity"].waitForExistence(timeout: 3))
     }
 }
