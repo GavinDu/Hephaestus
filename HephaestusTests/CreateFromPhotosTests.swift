@@ -129,6 +129,7 @@ struct CreateFromPhotosTests {
             #expect(draft.isLucky)
             let game = draft.game(in: catalog)
             #expect(game.play != before.play && game.selection != before.selection)
+            #expect(game.suggestedTitle != before.suggestedTitle)
             #expect(["garden", "space"].contains(game.pack?.id ?? ""), "A cat is at home in \(game.pack?.id ?? "")")
             #expect(game.suggestedTitle != nil && game.pitch != nil)
             #expect(game.members(.hero).map(\.name) == ["cat"])
@@ -229,14 +230,26 @@ struct CreateFromPhotosTests {
         let asked = try #require(catalog.questions.firstIndex { $0.id == "catch" })
         catalog.questions[asked].plays?.append("grow")
         for (label, isFood) in [("illustrations", false), ("motorcycle", false), ("cake", true)] {
-            var draft = draft(picture([label])), eaten = false
-            for _ in 0..<40 {
-                guard draft.feelLucky(in: catalog) else { break }
-                let game = draft.game(in: catalog)
-                if game.play?.id == "grow", game.recommendation.roles.values.contains(.goodie) { eaten = true }
-            }
+            var draft = draft(picture([label]))
+            var games = draft.suggestions(in: catalog).map(\.game)
+            for _ in 0..<40 where draft.feelLucky(in: catalog) { games.append(draft.game(in: catalog)) }
+            let eaten = games.contains { $0.play?.id == "grow" && $0.recommendation.roles.values.contains(.goodie) }
             #expect(eaten == isFood, "\(label)")
         }
+    }
+
+    @Test func aCatEatsFishAndNotAShell() throws {
+        var catalog = try catalog()
+        let from = try #require(catalog.plays.firstIndex { $0.id == "catch" })
+        catalog.plays[from].id = "grow"
+        let asked = try #require(catalog.questions.firstIndex { $0.id == "catch" })
+        catalog.questions[asked].plays?.append("grow")
+        var draft = draft(cat), food: Set<String> = []
+        for _ in 0..<40 where draft.feelLucky(in: catalog) {
+            let game = draft.game(in: catalog)
+            if game.play?.id == "grow" { food.formUnion(game.members(.goodie).map(\.name)) }
+        }
+        #expect(food == ["fish"], "\(food)")
     }
 
     @Test func aPictureNobodyNamedIsATreasureToCollect() throws {
