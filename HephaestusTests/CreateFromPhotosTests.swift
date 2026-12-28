@@ -124,7 +124,8 @@ struct CreateFromPhotosTests {
         var plays = [draft.game(in: catalog).play?.id]
         for _ in 0..<12 {
             let before = draft.game(in: catalog)
-            #expect(draft.feelLucky(in: catalog))
+            let hasAnother = draft.feelLucky(in: catalog)
+            #expect(hasAnother)
             #expect(draft.isLucky)
             let game = draft.game(in: catalog)
             #expect(game.play != before.play && game.selection != before.selection)
@@ -213,12 +214,42 @@ struct CreateFromPhotosTests {
         #expect(request.template?.pack == game.pack?.id && request.style == game.style?.id)
     }
 
+    @Test func nobodyEatsADrawing() throws {
+        // The way to play where the hero eats what it finds.
+        var catalog = try catalog()
+        let from = try #require(catalog.plays.firstIndex { $0.id == "catch" })
+        catalog.plays[from].id = "grow"
+        let asked = try #require(catalog.questions.firstIndex { $0.id == "catch" })
+        catalog.questions[asked].plays?.append("grow")
+        for (label, isFood) in [("illustrations", false), ("motorcycle", false), ("cake", true)] {
+            var draft = draft(picture([label])), eaten = false
+            for _ in 0..<40 {
+                guard draft.feelLucky(in: catalog) else { break }
+                let game = draft.game(in: catalog)
+                if game.play?.id == "grow", game.recommendation.roles.values.contains(.goodie) { eaten = true }
+            }
+            #expect(eaten == isFood, "\(label)")
+        }
+    }
+
+    @Test func aPictureNobodyNamedIsATreasureToCollect() throws {
+        let catalog = try catalog()
+        let odd = picture(["material"])
+        let game = draft(cat, odd).game(in: catalog)
+        #expect(game.recommendation.roles[odd.id] == .goodie)
+        #expect(draft(cat, odd).request(in: catalog)?.content?.assets.last?.caption == "treasure")
+        #expect(draft(odd).request(in: catalog)?.content?.assets.first?.caption == nil, "A hero is left unnamed.")
+        // Whoever they drew is somebody, not "the drawing".
+        let drawing = picture(["illustrations"])
+        #expect(drawing.name(as: .hero) == nil && drawing.name(as: .goodie) == "drawing")
+    }
+
     @Test func wordsAreFilledInWhole() {
         #expect(CreateWording.fill("{hero} runs {place}.", with: ["hero": "the cat", "place": ""]) == "The cat runs.")
         #expect(CreateWording.fill("{Hero} runs", with: ["Hero": nil]) == nil)
         #expect(CreateWording.sentences("hi! it's fun. go") == "Hi! It's fun. Go")
         #expect(CreateWording.several("leaf") == "leaves" && CreateWording.several("fish") == "fish"
-                && CreateWording.several("strawberry") == "strawberries")
+                && CreateWording.several("strawberry") == "strawberries" && CreateWording.several("fruit") == "fruit")
         #expect(CreateWording.titled("in the garden") == "in the Garden")
     }
 }

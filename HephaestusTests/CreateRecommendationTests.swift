@@ -240,6 +240,10 @@ struct CreateRecommendationTests {
         #expect(name(["structure", "material"]) == nil)
         #expect(name(["dog"], people: true) == nil)
         #expect(name(["child", "ball"]) == nil)
+        // A drawing of a cat is a cat, and an apple is more than fruit.
+        #expect(name(["illustrations", "cat"]) == "cat" && name(["illustrations"]) == "drawing")
+        #expect(name(["fruit", "food", "apple"]) == "apple" && name(["fruit", "food"]) == "fruit")
+        #expect(name(["octopus"]) == "octopus" && name(["tableware", "mug", "coffee"]) == "mug")
         #expect(name(["boat", "ocean"], subject: false) == nil)
     }
 

@@ -69,7 +69,14 @@ struct CreatePicture: Identifiable {
     /// for what it shows. The page shows it before it is sent.
     func name(as role: CreateContentRole?) -> String? {
         let own = CreateContentPolicy.cleaned(caption)
-        return own.isEmpty ? (role == .place ? nil : signals.plainName) : own
+        return own.isEmpty ? plainName(as: role) : own
+    }
+
+    /// What it shows, said plainly. Whoever is in a drawing is somebody, not
+    /// "the drawing", but a drawing can be collected.
+    func plainName(as role: CreateContentRole?) -> String? {
+        guard role != .place, let plain = signals.plainName else { return nil }
+        return role != .goodie && CreateWords.drawn.contains(plain) ? nil : plain
     }
 
     /// The subject alone, when the creator keeps it that way. A place is
@@ -176,13 +183,23 @@ enum CreateContentPolicy {
     /// in. Blank notes and beats are left out; everything else is sent as
     /// written, in order. `hero` is who plays when no picture is there and
     /// the creator named nobody.
+    /// What a game calls a picture that nobody has named, in the words the page
+    /// uses: something to collect is a treasure. A hero is left unnamed.
+    private static func stand(inFor role: CreateContentRole?) -> String? {
+        switch role {
+        case .goodie: "treasure"
+        case .hazard: "trouble"
+        default: nil
+        }
+    }
+
     static func kit(pictures: [CreatePicture], roles: [UUID: CreateContentRole], draft: CreateStoryDraft,
                     hero: String, keepsCutouts: Bool) -> BackendAPI.ContentKit {
         var assets = pictures.map { picture in
             let role = roles[picture.id] ?? picture.role
             return BackendAPI.ContentAsset(
                 image: picture.upload(as: role, keepsCutouts: keepsCutouts),
-                caption: picture.name(as: role).map { bounded($0, max: maxCaption) },
+                caption: (picture.name(as: role) ?? stand(inFor: role)).map { bounded($0, max: maxCaption) },
                 role: role?.rawValue)
         }
         if pictures.isEmpty {

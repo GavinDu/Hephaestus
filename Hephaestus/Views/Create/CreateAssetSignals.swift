@@ -38,15 +38,18 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     var plainName: String? {
         // A cake can fill the whole picture, and is still a cake.
         guard hasSubject || words.isDisjoint(with: CreateWords.scenery), !showsPerson else { return nil }
+        var broad: String?
         for label in labels {
             let whole = CreateWords.list(in: label).joined(separator: " ")
             if CreateWords.phrases.contains(whole) { return whole }
-            if let usual = CreateWords.usual[whole] { return usual }
-            for word in CreateWords.list(in: label) where CreateWords.things.contains(CreateWords.singular(word)) {
-                return CreateWords.singular(word)
-            }
+            let word = CreateWords.usual[whole] ?? CreateWords.list(in: label).map(CreateWords.singular)
+                .first { CreateWords.things.contains($0) }
+            guard let word else { continue }
+            // A drawing of a cat is a cat, and an apple is more than fruit.
+            if !CreateWords.broad.contains(word) { return word }
+            broad = broad ?? word
         }
-        return nil
+        return broad
     }
 
     /// A picture of somewhere rather than of someone or something.
@@ -68,7 +71,11 @@ nonisolated enum CreateWords {
         "squirrel", "mouse", "parrot", "canine", "feline", "mammal", "reptile", "insect", "butterfly",
         "hound", "terrier", "donkey", "zebra", "llama", "elephant", "lion", "tiger", "giraffe", "monkey", "gorilla", "fox",
         "raccoon", "hedgehog", "kangaroo", "koala", "panda", "wolf", "owl", "swan", "goose", "flamingo", "snail", "ladybug",
-        "dolphin", "whale", "shark", "octopus", "seal", "snake", "gecko", "tortoise", "toad", "ferret", "gerbil",
+        "dolphin", "whale", "shark", "octopus", "seal", "snake", "gecko", "tortoise", "toad", "ferret", "gerbil",        "chinchilla", "hare", "parakeet", "budgie", "rooster", "pigeon", "gull", "peacock", "hummingbird", "dove",
+        "ostrich", "toucan", "puffin", "foal", "calf", "lamb", "ram", "beagle", "bulldog", "corgi", "poodle", "pug",
+        "dragonfly", "caterpillar", "beetle", "moth", "ant", "lobster", "jellyfish", "starfish",
+        "seahorse", "stingray", "goldfish", "clownfish", "iguana", "chameleon", "crocodile", "alligator", "cheetah",
+        "leopard", "camel", "moose", "elk", "bison", "sloth", "skunk", "dinosaur", "dragon",
     ]
     /// What a creator would call something, unlike "mammal" or "material".
     static let things = objects.union(animals).subtracting(tooPlain)
@@ -82,8 +89,16 @@ nonisolated enum CreateWords {
         "koala", "panda", "owl", "swan", "snail", "ladybug", "donkey", "llama", "burger", "hamburger", "sandwich", "taco",
         "sushi", "popcorn", "pancake", "waffle", "pineapple", "watermelon", "lemon", "cherry", "grape", "peach", "pear",
         "tomato", "broccoli", "corn", "cactus", "sunflower", "rose", "tulip", "helicopter", "sailboat", "motorcycle",
-        "scooter", "skateboard", "piano", "violin", "trumpet", "umbrella", "sandcastle", "lighthouse", "windmill",
+        "scooter", "skateboard", "piano", "violin", "trumpet", "umbrella", "sandcastle", "lighthouse", "windmill",        "mug", "cup", "teapot", "bottle", "fruit", "bread", "bagel", "muffin", "pie", "cheese", "salad", "egg", "soup",
+        "chocolate", "lollipop", "berry", "blueberry", "raspberry", "mango", "kiwi", "melon", "avocado", "potato", "onion",
+        "cucumber", "eggplant", "coffee", "juice", "smoothie", "milkshake", "plant", "daisy", "orchid", "poppy", "lily",
+        "daffodil", "dandelion", "bouquet", "wreath", "toy", "puppet", "figurine", "clock", "camera", "lamp", "candle",
+        "bell", "chair", "bag", "backpack", "boot", "sock", "glove", "scarf", "ring", "necklace", "medal", "trophy", "coin",
+        "seashell", "canoe", "kayak", "submarine", "van", "taxi", "jeep", "bulldozer", "drone", "tricycle", "ukulele",
+        "saxophone", "flute", "microphone", "basketball", "football", "frisbee", "tent", "present", "painting", "drawing",
     ]
+    /// Said only when nothing closer is seen.
+    static let broad: Set<String> = ["fruit", "berry", "plant", "toy", "drawing", "painting", "bag"]
     /// The same, in two words.
     static let phrases: Set<String> = [
         "ice cream", "teddy bear", "polar bear", "birthday cake", "hot dog", "sea lion", "christmas tree", "guinea pig",
@@ -92,6 +107,8 @@ nonisolated enum CreateWords {
     static let usual: [String: String] = [
         "automobile": "car", "suv": "car", "convertible": "car", "sportscar": "car", "aircraft": "airplane",
         "jack o lantern": "pumpkin", "doughnut": "donut", "soccer": "ball", "firetruck": "fire truck", "feline": "cat",
+        "illustrations": "drawing", "illustration": "drawing", "sketch": "drawing",
+        "hotdog": "hot dog", "gift": "present", "bike": "bicycle",
     ]
     static let scenery: Set<String> = [
         "outdoor", "sky", "landscape", "beach", "shore", "mountain", "hill", "forest", "lake", "ocean", "sea",
@@ -125,7 +142,7 @@ nonisolated enum CreateWords {
     }
 
     static func singular(_ word: String) -> String {
-        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") else { return word }
+        guard word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss"), !word.hasSuffix("us") else { return word }
         if word.hasSuffix("ies"), word.count > 4 { return word.dropLast(3) + "y" }
         return String(word.dropLast())
     }

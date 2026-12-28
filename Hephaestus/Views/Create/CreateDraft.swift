@@ -308,7 +308,7 @@ struct CreateGame {
             guard let picture = pictures.first(where: { $0.id == id }) else { return ("our hero", nil) }
             let own = CreateWording.name(in: picture.caption)
             if !own.isEmpty { return (own.first?.isUppercase == true ? own : "the \(own)", CreateWording.titled(own)) }
-            guard let plain = picture.signals.plainName else { return ("our hero", nil) }
+            guard let plain = picture.plainName(as: .hero) else { return ("our hero", nil) }
             return ("the \(plain)", CreateWording.titled(plain))
         }
     }
@@ -330,7 +330,7 @@ struct CreateGame {
                 let own = CreateWording.name(in: picture?.caption ?? "")
                 // Bouncy is one of a kind, and a ball falls more than once.
                 if own.first?.isUppercase == true { return (own, own, own) }
-                let plain = own.isEmpty ? picture?.signals.plainName ?? "" : own
+                let plain = own.isEmpty ? picture?.plainName(as: role) ?? "" : own
                 return plain.isEmpty ? ("your picture", unnamed.one, unnamed.many) : ("the \(plain)", plain, CreateWording.several(plain))
             }
         }
