@@ -124,7 +124,8 @@ struct CreateFromPhotosTests {
         var plays = [draft.game(in: catalog).play?.id]
         for _ in 0..<12 {
             let before = draft.game(in: catalog)
-            #expect(draft.feelLucky(in: catalog))
+            let hasAnother = draft.feelLucky(in: catalog)
+            #expect(hasAnother)
             #expect(draft.isLucky)
             let game = draft.game(in: catalog)
             #expect(game.play != before.play && game.selection != before.selection)
