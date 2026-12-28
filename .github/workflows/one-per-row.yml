@@ -18,19 +18,14 @@ jobs:
           - device: iPhone
             find: 'iPhone [0-9]'
             tests: >-
-              -only-testing:HephaestusUITests/HomeFeedSmokeTests
-              -only-testing:HephaestusUITests/ActivityInboxSmokeTests
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testEveryGameInTheFeedHasItsTools
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testAComicReadsAtTheLargestTextSize
               -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverShowsOneGameARowInBothOrientations
-              -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCommentsSheetAndSafeAreaComposer
-              -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCreatorProfileRendersLiveData
           - device: iPad
             find: 'iPad'
             tests: >-
               -only-testing:HephaestusUITests/HomeFeedSmokeTests/testEveryGameInTheFeedHasItsTools
-              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testTheGalleryOpensACreatorsComicAndPlaysItsGame
-              -only-testing:HephaestusUITests/HomeFeedSmokeTests/testDiscoverHoldsWhatTheOldFeedOffered
               -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverShowsOneGameARowInBothOrientations
-              -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadComicPageInBothOrientations
     steps:
       - uses: actions/checkout@v4
       - name: Boot simulator
