@@ -103,6 +103,10 @@ final class CreateContentSmokeTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed, "Tap \(tap) should bring another game.")
             last = preview.label
             XCTAssertTrue(last.contains("You are the cat"), "The pictures stay: \(last)")
+            // It is shown where they tapped, before the other ideas.
+            let card = app.buttons["create.idea.lucky"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5) && card.isSelected && card.isHittable)
+            XCTAssertTrue(card.label.lowercased().contains("cat"), card.label)
             XCTAssertEqual(app.staticTexts["create.media.count"].firstMatch.label, "7 of 10")
             Thread.sleep(forTimeInterval: 1.5)
             keepCreateShot("create-content-12-lucky-\(tap)", app)
@@ -119,6 +123,7 @@ final class CreateContentSmokeTests: XCTestCase {
         app.closeCreateSheet()
         app.tapCreate("create.reset")
         XCTAssertEqual(preview.label, recommended)
+        XCTAssertFalse(app.buttons["create.idea.lucky"].firstMatch.exists)
     }
 
     /// Posting it: the pictures stay private unless the creator turns the

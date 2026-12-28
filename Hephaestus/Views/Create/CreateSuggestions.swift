@@ -39,18 +39,32 @@ struct CreateSuggestionRow: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 10) { cards }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 10) { cards }
+                ScrollViewReader { row in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 10) { cards }
+                    }
+                    // Another tap shows its game first, wherever the row was.
+                    .onChange(of: current.selection) {
+                        if isLucky { withAnimation(.snappy) { row.scrollTo(Self.lucky, anchor: .leading) } }
+                    }
                 }
             }
         }
     }
 
-    private var cards: some View {
+    private static let lucky = "lucky"
+
+    @ViewBuilder private var cards: some View {
+        if isLucky {
+            CreateSuggestionCard(game: current, isOn: true, name: Self.lucky) {}
+                .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 212)
+                .id(Self.lucky)
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+        }
         ForEach(suggestions) { suggestion in
             let isOn = !isLucky && suggestion.game.selection == current.selection
                 && suggestion.game.recommendation.roles == current.recommendation.roles
-            CreateSuggestionCard(game: suggestion.game, isOn: isOn, number: suggestion.id + 1) { onChoose(suggestion) }
+            CreateSuggestionCard(game: suggestion.game, isOn: isOn, name: "\(suggestion.id + 1)") { onChoose(suggestion) }
                 .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 212)
         }
     }
@@ -60,7 +74,8 @@ struct CreateSuggestionRow: View {
 private struct CreateSuggestionCard: View {
     let game: CreateGame
     let isOn: Bool
-    let number: Int
+    /// "1", "2", "3", or "lucky" for the one that Feel lucky brought.
+    let name: String
     let action: () -> Void
 
     var body: some View {
@@ -80,6 +95,16 @@ private struct CreateSuggestionCard: View {
                 .frame(height: 96)
                 .background { CreateGameScene(game: game) }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(alignment: .topLeading) {
+                    if name == "lucky" {
+                        Image(systemName: "dice.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.black)
+                            .padding(5)
+                            .background(ArcadePulseTheme.playGradient(), in: Circle())
+                            .padding(5)
+                    }
+                }
                 Text(title)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
@@ -99,7 +124,7 @@ private struct CreateSuggestionCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title). \(pitch)")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("create.idea.\(number)")
+        .accessibilityIdentifier("create.idea.\(name)")
     }
 }
 
