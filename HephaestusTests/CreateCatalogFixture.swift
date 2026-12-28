@@ -11,6 +11,58 @@ enum CreateCatalogFixture {
         return catalog
     }
 
+    /// The same from a backend that says what goes with what.
+    static func forPhotos() throws -> TemplateCatalog {
+        struct Extras: Decodable {
+            var plays: [String: TemplateCatalog.Play]
+            var places: [String: String]
+            var told: [String: TemplateCatalog.Told]
+            var subjects: [TemplateCatalog.Subject]
+        }
+        var catalog = try catalog()
+        let extras = try JSONDecoder().decode(Extras.self, from: Data(photoJSON.utf8))
+        catalog.subjects = extras.subjects
+        for i in catalog.plays.indices {
+            catalog.plays[i].pitch = extras.plays[catalog.plays[i].id]?.pitch
+            catalog.plays[i].titles = extras.plays[catalog.plays[i].id]?.titles
+        }
+        for i in catalog.packs.indices {
+            catalog.packs[i].place = extras.places[catalog.packs[i].id]
+            catalog.packs[i].told = extras.told[catalog.packs[i].id]
+        }
+        if let level = catalog.questions.firstIndex(where: { $0.id == "level" }) {
+            catalog.questions[level].choices?[0].own = "Slow, and {hero} has five lives."
+        }
+        return catalog
+    }
+
+    private static let photoJSON = """
+    {"plays": {
+      "dodge": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} catches {catch} and dodges {dodge} {place}.", "titles": ["{Hero} and the Falling {Catch}", "{Catch}, Not {Dodge}!"]},
+      "catch": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} catches {catch} {place}. Nobody can lose.", "titles": ["It's Raining {Catch}"]},
+      "survive": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} dodges {dodge} {place} until time runs out.", "titles": ["{Hero} Against the {Dodge}", "Look Out for the {Dodge}!"]},
+      "pop": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "Tap {catch} with {hero} {place} before they drift away.", "titles": ["Tap Tap {Thing}"]},
+      "whack": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "Help {hero} tap {catch}, but never {dodge}.", "titles": ["{Catch}, Not {Dodge}"]},
+      "quest": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} sets off on an adventure {place}, finds {catch} and helps friends on the way.", "titles": ["{Hero}'s Big Adventure", "The Search for {Catch}"]},
+      "wander": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} takes a gentle walk {place}, finds {catch} and helps friends.", "titles": ["A Walk with {Hero}", "The Quiet Search for {Catch}"]}
+    },
+    "places": {"space": "in space", "ocean": "under the sea", "garden": "in the garden"},
+    "told": {"garden": {"open": "Good morning! {hero} is filling a basket with {goodies}.", "dodge": "Quick, {hero}! {hazards} are on the way!", "near": "The basket is almost full!"}},
+    "subjects": [
+      {"id": "cat", "alive": true, "words": ["cat", "kitten"], "goes": {"play": ["dodge", "quest", "pop"], "pack": ["garden", "space"], "catch": ["more/fish", "ocean/shell"], "dodge": ["garden/cloud", "more/crab"], "hero": ["more/cat"], "meet": ["more/dog"], "style": ["sticker"]}},
+      {"id": "dog", "alive": true, "words": ["dog", "puppy"], "goes": {"play": ["dodge"], "pack": ["garden"], "catch": ["garden/carrot"], "dodge": ["garden/cloud"], "hero": ["more/dog"], "meet": ["more/cat"]}},
+      {"id": "animal", "alive": true, "broad": true, "words": ["animal", "mammal"], "goes": {"pack": ["garden"], "catch": ["garden/carrot"]}},
+      {"id": "person", "alive": true, "words": ["person", "people"], "goes": {"play": ["quest", "dodge"], "pack": ["garden", "space"], "catch": ["space/star"], "dodge": ["garden/cloud"], "hero": ["more/robot"], "style": ["sticker"]}},
+      {"id": "sweets", "handy": true, "words": ["cake", "ice cream"], "goes": {"play": ["catch", "pop"], "pack": ["garden"], "catch": ["garden/strawberry"], "dodge": ["garden/cloud"], "hero": ["garden/bunny"]}},
+      {"id": "ball", "handy": true, "words": ["ball"], "goes": {"play": ["catch"], "pack": ["garden"], "catch": ["more/gem"], "dodge": ["garden/cloud"], "hero": ["more/dog"]}},
+      {"id": "car", "handy": true, "words": ["car", "automobile"], "goes": {"play": ["dodge"], "pack": ["space"], "catch": ["space/star"], "dodge": ["space/asteroid"], "hero": ["more/robot"]}},
+      {"id": "clothes", "handy": true, "words": ["clothing", "hat"], "goes": {"pack": ["space"]}},
+      {"id": "snow", "place": "in the snow", "words": ["snow", "ice"], "goes": {"pack": ["space"]}},
+      {"id": "sky", "broad": true, "place": "up in the sky", "words": ["sky"], "goes": {"pack": ["space"]}},
+      {"id": "beach", "place": "at the beach", "words": ["beach", "shore"], "goes": {"play": ["quest", "catch"], "pack": ["ocean"], "catch": ["ocean/shell"], "dodge": ["more/crab"], "hero": ["ocean/turtle"]}}
+    ]}
+    """
+
     private static let json = """
     {"limits": {"pictures": 10, "pieces": 12, "goodies": 4, "hazards": 2, "friends": 3, "places": 4, "cutouts": true},
     "plays": [

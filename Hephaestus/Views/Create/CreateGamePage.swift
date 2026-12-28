@@ -43,7 +43,7 @@ struct CreateRecommendedGame: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
-                Text(draft.isChanged ? "Your game" : "Recommended for you")
+                Text(draft.isLucky ? "Feeling lucky" : draft.isChanged ? "Your game" : "Recommended for you")
                     .font(.headline)
                     .foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
@@ -60,6 +60,13 @@ struct CreateRecommendedGame: View {
                 }
             }
             CreateGamePreview(game: game, title: title)
+            if draft.hasOwnThings, let pitch = game.pitch {
+                Text(pitch)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("create.pitch")
+            }
             Text(game.recommendation.reason)
                 .font(.subheadline)
                 .foregroundStyle(ArcadePulseTheme.textSecondary)
@@ -85,7 +92,7 @@ struct CreateRecommendedGame: View {
     private var title: String {
         let typed = CreateContentPolicy.cleaned(draft.story.title)
         if !typed.isEmpty { return typed }
-        return game.usualTitle ?? [game.play?.name, game.members(.place).isEmpty ? game.pack?.name : nil]
+        return game.usualTitle ?? game.suggestedTitle ?? [game.play?.name, game.members(.place).isEmpty ? game.pack?.name : nil]
             .compactMap { $0 }.joined(separator: " • ")
     }
 
@@ -99,14 +106,15 @@ struct CreateRecommendedGame: View {
 
     private var moreRows: [Row] {
         let typed = CreateContentPolicy.cleaned(draft.story.title)
+        let hasStory = CreateContentPolicy.hasStory(draft.story, hasPictures: !draft.pictures.isEmpty)
         return [question("trail", "Places"), question("meet", "Friends"), question("length", "Length"),
                 question("surprise", "Surprise"), question("progress", "Progress")].compactMap { $0 } + [
             Row(id: "title", title: "Name", icon: "textformat",
-                value: typed.isEmpty ? "We'll name it" : typed, sheet: .title, isChanged: !typed.isEmpty),
+                value: typed.isEmpty ? game.suggestedTitle ?? "We'll name it" : typed, sheet: .title, isChanged: !typed.isEmpty),
             Row(id: "story", title: "Your story", icon: "text.book.closed",
-                value: CreateContentPolicy.storySummary(draft.story, hasPictures: !draft.pictures.isEmpty),
-                sheet: .story,
-                isChanged: CreateContentPolicy.hasStory(draft.story, hasPictures: !draft.pictures.isEmpty)),
+                value: hasStory || game.told.isEmpty
+                    ? CreateContentPolicy.storySummary(draft.story, hasPictures: !draft.pictures.isEmpty) : game.told[0],
+                sheet: .story, isChanged: hasStory),
         ]
     }
 
@@ -282,7 +290,7 @@ struct CreateGamePreview: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 212 * k)
-        .background { scene }
+        .background { CreateGameScene(game: game) }
         .overlay(alignment: .topLeading) {
             Text(title)
                 .font(.subheadline.weight(.bold))
@@ -311,18 +319,6 @@ struct CreateGamePreview: View {
         }
     }
 
-    @ViewBuilder
-    private var scene: some View {
-        if case .picture(_, let image, _, _, _)? = game.members(.place).first {
-            Color.clear
-                .overlay { Image(uiImage: image).resizable().scaledToFill() }
-                .overlay { Color.black.opacity(0.12) }
-                .clipped()
-        } else {
-            TemplateScene(pack: game.pack, style: game.style, sink: 0.09)
-        }
-    }
-
     private func pieces(_ members: [CreateCastMember], _ size: CGFloat, at spots: [(CGFloat, CGFloat)],
                         _ k: CGFloat) -> some View {
         ForEach(Array(zip(members, spots).enumerated()), id: \.offset) { _, placed in
@@ -347,28 +343,30 @@ struct CreateQuestionSheet: View {
         VStack(alignment: .leading, spacing: 20) {
             switch id {
             case "play":
+                let ways = game.sorted("play", catalog.plays.map(\.id), keeping: [game.play?.id ?? ""])
                 TemplateQuestion(prompt) {
-                    LazyVGrid(columns: columns(150), spacing: 10) {
-                        ForEach(catalog.plays) { way in
-                            TemplatePlayCard(play: way, isOn: way.id == game.play?.id) { onPick(way.id) }
+                    CreateFittingGrid(fitting: ways.fitting, others: ways.others, columns: columns(150)) { id in
+                        if let way = catalog.play(id) {
+                            TemplatePlayCard(play: way, summary: game.pitch(playing: way), isOn: way.id == game.play?.id) { onPick(way.id) }
                         }
                     }
                 }
             case "pack":
                 if !game.pictures.isEmpty { placeQuestion }
+                let worlds = game.sorted("pack", catalog.packs.map(\.id), keeping: [game.pack?.id ?? ""])
                 TemplateQuestion(prompt, detail: game.members(.place).isEmpty ? nil : "Used where your photos aren't.") {
-                    LazyVGrid(columns: columns(100), spacing: 10) {
-                        ForEach(catalog.packs) { world in
-                            TemplateWorldCard(pack: world, style: game.style, isOn: world.id == game.pack?.id) {
-                                onPick(world.id)
-                            }
+                    CreateFittingGrid(fitting: worlds.fitting, others: worlds.others, columns: columns(100)) { id in
+                        if let world = catalog.pack(id) {
+                            TemplateWorldCard(pack: world, style: game.style, hero: game.pictures.isEmpty ? nil : game.members(.hero).first,
+                                              isOn: world.id == game.pack?.id) { onPick(world.id) }
                         }
                     }
                 }
             case "style":
+                let looks = catalog.styles(for: game.play)
                 TemplateQuestion(prompt) {
-                    LazyVGrid(columns: columns(140), spacing: 10) {
-                        ForEach(catalog.styles(for: game.play)) { look in
+                    CreateFittingGrid(fitting: game.sorted("style", looks.map(\.id)).fitting, others: [], columns: columns(140)) { id in
+                        if let look = looks.first(where: { $0.id == id }) {
                             TemplateLookCard(look: look, pack: game.pack, hero: game.members(.hero).first,
                                              isOn: look.id == game.style?.id) { onPick(look.id) }
                         }
@@ -383,7 +381,7 @@ struct CreateQuestionSheet: View {
                             TemplateOptionRow(
                                 question: question, choices: catalog.choices(question, for: game.play),
                                 shown: game.selection.shown(question, play: game.play, pack: game.pack, in: catalog).first,
-                                onPick: onPick)
+                                summary: { game.summary(of: $0) }, onPick: onPick)
                         }
                     }
                 }
@@ -417,13 +415,15 @@ struct CreateQuestionSheet: View {
                 pictureGrid(role)
             }
         }
+        // The world's own cast comes first, unless their pictures say more.
+        let ids = game.sorted(question.id, ownFirst(choices, question.id).map(\.id), keeping: first)
         TemplateQuestion(
-            game.pictures.isEmpty ? prompt : "Or something ready-made",
+            game.pictures.isEmpty ? prompt : ids.others.isEmpty ? "Or something ready-made" : "Or something that goes with your photos",
             detail: (question.max ?? 1) > 1 && (game.pictures.isEmpty || question.id != "catch")
                 ? "Pick up to \(question.max ?? 1)." : nil
         ) {
-            LazyVGrid(columns: columns(92), spacing: 10) {
-                ForEach(ownFirst(choices, question.id)) { choice in
+            CreateFittingGrid(fitting: ids.fitting, others: ids.others, columns: columns(92)) { id in
+                if let choice = choices.first(where: { $0.id == id }) {
                     TemplateCastCard(choice: choice, style: game.style, isOn: first.contains(choice.id),
                                      id: "create.\(question.id).\(choice.id)") { onPick(choice.id) }
                 }

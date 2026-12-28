@@ -41,6 +41,8 @@ final class CreateContentSmokeTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         keepCreateShot("create-content-1-page", app)
 
+        try seeIdeasAndFeelLucky(app, preview: preview)
+
         // Name the cat.
         app.tapCreate("create.picture.1")
         let caption = app.textFields["create.picture.caption"].firstMatch
@@ -77,6 +79,46 @@ final class CreateContentSmokeTests: XCTestCase {
         agree.tap()
         app.playNewCreateGame(shot: "create-content-7-game", in: self)
         try postWithAComic(app)
+    }
+
+    /// The ideas name what is in the pictures, a tap on one makes it the
+    /// game, and Feel lucky brings another one every time.
+    @MainActor
+    private func seeIdeasAndFeelLucky(_ app: XCUIApplication, preview: XCUIElement) throws {
+        let recommended = preview.label
+        for number in 1...3 {
+            let idea = app.buttons["create.idea.\(number)"].firstMatch
+            XCTAssertTrue(idea.waitForExistence(timeout: 5), "There should be three ideas.")
+            XCTAssertTrue(idea.label.lowercased().contains("cat"), idea.label)
+        }
+        XCTAssertTrue(app.buttons["create.idea.1"].firstMatch.isSelected, "The first idea is the recommended game.")
+        app.tapCreate("create.idea.2")
+        XCTAssertTrue(app.buttons["create.idea.2"].firstMatch.isSelected)
+        var last = preview.label
+        XCTAssertNotEqual(last, recommended)
+        keepCreateShot("create-content-11-second-idea", app)
+        for tap in 1...3 {
+            app.tapCreate("create.lucky")
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", last), object: preview)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed, "Tap \(tap) should bring another game.")
+            last = preview.label
+            XCTAssertTrue(last.contains("You are the cat"), "The pictures stay: \(last)")
+            XCTAssertEqual(app.staticTexts["create.media.count"].firstMatch.label, "7 of 10")
+            Thread.sleep(forTimeInterval: 1.5)
+            keepCreateShot("create-content-12-lucky-\(tap)", app)
+        }
+        // What goes with the pictures comes first, and the rest is a tap away.
+        app.tapCreate("create.row.pack")
+        XCTAssertTrue(app.buttons["create.sheet.done"].firstMatch.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1.5)
+        keepCreateShot("create-content-13-worlds", app)
+        app.closeCreateSheet()
+        app.tapCreate("create.row.play")
+        XCTAssertTrue(app.buttons["create.sheet.done"].firstMatch.waitForExistence(timeout: 5))
+        keepCreateShot("create-content-14-ways-to-play", app)
+        app.closeCreateSheet()
+        app.tapCreate("create.reset")
+        XCTAssertEqual(preview.label, recommended)
     }
 
     /// Posting it: the pictures stay private unless the creator turns the
@@ -302,6 +344,12 @@ extension XCUIApplication {
         tapCreate("create.row.\(question)")
         let names = ["pack": "world", "style": "look"]
         let choice = buttons["create.\(names[question] ?? question).\(answer)"].firstMatch
+        // What goes less well with the creator's pictures waits behind a button.
+        if !choice.waitForExistence(timeout: 2) {
+            let others = buttons["create.sheet.others"].firstMatch
+            for _ in 0..<4 where others.exists && !others.isHittable { swipeUp() }
+            if others.exists { others.tap() }
+        }
         XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(answer) should be offered for \(question).")
         if let shot, let test {
             Thread.sleep(forTimeInterval: 2)

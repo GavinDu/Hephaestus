@@ -8,6 +8,13 @@ struct CreateDraft {
     var story = CreateStoryDraft()
     /// Only the answers the creator picked themselves.
     private(set) var own = TemplateSelection()
+    /// The suggested set they tapped, or the last lucky one; nil is the
+    /// recommended game. Their own answers, words and pictures come on top.
+    private(set) var preset: CreatePreset?
+    /// How often Feel lucky was tapped since the last suggestion, and what
+    /// makes one creator's luck differ from another's.
+    private(set) var luck = 0
+    var seed = UInt64.random(in: .min ... .max)
 
     /// The questions about who or what is in the game, and the role a
     /// picture has instead.
@@ -15,19 +22,84 @@ struct CreateDraft {
         "hero": .hero, "catch": .goodie, "dodge": .hazard, "meet": .friend, "trail": .place,
     ]
 
+    private var pieces: [CreateRecommender.Piece] { pictures.map { CreateRecommender.Piece($0) } }
+
     func recommendation(in catalog: TemplateCatalog) -> CreateRecommendation {
-        CreateRecommender.recommend(pieces: pictures.map { CreateRecommender.Piece($0) }, idea: idea,
-                                    own: own, catalog: catalog)
+        CreateRecommender.recommend(pieces: pieces, idea: idea, own: own, catalog: catalog, preset: hasOwnThings ? preset : nil)
     }
 
-    func game(in catalog: TemplateCatalog) -> CreateGame {
-        CreateGame(catalog: catalog, pictures: pictures, hasIdea: !typedIdea.isEmpty,
-                   recommendation: recommendation(in: catalog))
+    func game(in catalog: TemplateCatalog) -> CreateGame { game(in: catalog, preset: hasOwnThings ? preset : nil) }
+
+    private func game(in catalog: TemplateCatalog, preset: CreatePreset?) -> CreateGame {
+        let fit = CreateFit(pieces: pieces, idea: idea, catalog: catalog)
+        return CreateGame(
+            catalog: catalog, pictures: pictures, hasIdea: !typedIdea.isEmpty,
+            recommendation: CreateRecommender.recommend(
+                pieces: pieces, idea: idea, own: own, catalog: catalog, preset: preset, fit: fit),
+            fit: fit, words: preset?.words ?? 0, idea: idea)
+    }
+
+    // MARK: Suggestions
+
+    /// Something of the creator's to suggest from.
+    var hasOwnThings: Bool { !pictures.isEmpty || !typedIdea.isEmpty }
+
+    /// Whole games that fit what they added, the recommended one first. A
+    /// backend that doesn't say what goes with what has none.
+    func suggestions(in catalog: TemplateCatalog) -> [CreateSuggestion] {
+        guard hasOwnThings, catalog.subjects?.isEmpty == false else { return [] }
+        let ideas = CreatePresets.ideas(pieces: pieces, idea: idea, own: own, catalog: catalog)
+        var out: [CreateSuggestion] = []
+        for (i, preset) in ideas.enumerated() {
+            let game = game(in: catalog, preset: i == 0 ? nil : preset)
+            guard !out.contains(where: { $0.game.selection == game.selection && $0.game.recommendation.roles == game.recommendation.roles }) else { continue }
+            out.append(CreateSuggestion(id: i, preset: i == 0 ? nil : preset, game: game))
+        }
+        return out
+    }
+
+    mutating func choose(_ suggestion: CreateSuggestion) {
+        preset = suggestion.preset
+        luck = 0
+    }
+
+    /// Once nothing of theirs is left, neither is what was suggested from it.
+    mutating func forgetSuggestion() {
+        preset = nil
+        luck = 0
+    }
+
+    var isLucky: Bool { luck > 0 && hasOwnThings }
+
+    /// Another whole set of ready-made answers that fits, never the one on
+    /// the page. Whatever the creator chose, wrote or added stays.
+    @discardableResult
+    mutating func feelLucky(in catalog: TemplateCatalog) -> Bool {
+        let now = game(in: catalog), shown = suggestions(in: catalog).map(\.game.selection)
+        var spare: CreatePreset?
+        for _ in 0..<8 {
+            guard let next = CreatePresets.lucky(taps: luck + 1, seed: seed, pieces: pieces, idea: idea, own: own, catalog: catalog) else { break }
+            luck += 1
+            let game = game(in: catalog, preset: next)
+            guard own.playID == nil ? game.play != now.play : game.selection != now.selection else { continue }
+            // The suggested games are on the page already.
+            if !shown.contains(where: { $0.playID == game.selection.playID && $0.packID == game.selection.packID && $0.styleID == game.selection.styleID }) {
+                preset = next
+                return true
+            }
+            spare = spare ?? next
+        }
+        guard let spare else {
+            if preset == nil { luck = 0 }
+            return false
+        }
+        preset = spare
+        return true
     }
 
     // MARK: Changing the recommendation
 
-    var isChanged: Bool { own != TemplateSelection() || pictures.contains { $0.role != nil } }
+    var isChanged: Bool { own != TemplateSelection() || pictures.contains { $0.role != nil } || hasOwnThings && preset != nil }
 
     func isChanged(_ question: String) -> Bool {
         own.isAnswered(question) ||
@@ -36,6 +108,8 @@ struct CreateDraft {
 
     mutating func useRecommendation() {
         own = TemplateSelection()
+        preset = nil
+        luck = 0
         for i in pictures.indices { pictures[i].role = nil }
     }
 
@@ -112,16 +186,28 @@ struct CreateDraft {
     func request(in catalog: TemplateCatalog?) -> Request? {
         guard canMake(hasCatalog: catalog != nil) else { return nil }
         let game = catalog.map { self.game(in: $0) }
+        // The name on the page is the one that is sent.
+        let typed = CreateContentPolicy.cleaned(story.title)
+        let title = CreateContentPolicy.bounded(typed.isEmpty ? game?.suggestedTitle ?? "" : typed, max: CreateContentPolicy.maxTitle)
+        var story = story
+        story.title = title
         let usesKit = CreateContentPolicy.usesKit(pictures: pictures, draft: story)
         let content = usesKit ? CreateContentPolicy.kit(
             pictures: pictures, roles: game?.recommendation.roles ?? [:], draft: story,
             hero: game?.members(.hero).first?.name ?? (typedIdea.isEmpty ? "a little hero" : typedIdea),
             keepsCutouts: catalog?.allowed.cutouts ?? false) : nil
-        let title = CreateContentPolicy.bounded(CreateContentPolicy.cleaned(story.title), max: CreateContentPolicy.maxTitle)
         return Request(
             content: content, intent: typedIdea, style: game?.style?.id,
             template: game?.template(title: usesKit || title.isEmpty ? nil : title))
     }
+}
+
+/// One whole game to choose, shown as it would be made.
+struct CreateSuggestion: Identifiable {
+    let id: Int
+    /// Nil for the recommended one.
+    let preset: CreatePreset?
+    let game: CreateGame
 }
 
 /// Who or what plays a part: one of the creator's pictures, or ready-made.
@@ -156,6 +242,10 @@ struct CreateGame {
     let pictures: [CreatePicture]
     let hasIdea: Bool
     let recommendation: CreateRecommendation
+    let fit: CreateFit
+    /// Which of the names for its way to play it uses.
+    var words = 0
+    var idea = ""
 
     var selection: TemplateSelection { recommendation.selection }
     var play: TemplateCatalog.Play? { selection.readyMadePlay(in: catalog) }
@@ -204,6 +294,152 @@ struct CreateGame {
     var usualTitle: String? {
         guard pictures.isEmpty, !hasIdea, !selection.isRecast(play: play, pack: pack, in: catalog) else { return nil }
         return play.flatMap { pack?.titles[$0.id] }
+    }
+
+    // MARK: In words
+
+    /// Who plays, in a sentence and in a title. Somebody in a picture that
+    /// the creator didn't name stays "our hero".
+    private var heroWords: (spoken: String, title: String?) {
+        guard let hero = members(.hero).first else { return ("our hero", nil) }
+        switch hero {
+        case .art(let item): return ("the \(item.name)", CreateWording.titled(item.name))
+        case .picture(let id, _, _, _, _):
+            guard let picture = pictures.first(where: { $0.id == id }) else { return ("our hero", nil) }
+            let own = CreateWording.name(in: picture.caption)
+            if !own.isEmpty { return (own.first?.isUppercase == true ? own : "the \(own)", CreateWording.titled(own)) }
+            guard let plain = picture.signals.plainName else { return ("our hero", nil) }
+            return ("the \(plain)", CreateWording.titled(plain))
+        }
+    }
+
+    /// What is collected or avoided: "the ball", "fish and yarn balls". And
+    /// what the first of them is called: one, and more than one.
+    private func things(_ role: CreateContentRole) -> (spoken: String, one: String, many: String)? {
+        let all = members(role)
+        guard !all.isEmpty else { return nil }
+        let choices = catalog.question(role == .goodie ? "catch" : "dodge")?.choices ?? []
+        let unnamed = role == .goodie ? (one: "treasure", many: "treasures") : (one: "trouble", many: "trouble")
+        let named: [(spoken: String, one: String, many: String)] = all.map { member in
+            switch member {
+            case .art(let item):
+                let many = choices.first { $0.art == item.art }?.many ?? CreateWording.several(item.name)
+                return (many, item.name, many)
+            case .picture(let id, _, _, _, _):
+                let picture = pictures.first { $0.id == id }
+                let own = CreateWording.name(in: picture?.caption ?? "")
+                // Bouncy is one of a kind, and a ball falls more than once.
+                if own.first?.isUppercase == true { return (own, own, own) }
+                let plain = own.isEmpty ? picture?.signals.plainName ?? "" : own
+                return plain.isEmpty ? ("your picture", unnamed.one, unnamed.many) : ("the \(plain)", plain, CreateWording.several(plain))
+            }
+        }
+        var spoken: [String] = []
+        for thing in named where !spoken.contains(thing.spoken) { spoken.append(thing.spoken) }
+        if spoken.count > 2 { spoken = Array(spoken.prefix(2)) + ["more"] }
+        return (CreateRecommender.list(spoken), named[0].one, named[0].many)
+    }
+
+    /// "in the garden", or where their photo was taken when that is plain.
+    private var placeWords: String {
+        let photos = members(.place).compactMap { UUID(uuidString: $0.id) }
+        guard let first = photos.first else { return pack?.place ?? "" }
+        return fit.found.first { $0.piece == first && $0.subject.place != nil }?.subject.place ?? ""
+    }
+
+    private var slots: [String: String?] {
+        let hero = heroWords
+        // What only their idea names is drawn from it, and not known here.
+        let goodies = things(.goodie) ?? (isFromIdea("catch") ? ("treasures", "treasure", "treasures") : nil)
+        let hazards = things(.hazard) ?? (isFromIdea("dodge") ? ("trouble", "trouble", "trouble") : nil)
+        return ["hero": hero.spoken, "catch": goodies?.spoken, "dodge": hazards?.spoken, "place": placeWords,
+                "Hero": hero.title, "Thing": goodies.map { CreateWording.titled($0.one) },
+                "Catch": goodies.map { CreateWording.titled($0.many) }, "Dodge": hazards.map { CreateWording.titled($0.many) },
+                "Place": placeWords.isEmpty ? nil : CreateWording.titled(placeWords)]
+    }
+
+    /// What happens in it, in a sentence with their own cast.
+    var pitch: String? { play?.pitch.flatMap { CreateWording.fill($0, with: slots) } }
+
+    /// What it would be called, once there is something of theirs in it.
+    var suggestedTitle: String? {
+        guard !pictures.isEmpty || hasIdea, let titles = play?.titles, !titles.isEmpty else { return nil }
+        let slots = slots
+        return (0..<titles.count).lazy
+            .compactMap { CreateWording.fill(titles[($0 + words) % titles.count], with: slots) }
+            .first { $0.unicodeScalars.count <= CreateContentPolicy.maxTitle }
+    }
+
+    /// What the world says when they write no story. An adventure's places
+    /// have words of their own.
+    var told: [String] {
+        guard !pictures.isEmpty, let told = pack?.told, let play, !catalog.asks("trail", for: play) else { return [] }
+        let hero = heroWords
+        let who = hero.title == nil ? "our hero" : hero.title
+        let opening = members(.goodie).isEmpty ? told.dodge : told.open
+        return [opening, told.near].compactMap {
+            CreateWording.fill($0, with: ["hero": who, "goodies": things(.goodie)?.many, "hazards": things(.hazard)?.many])
+        }
+    }
+
+    /// Who and what an example about their own story is about.
+    var example: (hero: String, likes: String, avoids: String)? {
+        guard !pictures.isEmpty else { return nil }
+        let hero = heroWords.spoken
+        return (hero.prefix(1).uppercased() + hero.dropFirst(), things(.goodie)?.spoken ?? "surprises", things(.hazard)?.spoken ?? "the dark")
+    }
+
+    /// An answer's line, around their own hero where it has one.
+    func summary(of choice: TemplateCatalog.Choice) -> String? {
+        guard !pictures.isEmpty, let own = choice.own else { return choice.summary }
+        return CreateWording.fill(own, with: slots) ?? choice.summary
+    }
+
+    /// What another way to play would make of them.
+    func pitch(playing other: TemplateCatalog.Play) -> String {
+        guard !pictures.isEmpty || hasIdea, let line = other.pitch else { return other.summary }
+        var selection = selection
+        selection.pickPlay(other.id, in: catalog)
+        // What an answer goes without is filled from the world.
+        let game = CreateGame(catalog: catalog, pictures: pictures, hasIdea: hasIdea,
+                              recommendation: CreateRecommender.recommend(
+                                pieces: pictures.map { CreateRecommender.Piece($0) }, idea: idea, own: selection.only(["play", "pack"]),
+                                catalog: catalog, preset: nil, fit: fit),
+                              fit: fit)
+        return CreateWording.fill(line, with: game.slots) ?? other.summary
+    }
+
+    // MARK: Which answers fit
+
+    /// The answers to a question, the ones that go with what the creator
+    /// added first and the rest apart. All of them are in `fitting` when
+    /// nothing speaks for any.
+    func sorted(_ question: String, _ ids: [String], keeping shown: [String] = []) -> (fitting: [String], others: [String]) {
+        guard !fit.found.isEmpty else { return (ids, []) }
+        let words = CreateWords.set(in: idea), pieces = pictures.map { CreateRecommender.Piece($0) }
+        func score(_ id: String) -> Double {
+            let own = fit.score(question, id)
+            switch question {
+            case "play": return own + (CreateRecommender.playMatch(id, pieces: pieces, idea: words, catalog: catalog)?.score ?? 0)
+            case "pack": return own + (CreateRecommender.worldMatch(id, pieces: pieces, idea: words, catalog: catalog)?.score ?? 0)
+            default: return own
+            }
+        }
+        let scored = CreateFit.bestFirst(ids, score: score)
+        switch question {
+        case "play":
+            // Every way to play goes with anything, unless something they
+            // added would have nothing to do in it.
+            func isRoomy(_ id: String) -> Bool {
+                catalog.play(id).map { CreatePresets.keepsEverything($0, pieces: pieces, idea: idea, fit: fit, catalog: catalog) } ?? false
+            }
+            let all = scored.map(\.id)
+            return (all.filter { isRoomy($0) || shown.contains($0) }, all.filter { !isRoomy($0) && !shown.contains($0) })
+        case "style": return (scored.map(\.id), [])
+        default:
+            let fitting = scored.filter { $0.score > 0 || shown.contains($0.id) }.map(\.id)
+            return fitting.isEmpty ? (ids, []) : (fitting, scored.map(\.id).filter { !fitting.contains($0) })
+        }
     }
 
     /// The answers as they are sent. A part that pictures have is left out.
