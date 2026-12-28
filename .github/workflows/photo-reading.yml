@@ -5,17 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
-  intel-create-gallery:
-    runs-on: macos-26-intel
+  player-smoke:
+    runs-on: macos-latest
     # A bounded budget with time kept for evidence export after the single
     # strict XCTest attempt (#898). The iPhone runs every UI test, and 47 of
     # them no longer fit in 35 minutes once a few fail and wait.
-    timeout-minutes: 100
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Prepare iPhone smoke simulator
         id: smoke_device
-        timeout-minutes: 14
+        timeout-minutes: 7
         run: |
           UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
           if [ -z "$UDID" ]; then
@@ -43,14 +43,14 @@ jobs:
           cache: true
           cache-dependency-path: tools/fake-backend/generator.ref
       - name: Start the local fake backend
-        timeout-minutes: 15
+        timeout-minutes: 8
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
         # CI never depends on the live Replit deployment.
         run: tools/fake-backend/run.sh --simulator "${{ steps.smoke_device.outputs.udid }}"
       - name: Run player smoke test
-        timeout-minutes: 85
+        timeout-minutes: 50
         env:
           UDID: ${{ steps.smoke_device.outputs.udid }}
         run: |
@@ -62,7 +62,7 @@ jobs:
           # Signed for the simulator (Xcode's default, no account needed):
           # an unsigned app has no Keychain, and the sign-in test needs it.
           set -o pipefail
-          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/HomeFeedSmokeTests -only-testing:HephaestusUITests/ActivityInboxSmokeTests -only-testing:HephaestusUITests/CreateContentSmokeTests -only-testing:HephaestusUITests/CreateGuidedSmokeTests -only-testing:HephaestusUITests/AccessCodeSignInSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/PlayerSmokeTests -only-testing:HephaestusUITests/HomeFeedSmokeTests -only-testing:HephaestusUITests/ActivityInboxSmokeTests -only-testing:HephaestusUITests/CreateContentSmokeTests -only-testing:HephaestusUITests/CreateGuidedSmokeTests -only-testing:HephaestusUITests/AccessCodeSignInSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
       # Phase 2b producer: turn the smoke run into a test-feedback.json
       # artifact for the AI coding feedback loop. Advisory only — it
       # never fails this job (the script exits 0 even when it cannot
@@ -112,124 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: intel-create
-          path: |
-            /tmp/smoke.log
-            /tmp/smoke.xcresult
-            /tmp/iphone-smoke-screenshots
-            /tmp/iphone-smoke-review
-            /tmp/test-feedback.json
-          if-no-files-found: ignore
-
-
-  intel-player:
-    runs-on: macos-26-intel
-    # A bounded budget with time kept for evidence export after the single
-    # strict XCTest attempt (#898). The iPhone runs every UI test, and 47 of
-    # them no longer fit in 35 minutes once a few fail and wait.
-    timeout-minutes: 100
-    steps:
-      - uses: actions/checkout@v4
-      - name: Prepare iPhone smoke simulator
-        id: smoke_device
-        timeout-minutes: 14
-        run: |
-          UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
-          if [ -z "$UDID" ]; then
-            echo "No available iPhone simulator found on this runner"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "Smoke testing on iPhone simulator $UDID"
-          # Boot the device ourselves and wait for it, then forbid
-          # parallel-testing clones: across four runs the failure was
-          # never inside the test — xcodebuild's "Clone 1 of iPhone 17
-          # Pro" either stalled ~63s before the test started or had its
-          # runner launch denied by SpringBoard outright
-          # (FBSOpenApplicationServiceErrorDomain). Running on the
-          # booted device itself removes the clone from the path.
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-      - name: Set up Go for the fake backend
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.25.x"
-          # Cache the generator's modules and build keyed on the pinned
-          # commit, so the fake backend starts in seconds after the first run.
-          cache: true
-          cache-dependency-path: tools/fake-backend/generator.ref
-      - name: Start the local fake backend
-        timeout-minutes: 15
-        # Fake creators, games, likes and comments on https://localhost:8443,
-        # built from the pinned generator commit in tools/fake-backend.
-        # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
-        # CI never depends on the live Replit deployment.
-        run: tools/fake-backend/run.sh --simulator "${{ steps.smoke_device.outputs.udid }}"
-      - name: Run player smoke test
-        timeout-minutes: 85
-        env:
-          UDID: ${{ steps.smoke_device.outputs.udid }}
-        run: |
-          # Single attempt, deliberately: the earlier manual retry ran
-          # xcodebuild back-to-back against the same destination and the
-          # second run's simulator clone was denied launch by
-          # SpringBoard in two consecutive runs — the retry produced
-          # noise, not signal.
-          # Signed for the simulator (Xcode's default, no account needed):
-          # an unsigned app has no Keychain, and the sign-in test needs it.
-          set -o pipefail
-          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/PlayerSmokeTests -parallel-testing-enabled NO -resultBundlePath /tmp/smoke.xcresult 2>&1 | tee /tmp/smoke.log || { grep -E "error:" /tmp/smoke.log | sort -u | head -20 | while read -r l; do echo "::error title=xcodebuild-smoke::$l"; done; exit 1; }
-      # Phase 2b producer: turn the smoke run into a test-feedback.json
-      # artifact for the AI coding feedback loop. Advisory only — it
-      # never fails this job (the script exits 0 even when it cannot
-      # parse the log, emitting a skip case instead), and the smoke
-      # test's own verdict remains the gate.
-      - name: Show fake backend logs after a failure
-        if: failure()
-        run: |
-          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/sign-in-server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
-      - name: Build test-feedback artifact
-        if: always()
-        run: |
-          python3 tools/test-feedback/xcresult-to-feedback.py \
-            --log /tmp/smoke.log --out /tmp/test-feedback.json \
-            --run-id "smoke-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --commit "${{ github.sha }}" --layer 1 --prefix player-smoke || true
-      # Export native screenshots to a reviewable artifact directory rather
-      # than burying them inside the binary .xcresult. Always run, including
-      # on UI test failure, so the failed frame remains available for triage.
-      - name: Export iPhone smoke screenshot evidence
-        if: always()
-        shell: bash
-        run: |
-          if [[ -d "/tmp/smoke.xcresult" ]]; then
-            xcrun xcresulttool export attachments \
-              --path "/tmp/smoke.xcresult" \
-              --output-path "/tmp/iphone-smoke-screenshots"
-          else
-            echo "No .xcresult from this run; consult the preceding test failure log."
-          fi
-      # Small copies of the Discover and Create screenshots in the log, readable
-      # without downloading the artifact. Advisory only.
-      - name: Print Discover and Create review screenshots
-        if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/iphone-smoke-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --prefix sign-in- --limit 70 --max-px 900
-      # A raw app-window PNG may carry an EXIF orientation that makes its
-      # stored width/height misleading. Validate the original full-screen
-      # landscape attachments with the same byte-preserving verifier used
-      # for the iPad; never silently rotate, crop, or approve media.
-      - name: Validate native iPhone screenshot orientation and review evidence
-        if: always() && hashFiles('tools/test-feedback/verify-ui-screenshot-evidence.py') != ''
-        run: |
-          python3 tools/test-feedback/verify-ui-screenshot-evidence.py \
-            --input /tmp/iphone-smoke-screenshots \
-            --out /tmp/iphone-smoke-review
-      - name: Upload smoke artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: intel-player
+          name: player-smoke
           path: |
             /tmp/smoke.log
             /tmp/smoke.xcresult
