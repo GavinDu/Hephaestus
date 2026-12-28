@@ -222,6 +222,14 @@ struct CreateFromPhotosTests {
         #expect(game.pitch?.contains("ur hero") == true && game.members(.hero).first?.name == "picture 1")
     }
 
+    @Test func theReasonNamesWhatTheGameNames() throws {
+        let catalog = try catalog()
+        let game = draft(picture(["mammal", "dog", "ball"])).game(in: catalog)
+        #expect(game.recommendation.reason.contains("dog") && game.pitch?.contains("dog") == true, "\(game.recommendation.reason)")
+        let car = draft(picture(["hat", "automobile"])).game(in: catalog)
+        #expect(car.recommendation.reason.contains(car.members(.hero).first?.name ?? "?"), "\(car.recommendation.reason)")
+    }
+
     @Test func nobodyEatsADrawing() throws {
         // The way to play where the hero eats what it finds.
         var catalog = try catalog()

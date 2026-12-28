@@ -94,6 +94,13 @@ struct CreateFit {
             out.removeAll { $0.subject.id == "clothes" }
             out = out.filter { $0.subject.id != "person" } + out.filter { $0.subject.id == "person" }
         }
+        // "Rodent" comes before "squirrel", and the game calls it a squirrel.
+        if names.inText(piece.caption).isEmpty, let plain = piece.signals.plainName, let named = names.ofLabel(plain),
+           let at = out.firstIndex(where: { $0.subject.id == named.subject.id }) {
+            var it = out.remove(at: at)
+            it.word = named.word
+            out.insert(it, at: 0)
+        }
         // Whoever or whatever is in front counts, and what is behind a bit.
         if out.contains(where: { $0.subject.alive == true }) || piece.signals.hasSubject {
             out = out.filter { $0.subject.place == nil } + out.filter { $0.subject.place != nil }
