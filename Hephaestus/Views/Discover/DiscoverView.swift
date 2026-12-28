@@ -367,7 +367,8 @@ struct DiscoverView: View {
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
             .accessibilityIdentifier("home.scope")
         }
     }
@@ -421,7 +422,7 @@ struct DiscoverView: View {
                     })
                     // Narrower than a comic's page: on an iPad a whole card
                     // fits the screen, also in landscape.
-                    .frame(maxWidth: 520)
+                    .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                     .onAppear {
                         if game.id == visibleGames.last?.id { Task { await loadMore() } }
@@ -429,7 +430,6 @@ struct DiscoverView: View {
                     .task { await countAsSeen(game) }
                 }
             }
-            .padding(.top, 4)
             .padding(.bottom, 24)
             if isLoadingMore {
                 ProgressView()

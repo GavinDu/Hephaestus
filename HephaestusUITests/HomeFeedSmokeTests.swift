@@ -49,12 +49,15 @@ final class HomeFeedSmokeTests: XCTestCase {
         let game = first.identifier.replacingOccurrences(of: "home.cover.", with: "")
         func tool(_ name: String) -> XCUIElement { app.buttons["feed.post.\(name).\(game)"].firstMatch }
 
-        // Short drags: the whole card has to fit on the screen at once.
+        // Short drags that don't glide on: the whole card has to fit on the
+        // screen at once.
         let save = tool("save")
+        keep(app, "home-feed-0-signed-in")
         let window = app.windows.firstMatch
         for _ in 0..<8 where !(save.exists && save.isHittable && save.frame.maxY < window.frame.height * 0.9) {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.52)))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.52)),
+                       withVelocity: .slow, thenHoldForDuration: 0.5)
         }
         for name in ["creator", "more", "like", "comments", "share", "play", "save"] {
             let button = tool(name)
@@ -128,7 +131,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         app.scrollDiscover(to: pip)
         XCTAssertTrue(pip.label.contains("a comic by Rae Pixel, 6 panels"), pip.label)
         waitForPicture(pip)
-        XCTAssertGreaterThan(pip.frame.width, min(app.windows.firstMatch.frame.width, 520) * 0.9,
+        XCTAssertGreaterThan(pip.frame.width, min(app.windows.firstMatch.frame.width, 560) * 0.9,
                              "A cover should have the row to itself.")
         Thread.sleep(forTimeInterval: 1)
         keep(app, "home-1-next-game")
@@ -286,6 +289,10 @@ final class HomeFeedSmokeTests: XCTestCase {
         waitForPicture(pip)
         XCTAssertGreaterThanOrEqual(pip.frame.width, 280, "A cover needs room for large words.")
         keep(app, "home-9-large-gallery")
+        let tools = ["like", "comments", "share", "save"].map { app.firstElement(prefix: "feed.post.\($0).", type: .button) }
+        for (left, right) in zip(tools, tools.dropFirst()) {
+            XCTAssertLessThanOrEqual(left.frame.maxX, right.frame.minX + 1, "Large icons should not run into each other.")
+        }
         app.tapReceived(pip)
         let first = app.descendants(matching: .any)["comic.panel.1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10))

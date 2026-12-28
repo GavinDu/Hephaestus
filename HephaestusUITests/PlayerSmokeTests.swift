@@ -1570,7 +1570,7 @@ final class PlayerSmokeTests: XCTestCase {
                 XCTAssertFalse(app.tabBars.buttons["Home"].firstMatch.exists, "Home is called Discover now.")
             }
             let covers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.cover."))
-            let widest = min(window.frame.width, 520)
+            let widest = min(window.frame.width, 560)
             XCTAssertGreaterThan(covers.element(boundBy: 0).frame.width, widest * 0.9,
                                  "A game should have the row to itself.")
             let frames = covers.allElementsBoundByIndex.map(\.frame).sorted { $0.minY < $1.minY }
