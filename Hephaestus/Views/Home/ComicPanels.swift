@@ -38,10 +38,27 @@ enum ComicImageLoader {
     }
 
     static func load(_ url: URL) async -> UIImage? {
-        guard let (data, response) = try? await URLSession.shared.data(for: request(for: url)),
-              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maximumBytes,
-              let image = UIImage(data: data) else { return nil }
+        guard let image = await fetch(request(for: url)) else { return nil }
         return await image.byPreparingForDisplay() ?? image
+    }
+
+    /// A copy just large enough for a gallery cover, so a wall of moving
+    /// comics doesn't hold every original.
+    static func loadSmall(_ request: URLRequest) async -> UIImage? {
+        guard let image = await fetch(request) else { return nil }
+        let longest = max(image.size.width, image.size.height)
+        guard longest > smallSide else { return await image.byPreparingForDisplay() ?? image }
+        let scale = smallSide / longest
+        return await image.byPreparingThumbnail(
+            ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
+    }
+
+    private static let smallSide: CGFloat = 900
+
+    private static func fetch(_ request: URLRequest) async -> UIImage? {
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maximumBytes else { return nil }
+        return UIImage(data: data)
     }
 }
 
@@ -112,16 +129,26 @@ struct ComicPicture: View {
     let gameID: String
     /// A gallery cover, where art gets more air.
     var isTile = false
+    /// Room left above a game's character for a title.
+    var topRoom: CGFloat = 0
+    /// A picture that is already here, instead of loading the panel's.
+    var loaded: UIImage?
+    /// Which part stays in view when the picture is wider than its room.
+    var side: Alignment?
+    /// Lets a character of the game move in its panel.
+    var isAlive = false
     var onShown: ((Bool) -> Void)?
 
-    private var alignment: Alignment { panel.kind == .poster ? .bottom : .center }
+    private var alignment: Alignment { side ?? (panel.kind == .poster ? .bottom : .center) }
 
     var body: some View {
         ComicGround(gameID: gameID)
             // The hero of a game stands low in its scene, so a poster keeps
             // its lower part.
             .overlay(alignment: alignment) {
-                if panel.hasPicture {
+                if let loaded {
+                    placed(Image(uiImage: loaded))
+                } else if panel.hasPicture {
                     ComicRemoteImage(url: panel.imageURL, alignment: alignment, onShown: onShown) { image in
                         if let image { placed(image) }
                     }
@@ -134,7 +161,10 @@ struct ComicPicture: View {
     private func placed(_ image: Image) -> some View {
         switch panel.kind {
         case .art:
-            image.resizable().scaledToFit().padding(isTile ? 22 : 14)
+            image.resizable().scaledToFit()
+                .comicSpriteLife(isAlive)
+                .padding(isTile ? 22 : 14)
+                .padding(.top, max(topRoom - 22, 0))
         default:
             image.resizable().scaledToFill()
         }
@@ -154,6 +184,7 @@ struct ComicTitlePlate: View {
             .font(font)
             .foregroundStyle(ComicStyle.ink)
             .lineLimit(lineLimit)
+            .minimumScaleFactor(lineLimit == 1 ? 0.7 : 1)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -204,31 +235,52 @@ struct ComicWords: View {
     let text: String
     let writer: GameComic.Panel.Writer?
     let isSpeech: Bool
+    /// Small print, for a gallery cover that is playing.
+    var isCompact = false
 
     var body: some View {
         if isSpeech {
             words(alignment: .center)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, isCompact ? 9 : 14)
+                .padding(.vertical, isCompact ? 6 : 10)
                 .padding(.top, ComicBubbleShape.tail)
                 .background(ComicBubbleShape().fill(ComicStyle.caption(writer)))
                 .overlay(ComicBubbleShape().stroke(ComicStyle.ink, lineWidth: 2))
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+                .padding(.horizontal, isCompact ? 5 : 8)
+                .padding(.bottom, isCompact ? 6 : 8)
                 .background(ComicStyle.paper.padding(.top, ComicBubbleShape.tail))
                 .padding(.top, -ComicBubbleShape.tail)
         } else {
             words(alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.horizontal, isCompact ? 8 : 12)
+                .padding(.vertical, isCompact ? 6 : 9)
                 .background(ComicStyle.caption(writer))
         }
     }
 
+    @ViewBuilder
     private func words(alignment: HorizontalAlignment) -> some View {
+        if isCompact {
+            // The sparkle stands for the story helper; the comic's own page
+            // says it in words.
+            (writer == .helper
+                ? Text("\(Image(systemName: "sparkles")) ").foregroundStyle(ComicStyle.helperInk) + Text(text)
+                : Text(text))
+                .font(.system(.caption, design: .rounded).weight(.semibold))
+                .foregroundStyle(ComicStyle.ink)
+                .lineLimit(7)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        } else {
+            fullWords(alignment: alignment)
+        }
+    }
+
+    private func fullWords(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 3) {
             if writer == .helper {
                 Label("Story helper", systemImage: "sparkles")

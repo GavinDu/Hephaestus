@@ -239,8 +239,9 @@ struct HomeFeedView: View {
                 .accessibilityIdentifier("home.empty")
         } else {
             LazyVGrid(columns: columns, alignment: .center, spacing: 22) {
-                ForEach(visibleGames) { game in
-                    ComicCoverTile(game: game, likeCount: likeCount(game)) {
+                ForEach(Array(visibleGames.enumerated()), id: \.element.id) { position, game in
+                    ComicCoverTile(game: game, likeCount: likeCount(game),
+                                   position: position, isWatched: isGalleryWatched) {
                         openedGame = game
                         openComicID = game.id
                     }
@@ -257,6 +258,12 @@ struct HomeFeedView: View {
                     .frame(maxWidth: .infinity, minHeight: 60)
             }
         }
+    }
+
+    /// Covers play only while nothing stands in front of them.
+    private var isGalleryWatched: Bool {
+        scenePhase == .active && openComicID == nil && playerRequest == nil && commentsGame == nil
+            && reportingGame == nil && creatorRequest == nil && editingComic == nil && !showsActivity
     }
 
     /// Two covers side by side on iPhone, more on iPad, and one at the

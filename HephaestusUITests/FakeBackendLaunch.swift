@@ -19,8 +19,11 @@ extension XCUIApplication {
     /// which asks for an access code, so by default they ask for the shipping
     /// Sign in with Apple screen instead. `.accessCode` is what a test build
     /// shows on a phone, and uses the practice server with real sessions.
+    ///
+    /// The gallery's covers play their comics without end, and the test
+    /// runner waits for a screen that holds still, so by default they do.
     static func hephaestus(startOnHome: Bool = false, signedInAs fakeUser: String? = nil,
-                           signIn: ProfileSignIn = .apple) -> XCUIApplication {
+                           signIn: ProfileSignIn = .apple, movingComics: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         SimulatorTouchRecord.attach(to: app)
         if signIn == .apple {
@@ -32,6 +35,9 @@ extension XCUIApplication {
         } else if let url = ProcessInfo.processInfo.environment["HEPHAESTUS_BACKEND_URL"], !url.isEmpty {
             app.launchEnvironment["HEPHAESTUS_BACKEND_URL"] = url
             app.launchEnvironment["HEPHAESTUS_FAKE_USER"] = fakeUser
+        }
+        if !movingComics {
+            app.launchArguments.append("--ui-test-still-comics")
         }
         if !startOnHome {
             app.launchArguments.append("--ui-test-start-discover")

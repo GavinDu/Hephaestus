@@ -369,7 +369,8 @@ jobs:
   ios-ipad-smoke:
     name: Required iPad feed and player smoke
     runs-on: macos-latest
-    timeout-minutes: 40
+    # Every UI test on a slow Mac took more than 40 minutes with none stuck.
+    timeout-minutes: 60
     needs: ios-build-and-unit
     steps:
       - name: Check out iOS app

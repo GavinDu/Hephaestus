@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Home's gallery of comics on a real simulator. Runs against the local
@@ -182,6 +183,37 @@ final class HomeFeedSmokeTests: XCTestCase {
         keep(app, "home-8-older-game")
     }
 
+    /// Every cover plays its comic by itself. The pictures come straight from
+    /// the screen, because asking the app for anything waits for it to hold
+    /// still, and here it never does.
+    @MainActor
+    func testCoversPlayTheirComics() throws {
+        let app = XCUIApplication.hephaestus(startOnHome: true, movingComics: true)
+        self.app = app
+        app.launch()
+        // The first covers and their next panels have to arrive.
+        Thread.sleep(forTimeInterval: 15)
+        var looks: [Data] = []
+        for number in 1...6 {
+            let shot = XCUIScreen.main.screenshot()
+            let kept = XCTAttachment(screenshot: shot)
+            kept.name = "home-moving-\(number)"
+            kept.lifetime = .keepAlways
+            add(kept)
+            looks.append(try XCTUnwrap(Self.middle(of: shot.image)))
+            Thread.sleep(forTimeInterval: 1.4)
+        }
+        XCTAssertGreaterThanOrEqual(Set(looks).count, 5, "The gallery's covers should be moving.")
+    }
+
+    /// The part of the screen that only the gallery is on.
+    private static func middle(of image: UIImage) -> Data? {
+        guard let whole = image.cgImage else { return nil }
+        let height = CGFloat(whole.height)
+        let part = CGRect(x: 0, y: height * 0.4, width: CGFloat(whole.width), height: height * 0.4)
+        return whole.cropping(to: part).flatMap { UIImage(cgImage: $0).pngData() }
+    }
+
     /// The circles across the top open that creator's games.
     @MainActor
     func testCreatorCirclesOpenTheirGames() throws {
@@ -201,8 +233,8 @@ final class HomeFeedSmokeTests: XCTestCase {
         keep(app, "home-creator-profile-grid")
     }
 
-    /// At the largest text size covers stand one to a row, and every word of
-    /// the comic grows with the reader's setting.
+    /// At the largest text size covers grow, to one a row on iPhone, and every
+    /// word of the comic grows with the reader's setting.
     @MainActor
     func testAComicReadsAtTheLargestTextSize() throws {
         let app = XCUIApplication.hephaestus(startOnHome: true)
@@ -212,7 +244,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         let pip = cover(app, of: "Pip's Little Light")
         scroll(app, to: pip, most: 24)
         waitForPicture(pip)
-        XCTAssertGreaterThan(pip.frame.width, app.windows.firstMatch.frame.width * 0.6)
+        XCTAssertGreaterThanOrEqual(pip.frame.width, 280, "A cover needs room for large words.")
         keep(app, "home-9-large-gallery")
         app.tapReceived(pip)
         let first = app.descendants(matching: .any)["comic.panel.1"].firstMatch
