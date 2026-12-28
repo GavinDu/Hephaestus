@@ -125,6 +125,7 @@ struct DiscoverView: View {
                 await refreshActivityCount()
             }
             .toolbar(.hidden, for: .navigationBar)
+            .overlay { statusBarGround }
             .modifier(asksBeforeBlocking(onComicPage: false))
             .navigationDestination(item: $openComicID) { comicPage($0) }
             .onChange(of: scenePhase) { _, phase in
@@ -224,6 +225,18 @@ struct DiscoverView: View {
                     if nestedSignInGate.requestAfterInnerCreatorDismiss() { showsCreators = false }
                 })
         }
+    }
+
+    /// Without a navigation bar the feed would scroll under the clock and
+    /// the battery, so they keep plain ground of their own.
+    private var statusBarGround: some View {
+        GeometryReader { page in
+            ArcadePulseTheme.canvas
+                .frame(height: page.safeAreaInsets.top)
+                .offset(y: -page.safeAreaInsets.top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     // MARK: Sections
