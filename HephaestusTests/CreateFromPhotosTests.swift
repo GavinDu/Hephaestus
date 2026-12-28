@@ -214,12 +214,21 @@ struct CreateFromPhotosTests {
         #expect(request.template?.pack == game.pack?.id && request.style == game.style?.id)
     }
 
+    @Test func aPictureNobodyNamedIsATreasureToCollect() throws {
+        let catalog = try catalog()
+        let odd = picture(["material"])
+        let game = draft(cat, odd).game(in: catalog)
+        #expect(game.recommendation.roles[odd.id] == .goodie)
+        #expect(draft(cat, odd).request(in: catalog)?.content?.assets.last?.caption == "treasure")
+        #expect(draft(odd).request(in: catalog)?.content?.assets.first?.caption == nil, "A hero is left unnamed.")
+    }
+
     @Test func wordsAreFilledInWhole() {
         #expect(CreateWording.fill("{hero} runs {place}.", with: ["hero": "the cat", "place": ""]) == "The cat runs.")
         #expect(CreateWording.fill("{Hero} runs", with: ["Hero": nil]) == nil)
         #expect(CreateWording.sentences("hi! it's fun. go") == "Hi! It's fun. Go")
         #expect(CreateWording.several("leaf") == "leaves" && CreateWording.several("fish") == "fish"
-                && CreateWording.several("strawberry") == "strawberries")
+                && CreateWording.several("strawberry") == "strawberries" && CreateWording.several("fruit") == "fruit")
         #expect(CreateWording.titled("in the garden") == "in the Garden")
     }
 }

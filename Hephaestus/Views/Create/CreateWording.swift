@@ -25,6 +25,8 @@ enum CreateWording {
     static func several(_ name: String) -> String {
         let word = name.lowercased()
         if word.isEmpty || word.hasSuffix("s") || ["fish", "sheep", "deer"].contains(where: word.hasSuffix) { return name }
+        let uncounted = ["fruit", "bread", "cheese", "soup", "salad", "coffee", "juice", "chocolate"]
+        if uncounted.contains(word) { return name }
         if word.hasSuffix("leaf") { return name.dropLast() + "ves" }
         if ["sh", "ch", "x", "z"].contains(where: word.hasSuffix) { return name + "es" }
         if word.hasSuffix("y"), let before = word.dropLast().last, !"aeiou".contains(before) { return name.dropLast() + "ies" }
