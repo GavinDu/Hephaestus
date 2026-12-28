@@ -127,6 +127,10 @@ enum CreateRecommender {
                                 catalog: catalog, fit: fit) { id in
                 switch (question.id, id) {
                 case ("level", "easy") where pieces.contains(where: \.isChild): Match(score: 2)
+                case ("level", "easy") where !pieces.isEmpty && playing?.id == "quest":
+                    // An adventure is several places long, and a first try
+                    // should get to the end.
+                    Match(score: 1)
                 case ("length", "long") where !catalog.asks("meet", for: playing) && pieces.count > adventureSize:
                     // Time to see them all.
                     Match(score: 2)

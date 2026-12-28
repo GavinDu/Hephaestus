@@ -75,15 +75,17 @@ struct CreateDraft {
     /// the page. Whatever the creator chose, wrote or added stays.
     @discardableResult
     mutating func feelLucky(in catalog: TemplateCatalog) -> Bool {
-        let now = game(in: catalog), shown = suggestions(in: catalog).map(\.game.selection)
+        let now = game(in: catalog), ideas = suggestions(in: catalog).map(\.game)
+        let shown = ideas.map(\.selection), names = ([now] + ideas).compactMap(\.suggestedTitle)
         var spare: CreatePreset?
         for _ in 0..<8 {
             guard let next = CreatePresets.lucky(taps: luck + 1, seed: seed, pieces: pieces, idea: idea, own: own, catalog: catalog) else { break }
             luck += 1
             let game = game(in: catalog, preset: next)
             guard own.playID == nil ? game.play != now.play : game.selection != now.selection else { continue }
-            // The suggested games are on the page already.
-            if !shown.contains(where: { $0.playID == game.selection.playID && $0.packID == game.selection.packID && $0.styleID == game.selection.styleID }) {
+            // The suggested games are on the page already, and so are their
+            // names.
+            if !names.contains(game.suggestedTitle ?? ""), !shown.contains(where: { $0.playID == game.selection.playID && $0.packID == game.selection.packID && $0.styleID == game.selection.styleID }) {
                 preset = next
                 return true
             }

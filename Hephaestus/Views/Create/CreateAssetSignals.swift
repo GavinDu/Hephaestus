@@ -54,8 +54,20 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
 
     /// A picture of somewhere rather than of someone or something.
     var isPlace: Bool {
-        !hasSubject && !showsPerson && words.isDisjoint(with: CreateWords.drawn)
+        (!hasSubject || showsOnlyScenery) && !showsPerson && words.isDisjoint(with: CreateWords.drawn)
             && !words.isDisjoint(with: CreateWords.scenery)
+    }
+
+    /// A house or a tower can be cut out of its photo, and is still a place:
+    /// nothing else was seen.
+    private var showsOnlyScenery: Bool {
+        let seen = Set((labels + maybe).flatMap(CreateWords.list(in:)).map(CreateWords.singular))
+        return !labels.isEmpty && !seen.isDisjoint(with: CreateWords.landmarks) && labels.allSatisfy { label in
+            CreateWords.list(in: label).allSatisfy {
+                let word = CreateWords.singular($0)
+                return CreateWords.scenery.contains(word) || CreateWords.sceneryToo.contains(word)
+            }
+        }
     }
 }
 
@@ -114,8 +126,16 @@ nonisolated enum CreateWords {
         "outdoor", "sky", "landscape", "beach", "shore", "mountain", "hill", "forest", "lake", "ocean", "sea",
         "river", "waterfall", "city", "cityscape", "street", "road", "building", "house", "castle", "bridge",
         "grass", "park", "field", "garden", "snow", "desert", "sunset", "sunrise", "room", "interior", "kitchen",
-        "playground", "underwater", "land", "coast",
+        "playground", "underwater", "land", "coast", "cliff", "canyon", "island", "creek", "tower", "ruin", "apartment",
+        "domicile", "skyscraper", "shrub", "valley", "volcano", "glacier", "harbour", "pier",
     ]
+    /// Places that can be cut out of a photo.
+    static let landmarks: Set<String> = ["building", "house", "tower", "castle", "bridge", "mountain", "hill", "skyscraper",
+                                         "apartment", "domicile", "ruin", "cliff", "volcano", "island", "cityscape"]
+    /// What Vision also says of a place, and of many other things.
+    static let sceneryToo: Set<String> = ["structure", "blue", "cloudy", "cloud", "water", "body", "waterway", "liquid", "rock",
+                                          "plant", "vegetation", "foliage", "tree", "daytime", "night", "sun", "belltower",
+                                          "dome", "arch", "roof", "window", "door", "portal", "conveyance", "single", "other"]
     static let drawn: Set<String> = ["illustration", "drawing", "sketch", "painting", "document", "paper", "text"]
 
     /// What Vision calls something, in the words the questions use.

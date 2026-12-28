@@ -247,6 +247,17 @@ struct CreateRecommendationTests {
         #expect(name(["boat", "ocean"], subject: false) == nil)
     }
 
+    /// What Vision says of real photos with something cut out of each.
+    @Test func aHouseIsAPlaceAndADogIsNot() {
+        func isPlace(_ labels: [String], maybe: [String] = []) -> Bool {
+            CreateAssetSignals(labels: labels, maybe: maybe, hasSubject: true).isPlace
+        }
+        #expect(isPlace(["outdoor", "sky", "blue_sky"], maybe: ["structure", "building", "tower"]))
+        #expect(isPlace(["building", "structure"]) && isPlace(["shrub"], maybe: ["structure", "domicile"]))
+        #expect(!isPlace(["dog", "canine", "outdoor"]) && !isPlace(["machine", "rocket", "vehicle", "sky"]))
+        #expect(!isPlace(["flower", "plant", "dahlia"]) && !isPlace(["structure"]) && !isPlace([]))
+    }
+
     @Test func anIdeaNobodyReadyMadeFitsIsNotShownAsSomethingElse() throws {
         let catalog = try CreateCatalogFixture.catalog()
         var draft = CreateDraft()

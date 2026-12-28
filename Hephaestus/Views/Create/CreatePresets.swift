@@ -89,7 +89,10 @@ enum CreatePresets {
         let fit = CreateFit(pieces: pieces, idea: idea, catalog: catalog)
         let words = CreateWords.set(in: idea)
         let plays = catalog.plays.filter { own.playID == nil || own.playID == $0.id }
-        let roomy = plays.filter { keepsEverything($0, pieces: pieces, idea: idea, fit: fit, catalog: catalog) }
+        let roomy = plays.filter { play in
+            keepsEverything(play, pieces: pieces, idea: idea, fit: fit, catalog: catalog)
+                && (!isEating(play) || hasFood(play, own: own, fit: fit, catalog: catalog))
+        }
 
         func world(_ id: String) -> Double {
             fit.score("pack", id) + (CreateRecommender.worldMatch(id, pieces: pieces, idea: words, catalog: catalog)?.score ?? 0)
@@ -134,6 +137,8 @@ enum CreatePresets {
             var offered = catalog.choices(q, for: play)
             // A drawn car is no hero for a photo of a car.
             if question == "hero" { offered.removeAll { isSame($0, as: fit) } }
+            // A cat chases yarn, and eats fish.
+            if question == "catch", isEating(play) { offered = offered.filter(isFood) }
             let ids = fit.ranked(question, among: offered.map(\.id)).prefix(4)
             guard !ids.isEmpty else { return }
             let start = turn % ids.count
@@ -158,6 +163,21 @@ enum CreatePresets {
         return !things.isEmpty && !own.isAnswered("hero") && !own.isAnswered("catch")
             && catalog.question("hero") != nil && catalog.asks("catch", for: play)
             && things.allSatisfy { !$0.isPerson && !$0.isAnimal && $0.role == nil && $0.signals != CreateAssetSignals() }
+    }
+
+    private static let food: Set<String> = ["fish", "apple", "carrot", "strawberry", "cookie", "cupcake", "candy",
+                                            "pumpkin", "bone", "leaf"]
+
+    private static func isFood(_ choice: TemplateCatalog.Choice) -> Bool {
+        !food.isDisjoint(with: choice.words ?? [choice.name])
+    }
+
+    /// Whether something to eat goes with what they added. A robot is not
+    /// offered crayons.
+    private static func hasFood(_ play: TemplateCatalog.Play, own: TemplateSelection, fit: CreateFit,
+                                catalog: TemplateCatalog) -> Bool {
+        guard !fit.found.isEmpty, !own.isAnswered("catch"), let asked = catalog.question("catch") else { return true }
+        return catalog.choices(asked, for: play).contains { isFood($0) && fit.score("catch", $0.id) > 0 }
     }
 
     private static func isEating(_ play: TemplateCatalog.Play) -> Bool { play.id == "grow" }
