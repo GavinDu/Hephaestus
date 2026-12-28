@@ -88,7 +88,12 @@ struct CreateFit {
         // A dog is also an animal, which says less.
         if out.contains(where: { $0.subject.broad != true }) { out.removeAll { $0.subject.broad == true } }
         // Everybody wears something, so that says nothing about a photo.
-        if piece.isPerson { out.removeAll { $0.subject.id == "clothes" } }
+        // Their ball or their dog says more about the game than that somebody
+        // is there.
+        if piece.isPerson {
+            out.removeAll { $0.subject.id == "clothes" }
+            out = out.filter { $0.subject.id != "person" } + out.filter { $0.subject.id == "person" }
+        }
         // Whoever or whatever is in front counts, and what is behind a bit.
         if out.contains(where: { $0.subject.alive == true }) || piece.signals.hasSubject {
             out = out.filter { $0.subject.place == nil } + out.filter { $0.subject.place != nil }
