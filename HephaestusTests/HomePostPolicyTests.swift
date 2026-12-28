@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Hephaestus
 
-/// The Instagram-style Home feed shows only real backend values.
+/// Discover shows only real backend values.
 @MainActor
 struct HomePostPolicyTests {
     private func game(_ json: String) throws -> FeedGame {
@@ -81,9 +81,9 @@ struct HomePostPolicyTests {
         #expect(!HomePostPolicy.offersFollow(viewerID: "me", ownerID: nil, isFollowing: false))
     }
 
-    @Test func followingNeedsAnAccount() {
+    @Test func followingAndFriendsNeedAnAccount() {
         #expect(HomePostPolicy.scopes(signedIn: false) == [.forYou])
-        #expect(HomePostPolicy.scopes(signedIn: true) == [.forYou, .following])
+        #expect(HomePostPolicy.scopes(signedIn: true) == [.forYou, .following, .friends])
     }
 
     @Test func profilePostsReadTheirNestedPoster() throws {
@@ -99,5 +99,36 @@ struct HomePostPolicyTests {
         #expect(HomePostPolicy.posterLabel(title: "  ") == "Game poster")
         #expect(HomePostPolicy.posterValue(shown: true) == "Poster displayed")
         #expect(HomePostPolicy.posterValue(shown: false) == "No poster")
+    }
+
+    @Test func searchLooksAtTitlesCreatorsAndTopics() throws {
+        let mochi = try game(#"{"game_id":"g1","title":"Mochi the Cat","creator_display_name":"Juno Plays","topics":["animals"]}"#)
+        for query in ["", "  ", "mochi", "CAT ", "juno", "animals", "#animals"] {
+            #expect(HomePostPolicy.matches(mochi, query: query), "\(query) should find it")
+        }
+        #expect(!HomePostPolicy.matches(mochi, query: "dragon"))
+        #expect(!HomePostPolicy.matches(try game(#"{"game_id":"g2"}"#), query: "mochi"))
+    }
+
+    @Test func anEmptyGallerySaysWhy() {
+        #expect(HomePostPolicy.emptyWords(scope: .friends, isSearching: true).title == "No games found")
+        let titles = [SocialFeedScope.forYou, .following, .friends]
+            .map { HomePostPolicy.emptyWords(scope: $0, isSearching: false).title }
+        #expect(Set(titles).count == 3)
+    }
+
+    @Test func theNextGameIsTheOneAfterAndNeverTheSame() throws {
+        let games = try ["a", "b", "c"].map { try game(#"{"game_id":"\#($0)"}"#) }
+        #expect(HomePostPolicy.game(after: "a", in: games)?.id == "b")
+        #expect(HomePostPolicy.game(after: "c", in: games)?.id == "a")
+        #expect(HomePostPolicy.game(after: "gone", in: games)?.id == "a")
+        #expect(HomePostPolicy.game(after: "a", in: [games[0]]) == nil)
+        #expect(HomePostPolicy.game(after: "a", in: []) == nil)
+    }
+
+    @Test func publishingSaysWhereTheGameIsNow() {
+        #expect(PublishedPostWords.button(waits: false) == "Published")
+        #expect(PublishedPostWords.message(what: "game", waits: false).contains("in Discover now"))
+        #expect(PublishedPostWords.message(what: "game", waits: true).contains("check before it shows in Discover"))
     }
 }

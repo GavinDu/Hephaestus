@@ -397,8 +397,8 @@ struct CreatorProject: Decodable, Identifiable {
     }
 
     var displayStatus: String {
-        if moderationStatus == "pending" { return "In review" }
-        if moderationStatus == "rejected" { return "Rejected" }
+        if moderationStatus == "pending" { return "Waiting for a check" }
+        if moderationStatus == "rejected" { return "Taken down" }
         if moderationStatus == "quarantined" { return "Restricted" }
         switch status {
         case "draft": return "Draft"
@@ -909,7 +909,6 @@ final class BackendAPI: ObservableObject {
         var report_id: String?
         var status: String?
     }
-    private struct FollowingResponse: Decodable { var creator_ids: [String] }
     private struct CommentsResponse: Decodable { var comments: [SocialComment] }
     private struct CommentResponse: Decodable { var comment: SocialComment }
     private struct PostResponse: Decodable { var post: FeedGame }
@@ -1059,11 +1058,6 @@ final class BackendAPI: ObservableObject {
         return try await send(VerifiedRunResult.self, req)
     }
 
-    func fetchFollowingCreatorIDs() async throws -> Set<String> {
-        let req = try makeRequest("v1/users/me/following")
-        return Set(try await send(FollowingResponse.self, req).creator_ids)
-    }
-
     func setFollowing(_ creatorID: String, following: Bool) async throws {
         guard let segment = BackendAPICreatorPathSegmentPolicy.encoded(creatorID) else {
             throw APIError.invalidInput("Invalid creator identifier.")
@@ -1096,11 +1090,6 @@ final class BackendAPI: ObservableObject {
         request.httpMethod = "GET"
         BackendConfig.applyAuthentication(to: &request)
         return try await send(CreatorProjectsResponse.self, request)
-    }
-
-    func fetchSavedGameIDs() async throws -> Set<String> {
-        let games = try await fetchSavedGames()
-        return Set(games.map(\.id))
     }
 
     func setSaved(_ gameID: String, saved: Bool) async throws {

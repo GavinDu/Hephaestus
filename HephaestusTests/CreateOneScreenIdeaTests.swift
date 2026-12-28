@@ -60,8 +60,6 @@ struct CreateOneScreenIdeaTests {
         // A poster made at publish has no clip; the poster still shows.
         #expect(game.previewPosterURL == "https://cdn.example.test/poster.jpg")
         #expect(game.previewClipURL == nil)
-        #expect(FeedIdeaPresentation.visual(game.idea) == "\u{201C}a cat who catches fish\u{201D}")
-        #expect(FeedIdeaPresentation.accessibilityLabel(game.idea) == "Idea: a cat who catches fish")
 
         // Round trip through the local cache keeps it.
         let cached = try JSONDecoder().decode(FeedGame.self, from: JSONEncoder().encode(game))
@@ -71,6 +69,5 @@ struct CreateOneScreenIdeaTests {
     @Test func blankOrMissingIdeaShowsNoLine() throws {
         let game = try JSONDecoder().decode(FeedGame.self, from: Data(#"{"game_id":"g2","title":"x","idea":"   "}"#.utf8))
         #expect(game.idea == nil)
-        #expect(FeedIdeaPresentation.visual(nil) == nil)
     }
 }

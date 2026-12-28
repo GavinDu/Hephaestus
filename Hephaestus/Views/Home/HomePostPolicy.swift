@@ -1,6 +1,6 @@
 import Foundation
 
-/// Pure rules for what stands around a comic on Home: a creator header, an
+/// Pure rules for what stands around a comic in Discover: a creator header, an
 /// action row, a likes line, a caption and a comments link. Only real backend values are shown; a
 /// missing count or poster is left out rather than invented.
 enum HomePostPolicy {
@@ -125,7 +125,7 @@ enum HomePostPolicy {
         let avatarURL: String?
     }
 
-    /// The row of creator circles at the top of Home, in feed order, one
+    /// The row of creator circles at the top of Discover, in feed order, one
     /// per creator, leaving out the viewer and games with no owner.
     static func creatorBubbles(_ games: [FeedGame], viewerID: String, limit: Int = 12) -> [CreatorBubble] {
         var seen = Set<String>()
@@ -149,8 +149,35 @@ enum HomePostPolicy {
         return !isFollowing
     }
 
-    /// The scopes Home offers. Following needs an account.
+    /// The scopes Discover offers. Following and Friends need an account.
     static func scopes(signedIn: Bool) -> [SocialFeedScope] {
-        signedIn ? [.forYou, .following] : [.forYou]
+        signedIn ? [.forYou, .following, .friends] : [.forYou]
+    }
+
+    /// Whether a game's title, creator or topics hold what someone searches
+    /// for. "#cats" finds the topic too; an empty search matches every game.
+    static func matches(_ game: FeedGame, query: String) -> Bool {
+        var words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if words.hasPrefix("#") { words.removeFirst() }
+        guard !words.isEmpty else { return true }
+        return ([game.title, game.creatorDisplayName ?? ""] + (game.topics ?? []))
+            .contains { $0.localizedStandardContains(words) }
+    }
+
+    static func emptyWords(scope: SocialFeedScope, isSearching: Bool) -> (title: String, hint: String) {
+        if isSearching { return ("No games found", "Try another title, creator or topic.") }
+        return switch scope {
+        case .forYou: ("No games yet", "New games will show up here.")
+        case .following: ("No posts from people you follow", "Follow creators from For You to see their games here.")
+        case .friends: ("No posts from friends yet", "Friends are creators you follow who follow you back.")
+        }
+    }
+
+    /// The game to offer after this one: the next on the wall, from the top
+    /// again after the last. Nil when there is no other.
+    static func game(after id: String, in games: [FeedGame]) -> FeedGame? {
+        guard let index = games.firstIndex(where: { $0.id == id }) else { return games.first }
+        let next = games[(index + 1) % games.count]
+        return next.id == id ? nil : next
     }
 }

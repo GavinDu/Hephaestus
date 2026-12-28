@@ -168,9 +168,9 @@ enum ComicPolicy {
     /// Where a comic sent earlier stands.
     static func statusLine(_ status: String) -> String? {
         switch status {
-        case "pending": "Your comic is being reviewed. Until then people see the one made from your game."
+        case "pending": "Your comic needs a quick check first. Until then people see the one made from your game."
         case "approved": "People can see your comic."
-        case "rejected": "Your comic wasn't approved. Change it and send it again."
+        case "rejected": "Your comic was taken down. Change it and send it again."
         default: nil
         }
     }

@@ -143,13 +143,13 @@ struct PostedComicSheet: View {
             }
             Button { Task { await send() } } label: {
                 Group {
-                    if isSending { ProgressView() } else { Text("Send for review") }
+                    if isSending { ProgressView() } else { Text("Show my comic") }
                 }
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(ArcadePulseRecoveryButtonStyle())
             .disabled(isSending || !canSend)
-            .accessibilityHint("Everyone can see what you left in it once it's approved.")
+            .accessibilityHint("Everyone can see what you left in it right away.")
             .accessibilityIdentifier("comic.posted.send")
         }
         .padding(.horizontal, 18)
@@ -159,7 +159,7 @@ struct PostedComicSheet: View {
         .background(ArcadePulseTheme.canvas)
     }
 
-    /// Sending the same comic again would only take it down for a review.
+    /// There is nothing to send when the same comic is out already.
     private var canSend: Bool {
         guard let draft, draft.canSend else { return false }
         guard let loaded, ["pending", "approved"].contains(loaded.status) else { return true }
@@ -189,7 +189,7 @@ struct PostedComicSheet: View {
             loaded = draft
             message = status == "approved"
                 ? "People can see your comic now."
-                : "Sent for review. Your comic shows once it's approved."
+                : "Your comic needs a quick check before people see it."
             onChanged()
         } catch let refused as ComicRejection {
             message = refused.message
