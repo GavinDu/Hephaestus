@@ -276,7 +276,7 @@ struct ProfileView: View {
                     } label: {
                         Label("Appeal a moderation decision", systemImage: "exclamationmark.bubble")
                     }
-                    Text("Use this if one of your games was rejected or quarantined. Appeals are reviewed by a moderator and do not automatically restore publication.")
+                    Text("Use this if one of your games was taken down. Appeals are reviewed by a moderator and do not automatically restore publication.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -411,7 +411,7 @@ private struct ModerationAppealSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 Section {
-                    Text("Only the creator can appeal a rejected or quarantined game. Submitting an appeal adds it to the moderator queue; it does not republish the game.")
+                    Text("Only the creator can appeal when a game was taken down. Submitting an appeal adds it to the moderator queue; it does not republish the game.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

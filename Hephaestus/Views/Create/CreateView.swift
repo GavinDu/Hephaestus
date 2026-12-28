@@ -232,6 +232,7 @@ struct CreateView: View {
     @State private var publishCaption = ""
     @State private var publishTopics = ""
     @State private var publishMessage: String?
+    @State private var publishWaits = false
     @State private var isPublishing = false
     @State private var publishAttemptGate = CreatePublishAttemptGate()
     /// What could go in the game's comic; nil on a backend without comics.
@@ -750,7 +751,7 @@ struct CreateView: View {
                 Toggle("Let others remix this game", isOn: $allowRemixes)
                     .disabled(isPublishing || publishAttemptGate.state != .ready)
                     .accessibilityIdentifier("create.publish.allowRemixes")
-                Toggle("I agree to submit this game for public sharing and moderation", isOn: $hasPublicPublishConsent)
+                Toggle("I agree to share this game with everyone", isOn: $hasPublicPublishConsent)
                     .accessibilityIdentifier("create.publicPublishConsent")
                 if let publishMessage {
                     Text(publishMessage)
@@ -775,7 +776,7 @@ struct CreateView: View {
                 } label: {
                     if isPublishing { ProgressView() }
                     else if publishAttemptGate.state == .acknowledged {
-                        Label("Submitted for moderation", systemImage: "checkmark.circle.fill")
+                        Label(PublishedPostWords.button(waits: publishWaits), systemImage: "checkmark.circle.fill")
                     } else if publishAttemptGate.state == .unconfirmed {
                         Label("Submission unconfirmed", systemImage: "exclamationmark.circle")
                     } else {
@@ -808,8 +809,8 @@ struct CreateView: View {
                 .onChange(of: current.choice) { if showsComic { hasPublicPublishConsent = false } }
         }
         Text(showsComic
-             ? "Publishing submits this game, its idea line, caption, topics, and the comic with the pictures and words you chose for public distribution. It enters moderation before appearing in feeds."
-             : "Publishing submits this game, its idea line, caption, and topics for public distribution. It enters moderation before appearing in feeds.")
+             ? "Publishing puts this game in Discover right away, with its idea line, caption, topics, and the comic with the pictures and words you chose. Anyone can see and play it."
+             : "Publishing puts this game in Discover right away, with its idea line, caption and topics. Anyone can see and play it.")
             .font(.caption).foregroundStyle(.secondary)
     }
 
@@ -821,13 +822,14 @@ struct CreateView: View {
         let topics = publishTopics.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         do {
             let idea = CreateMakePolicy.initialIdeaLine(typedIdea: publishIdea)
-            _ = try await BackendAPI.shared.publishPost(
+            let post = try await BackendAPI.shared.publishPost(
                 gameID: gameID, caption: publishCaption, topics: topics,
                 allowRemixes: allowRemixes,
                 idea: idea.isEmpty ? nil : idea,
                 comic: showsComic ? comic?.choice : nil)
             publishAttemptGate.acknowledge(for: gameID)
-            publishMessage = "Submitted for moderation. The post appears in feeds after approval."
+            publishWaits = post.moderationStatus == "pending"
+            publishMessage = PublishedPostWords.message(what: "game", waits: publishWaits)
         } catch let refused as ComicRejection {
             publishAttemptGate.refuse(for: gameID)
             publishMessage = refused.message

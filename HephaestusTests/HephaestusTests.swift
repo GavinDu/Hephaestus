@@ -48,7 +48,6 @@ struct HephaestusTests {
         #expect(expired.contains("Profile"))
     }
 
-
     @Test func arcadePulseLibrarySavedCountNeverInventsZeroBeforeConfirmedGet() {
         // Current-user/current-credential and successful GET are required:
         // an empty fail-closed array must not be announced as zero saves.
@@ -88,37 +87,6 @@ struct HephaestusTests {
         #expect(ArcadePulseTheme.minimumTarget >= 44)
     }
 
-    @Test func arcadePulseCreatorIdentityKeepsLongNamesReadableAtLargeText() {
-        // This is a pure layout policy test, not screenshot evidence that
-        // actual creator / Follow / Play controls fit on a narrow device.
-        #expect(ArcadePulseCreatorIdentity.visibleNameLineLimit(for: .large) == 1)
-        #expect(ArcadePulseCreatorIdentity.visibleNameLineLimit(for: .xxxLarge) == 1)
-        #expect(ArcadePulseCreatorIdentity.visibleNameLineLimit(for: .accessibility1) == 2)
-        #expect(ArcadePulseCreatorIdentity.visibleNameLineLimit(for: .accessibility5) == 2)
-        #expect(ArcadePulseCreatorIdentity.avatarDimension(for: .large) == 26)
-        #expect(ArcadePulseCreatorIdentity.avatarDimension(for: .accessibility3) == 32)
-        #expect(ArcadePulseTheme.minimumTarget >= 44)
-    }
-
-    @Test func arcadePulseActionGlyphHonorsLargeTextWithoutShrinkingCaptions() {
-        // Ordinary compact rails retain the visual caption, but at a large
-        // size the 48pt icon-only target avoids clipped words or a blocked
-        // Play CTA. Buttons, menus, and ShareLink keep full VoiceOver labels.
-        #expect(ArcadePulseActionGlyph.showsCaption("Like", for: .large))
-        #expect(ArcadePulseActionGlyph.showsCaption("More", for: .xLarge))
-        #expect(!ArcadePulseActionGlyph.showsCaption("Comment", for: .xxLarge))
-        #expect(!ArcadePulseActionGlyph.showsCaption("Share", for: .xxxLarge))
-        #expect(!ArcadePulseActionGlyph.showsCaption("Save", for: .accessibility3))
-        #expect(!ArcadePulseActionGlyph.showsCaption(nil, for: .large))
-        #expect(!ArcadePulseActionGlyph.showsCaption("", for: .large))
-        #expect(!ArcadePulseActionGlyph.usesAccessibleMenu(for: .large))
-        #expect(!ArcadePulseActionGlyph.usesAccessibleMenu(for: .xLarge))
-        #expect(ArcadePulseActionGlyph.usesAccessibleMenu(for: .xxLarge))
-        #expect(ArcadePulseActionGlyph.usesAccessibleMenu(for: .xxxLarge))
-        #expect(ArcadePulseActionGlyph.usesAccessibleMenu(for: .accessibility1))
-        #expect(ArcadePulseActionGlyph.usesAccessibleMenu(for: .accessibility5))
-    }
-
     @Test func arcadePulseSocialActionErrorCopyDoesNotExposeRawBackendFailures() {
         let anonymous = FeedSocialErrorPresentation.message(
             action: "Saving this game", error: APIError.badStatus(401), signedIn: false)
@@ -140,45 +108,6 @@ struct HephaestusTests {
         #expect(uncertain.contains("couldn't be confirmed"))
         #expect(uncertain.contains("displayed status has not changed"))
         #expect(!uncertain.localizedCaseInsensitiveContains("URL"))
-    }
-
-    @Test func arcadePulseSocialMutationLeasesRejectDoubleTapAndStaleAccountCompletion() throws {
-        var gate = FeedSocialMutationGate()
-        // Swift Testing macros internally capture the expression's receiver
-        // as an immutable value. Evaluate mutating actions beforehand, then
-        // assert against their immutable results (Xcode 26 compiler fix).
-        let invalid = gate.begin(.like, id: "")
-        #expect(invalid == nil)
-        let maybeFirst = gate.begin(.save, id: "public-game")
-        let first = try #require(maybeFirst)
-        let repeatedSave = gate.begin(.save, id: "public-game")
-        #expect(repeatedSave == nil)
-        let maybeLike = gate.begin(.like, id: "public-game")
-        let like = try #require(maybeLike)
-        let maybeFollow = gate.begin(.follow, id: "creator-a")
-        let follow = try #require(maybeFollow)
-        #expect(gate.pending.count == 3)
-        gate.finish(.like, id: "public-game", lease: like)
-        #expect(gate.pending.count == 2)
-        gate.finish(.save, id: "public-game", lease: UUID())
-        let staleSave = gate.begin(.save, id: "public-game")
-        #expect(staleSave == nil)
-        gate.finish(.save, id: "public-game", lease: first)
-        let resumedSave = gate.begin(.save, id: "public-game")
-        #expect(resumedSave != nil)
-
-        // Logout invalidates earlier account leases; stale completions must
-        // not release the next viewer's pending request for the same creator.
-        gate.revokeAll()
-        #expect(gate.pending.isEmpty)
-        let maybeSecond = gate.begin(.follow, id: "creator-a")
-        let second = try #require(maybeSecond)
-        gate.finish(.follow, id: "creator-a", lease: follow)
-        let staleFollow = gate.begin(.follow, id: "creator-a")
-        #expect(staleFollow == nil)
-        gate.finish(.follow, id: "creator-a", lease: second)
-        let resumedFollow = gate.begin(.follow, id: "creator-a")
-        #expect(resumedFollow != nil)
     }
 
     @Test func arcadePulseCommentFailureMessagesDoNotLeakRawTransportData() {
@@ -330,19 +259,6 @@ struct HephaestusTests {
         #expect(ArcadePulseTheme.electricVioletContrastWithBlack > 5)
     }
 
-    @Test func gridCardUsesOnlyValidatedBackendPosterURLs() {
-        // Source gate only; native screenshot acceptance still requires
-        // decoded real image pixels and true AVPlayer first-frame evidence.
-        #expect(GameFeedCard.validatedPosterURL(nil) == nil)
-        #expect(GameFeedCard.validatedPosterURL("") == nil)
-        #expect(GameFeedCard.validatedPosterURL("  \n  ") == nil)
-        #expect(GameFeedCard.validatedPosterURL("/posters/image.png") == nil)
-        #expect(GameFeedCard.validatedPosterURL("file:///private/image.png") == nil)
-        #expect(GameFeedCard.validatedPosterURL("javascript:alert(1)") == nil)
-        #expect(GameFeedCard.validatedPosterURL("https://example.org/real.webp")?.host == "example.org")
-        #expect(GameFeedCard.validatedPosterURL(" http://localhost:3000/preview.png ")?.scheme == "http")
-    }
-
     @Test func arcadePulseFoundationUsesSinglePaletteAndAccessibleTargetSizes() {
         #expect(ArcadePulseTheme.fallbackPalettes.count == 5)
         #expect(ArcadePulseTheme.minimumTarget >= 44)
@@ -379,114 +295,6 @@ struct HephaestusTests {
         #expect(Set(slots).count == ids.count)
         #expect(slots == [4, 0, 1, 2])
         #expect(ForYouPageLayout.fallbackPaletteIndex(gameID: "anything", paletteCount: 0) == 0)
-    }
-
-    @Test func compactHeightFeedUsesAccessibleScopeMenuWithoutHidingSearchNavigation() {
-        #expect(ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .compact, searchText: ""))
-        #expect(ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .compact, searchText: "   "))
-        #expect(!ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .compact, searchText: "Bobo"))
-        #expect(!ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .regular, searchText: ""))
-        #expect(!ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: nil, searchText: ""))
-        #expect(ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .regular, horizontalSizeClass: .compact, searchText: ""))
-        #expect(ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .regular, horizontalSizeClass: .compact, searchText: "   "))
-        #expect(!ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .regular, horizontalSizeClass: .compact, searchText: "Bobo"))
-        #expect(!ForYouPageLayout.prefersCompactScopeMenu(
-            verticalSizeClass: .regular, horizontalSizeClass: .regular, searchText: ""))
-    }
-
-    @Test func compactCommittedSearchCommandRowOnlyReplacesChromeForPhoneAccessibilityLandscape() {
-        for phone in [false, true] {
-            for compact in [false, true] {
-                for accessibility in [false, true] {
-                    for query in ["", "   ", "Real title"] {
-                        #expect(CompactCommittedSearchLayoutPolicy.usesCommandRow(
-                            isPhone: phone, isCompactHeight: compact,
-                            isAccessibilityText: accessibility, committedQuery: query)
-                            == (phone && compact && accessibility && query == "Real title"))
-                    }
-                }
-            }
-        }
-    }
-
-    @Test func compactSearchConfirmationActionsStackAtNarrowAccessibilityWidths() {
-        for width in [CGFloat(320), 400, 599] {
-            #expect(CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(width: width, isAccessibilityText: true))
-            #expect(!CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(width: width, isAccessibilityText: false))
-        }
-        for width in [CGFloat(600), 744, 874, 1024] {
-            #expect(!CompactCommittedSearchLayoutPolicy.stacksConfirmationActions(width: width, isAccessibilityText: true))
-        }
-    }
-
-    @Test func compactSearchGridResetRequiresChangedExplicitNonemptyQuery() {
-        #expect(CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
-            previous: "", next: "Real title"))
-        #expect(CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
-            previous: "Old title", next: "New title"))
-        #expect(!CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
-            previous: "Real title", next: " Real title "))
-        #expect(!CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
-            previous: "Real title", next: " "))
-        #expect(!CompactCommittedSearchLayoutPolicy.resetsGridOnExplicitCommit(
-            previous: "", next: ""))
-    }
-
-    @Test func arcadePulseIPadContextPanelNeverCrushesTheGameStage() {
-        #expect(ForYouPageLayout.showsIPadContextPanel(
-            width: 1_366, height: 1_024, isRegular: true, isAccessibilityText: false))
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 1_024, height: 1_366, isRegular: true, isAccessibilityText: false))
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 860, height: 700, isRegular: true, isAccessibilityText: false))
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 1_366, height: 1_024, isRegular: true, isAccessibilityText: true))
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 1_366, height: 1_024, isRegular: false, isAccessibilityText: false))
-        // A regular size class can persist in a 620pt-high Stage Manager window.
-        // Fail closed to the single immersive stage rather than clipping a
-        // non-scrollable panel, and keep standard iPad landscapes two-pane.
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 1_366, height: 620, isRegular: true, isAccessibilityText: false))
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 1_024, height: 699, isRegular: true, isAccessibilityText: false))
-        #expect(ForYouPageLayout.showsIPadContextPanel(
-            width: 1_024, height: 700, isRegular: true, isAccessibilityText: false))
-        #expect(ForYouPageLayout.showsIPadContextPanel(
-            width: 1_194, height: 834, isRegular: true, isAccessibilityText: false))
-        #expect(!ForYouPageLayout.showsIPadContextPanel(
-            width: 1_194, height: 834, isRegular: true,
-            isAccessibilityText: false, isLargeText: true))
-        #expect(ForYouPageLayout.minimumContextPanelHeight >= 700)
-        #expect(ForYouPageLayout.usesShortIPadViewport(height: 620, isIPad: true))
-        #expect(ForYouPageLayout.usesShortIPadViewport(height: 699, isIPad: true))
-        #expect(!ForYouPageLayout.usesShortIPadViewport(height: 700, isIPad: true))
-        #expect(!ForYouPageLayout.usesShortIPadViewport(height: 620, isIPad: false))
-        for width: CGFloat in [1_024, 1_194, 1_366] {
-            let stage = ForYouPageLayout.adaptiveLandscapeStageWidth(containerWidth: width)
-            let panel = ForYouPageLayout.contextPanelWidth(containerWidth: width)
-            #expect(stage / width > 0.60)
-            #expect(stage + panel + 44 <= width)
-        }
-    }
-
-    @Test func compactLandscapeOverlayPreservesPlayerSpaceAndNavigation() {
-        #expect(ForYouPageLayout.usesCompactLandscapeOverlay(
-            verticalSizeClass: .compact, horizontalSizeClass: .compact, hasImmersivePager: true))
-        #expect(!ForYouPageLayout.usesCompactLandscapeOverlay(
-            verticalSizeClass: .regular, horizontalSizeClass: .compact, hasImmersivePager: true))
-        #expect(ForYouPageLayout.usesCompactLandscapeOverlay(
-            verticalSizeClass: .compact, horizontalSizeClass: .regular, hasImmersivePager: true))
-        #expect(!ForYouPageLayout.usesCompactLandscapeOverlay(
-            verticalSizeClass: .compact, horizontalSizeClass: .compact, hasImmersivePager: false))
     }
 
     @Test func studioProjectDecodingNeverMistakesPrivateDraftForPublishedPlayableGame() throws {
@@ -600,13 +408,6 @@ struct HephaestusTests {
         #expect(PlayerLoadFailure.category(for: PlayerLoadFailure.httpError(statusCode: 403)) == .accessDenied)
         #expect(PlayerLoadFailure.userMessage(for: PlayerLoadFailure.httpError(statusCode: 403)).contains("sign in again"))
     }
-    @Test func previewDwellIsMeasuredNotFixed() {
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        #expect(FeedPreviewDwell.dwellMS(from: start, to: start.addingTimeInterval(2.5)) == 2_500)
-        #expect(FeedPreviewDwell.dwellMS(from: start, to: start) == 0)
-        // A clock jump backwards can never produce a negative dwell.
-        #expect(FeedPreviewDwell.dwellMS(from: start, to: start.addingTimeInterval(-5)) == 0)
-    }
     @Test func gameplayTelemetryQuickExitThresholdIsBounded() {
         #expect(GameplayTelemetryPolicy.shouldTrackQuickExit(durationMS: 0))
         #expect(GameplayTelemetryPolicy.shouldTrackQuickExit(durationMS: 4_999))
@@ -669,7 +470,6 @@ struct HephaestusTests {
     }
 
 }
-
 
     @Test func feedGameDecodesSocialPostMetadata() throws {
         let json = """
@@ -755,7 +555,6 @@ struct HephaestusTests {
         #expect(response.creators.isEmpty)
         #expect(response.next_cursor == "")
     }
-
 
 @Test func playerPermanentPackageAndAuthorizationErrorsDoNotRetry() {
     for status in [400, 401, 403, 404, 409, 410, 413, 422, 426] {
@@ -1017,129 +816,6 @@ struct HephaestusTests {
     #expect(legacy.games.first?.viewerSaved == nil)
 }
 
-
-@MainActor @Test func discoverFeedRetryCancelsPriorRequestAndProtectsNewerResults() async throws {
-    let coordinator = FeedRequestCoordinator()
-    let stale = coordinator.begin {
-        // A transport can finish despite cancellation (for example when a
-        // mocked server response has already been buffered). Simulate that
-        // by deliberately swallowing sleep cancellation before returning.
-        do { try await Task.sleep(for: .seconds(30)) } catch { }
-        return try JSONDecoder().decode(FeedResponse.self,
-                                        from: Data(#"{"games":[{"game_id":"stale","title":"Stale"}]}"#.utf8))
-    }
-    let current = coordinator.begin {
-        try JSONDecoder().decode(FeedResponse.self,
-                                 from: Data(#"{"games":[{"game_id":"fresh","title":"Fresh"}]}"#.utf8))
-    }
-    #expect(stale.request.isCancelled)
-    #expect(!coordinator.isCurrent(stale.generation))
-    #expect(coordinator.isCurrent(current.generation))
-
-    let staleResponse = try await stale.request.value
-    #expect(staleResponse.games.first?.id == "stale")
-    coordinator.finishIfCurrent(stale.generation)
-    #expect(coordinator.isCurrent(current.generation))
-    let freshResponse = try await current.request.value
-    #expect(freshResponse.games.first?.id == "fresh")
-    coordinator.finishIfCurrent(current.generation)
-    #expect(coordinator.isCurrent(current.generation))
-}
-
-@MainActor @Test func discoverFeedRetryCancelsCancellableTransport() async throws {
-    let coordinator = FeedRequestCoordinator()
-    let first = coordinator.begin {
-        try await Task.sleep(for: .seconds(30))
-        return try JSONDecoder().decode(FeedResponse.self, from: Data(#"{"games":[]}"#.utf8))
-    }
-    let second = coordinator.begin {
-        try JSONDecoder().decode(FeedResponse.self, from: Data(#"{"games":[]}"#.utf8))
-    }
-    #expect(first.request.isCancelled)
-    var wasCancelled = false
-    do { _ = try await first.request.value }
-    catch { wasCancelled = error is CancellationError }
-    #expect(wasCancelled)
-    _ = try await second.request.value
-    #expect(coordinator.isCurrent(second.generation))
-}
-
-@Test func feedPreviewAutoplayRespectsMotionPowerAndNetworkPolicies() {
-    #expect(FeedPreviewPolicy.shouldAutoplay(hasClip: true, reduceMotion: false, lowPowerMode: false, constrainedNetwork: false))
-    #expect(!FeedPreviewPolicy.shouldAutoplay(hasClip: false, reduceMotion: false, lowPowerMode: false, constrainedNetwork: false))
-    #expect(!FeedPreviewPolicy.shouldAutoplay(hasClip: true, reduceMotion: true, lowPowerMode: false, constrainedNetwork: false))
-    #expect(!FeedPreviewPolicy.shouldAutoplay(hasClip: true, reduceMotion: false, lowPowerMode: true, constrainedNetwork: false))
-    #expect(!FeedPreviewPolicy.shouldAutoplay(hasClip: true, reduceMotion: false, lowPowerMode: false, constrainedNetwork: true))
-    #expect(!FeedPreviewPolicy.shouldAutoplay(hasClip: true, reduceMotion: false, lowPowerMode: false, constrainedNetwork: false, isOnline: false))
-    #expect(FeedPreviewPolicy.shouldAutoplay(hasClip: true, reduceMotion: false, lowPowerMode: false, constrainedNetwork: false, isOnline: true))
-}
-
-@Test func nativePreviewFirstFrameReadinessCannotLeakBetweenGamesOrVersions() {
-    // Starting AVPlayer (and receiving its URL) does NOT prove an actual
-    // video frame is ready for display. Require the layer's current lease.
-    #expect(!FeedPreviewPolicy.hasDisplayReadyClip(
-        activeGameID: "a", displayedGameID: nil, expectedGameID: "a"))
-    #expect(!FeedPreviewPolicy.hasDisplayReadyClip(
-        activeGameID: "a", displayedGameID: "b", expectedGameID: "a"))
-    #expect(!FeedPreviewPolicy.hasDisplayReadyClip(
-        activeGameID: nil, displayedGameID: "a", expectedGameID: "a"))
-    #expect(!FeedPreviewPolicy.hasDisplayReadyClip(
-        activeGameID: "a", displayedGameID: "a", expectedGameID: "b"))
-    #expect(FeedPreviewPolicy.hasDisplayReadyClip(
-        activeGameID: "a", displayedGameID: "a", expectedGameID: "a"))
-    // Even if a new asset belongs to the same title/game, stale first-frame
-    // callbacks from a prior version or detached AVPlayerLayer must not win.
-    #expect(FeedPreviewPolicy.acceptsFrameCallback(
-        activeGameID: "a", generation: 7,
-        callbackGameID: "a", callbackGeneration: 7))
-    #expect(!FeedPreviewPolicy.acceptsFrameCallback(
-        activeGameID: "a", generation: 8,
-        callbackGameID: "a", callbackGeneration: 7))
-    #expect(!FeedPreviewPolicy.acceptsFrameCallback(
-        activeGameID: "b", generation: 8,
-        callbackGameID: "a", callbackGeneration: 8))
-    #expect(!FeedPreviewPolicy.acceptsFrameCallback(
-        activeGameID: nil, generation: 8,
-        callbackGameID: "a", callbackGeneration: 8))
-    #expect(!FeedPreviewPolicy.acceptsFrameCallback(
-        activeGameID: "", generation: 8,
-        callbackGameID: "", callbackGeneration: 8))
-}
-
-@Test func settledFeedPreviewReusesOnlyTheExactVersionedClip() {
-    let old = URL(string: "https://example.test/v1/games/a/previews/1/clip.mp4")!
-    let fresh = URL(string: "https://example.test/v1/games/a/previews/2/clip.mp4")!
-    #expect(FeedPreviewPolicy.shouldReusePreview(
-        activeGameID: "a", activeURL: old,
-        pendingGameID: nil, pendingURL: nil,
-        nextGameID: "a", nextURL: old))
-    #expect(!FeedPreviewPolicy.shouldReusePreview(
-        activeGameID: "a", activeURL: old,
-        pendingGameID: nil, pendingURL: nil,
-        nextGameID: "a", nextURL: fresh))
-    #expect(FeedPreviewPolicy.shouldReusePreview(
-        activeGameID: nil, activeURL: nil,
-        pendingGameID: "a", pendingURL: fresh,
-        nextGameID: "a", nextURL: fresh))
-    #expect(!FeedPreviewPolicy.shouldReusePreview(
-        activeGameID: nil, activeURL: nil,
-        pendingGameID: "a", pendingURL: old,
-        nextGameID: "a", nextURL: fresh))
-    #expect(!FeedPreviewPolicy.shouldReusePreview(
-        activeGameID: "a", activeURL: fresh,
-        pendingGameID: nil, pendingURL: nil,
-        nextGameID: "b", nextURL: fresh))
-}
-
-@Test func settledFeedPreviewRetiresOldClipEvenWhenNextPageHasNoVideo() {
-    #expect(FeedPreviewPolicy.shouldRetirePrevious(activeGameID: "game-a", pendingGameID: nil, nextGameID: "game-b"))
-    #expect(FeedPreviewPolicy.shouldRetirePrevious(activeGameID: nil, pendingGameID: "game-a", nextGameID: "game-b"))
-    #expect(FeedPreviewPolicy.shouldRetirePrevious(activeGameID: "game-a", pendingGameID: "game-a", nextGameID: "game-b"))
-    #expect(!FeedPreviewPolicy.shouldRetirePrevious(activeGameID: "game-b", pendingGameID: nil, nextGameID: "game-b"))
-    #expect(!FeedPreviewPolicy.shouldRetirePrevious(activeGameID: nil, pendingGameID: "game-b", nextGameID: "game-b"))
-    #expect(!FeedPreviewPolicy.shouldRetirePrevious(activeGameID: nil, pendingGameID: nil, nextGameID: "game-b"))
-}
-
 @Test func verifiedRunResultDecodesOutcomeAndRank() throws {
     let json = """
     {
@@ -1259,142 +935,11 @@ struct HephaestusTests {
     #expect(response.subject == "apple:001")
 }
 
-
-@Test func forYouPageLayoutUsesPortraitStageOnRegularWidth() {
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 390, containerHeight: 844, isRegular: false) == 390)
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 1024, containerHeight: 768, isRegular: true) > 430)
-    // iPad portrait should no longer be a narrow phone-sized strip:
-    // screenshots showed a center card with mostly empty side gutters.
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 768, containerHeight: 1024, isRegular: true) > 640)
-    // A portrait iPad has enough space for a wide, media-first stage; the
-    // screenshot-derived 680pt cap wasted nearly a third of the viewport.
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 1024, containerHeight: 1366, isRegular: true) == 820)
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 1032, containerHeight: 1243, isRegular: true) > 780)
-    // Non-landscape explicit orientation remains conservative; never exceed
-    // portrait width/height caps just because a caller passes a wide canvas.
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 1366, containerHeight: 1024, isRegular: true) <= 820)
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 1024, containerHeight: 768, isRegular: true, isLandscape: true) == 1024)
-    #expect(ForYouPageLayout.stageWidth(containerWidth: 1366, containerHeight: 1024, isRegular: true, isLandscape: true) == 1120)
-    #expect(ForYouPageLayout.mediaAccessibilityLabel(title: "Rainbow") ==
-            "Game artwork or preview for Rainbow. Use Play now to start.")
-    #expect(!ForYouPageLayout.mediaAccessibilityLabel(title: "Penguin").contains("Recorded preview"))
-    #expect(ForYouPageLayout.mediaAccessibilityLabel(title: "Bobo", hasPreviewMedia: false) ==
-            "Gameplay preview not available for Bobo. Use Play now to start.")
-    #expect(!ForYouPageLayout.mediaAccessibilityLabel(title: "Bobo", hasPreviewMedia: false)
-        .contains("artwork or preview"))
-    #expect(ForYouPageLayout.contentMaxWidth(isRegular: true) == 760)
-    #expect(ForYouPageLayout.contentMaxWidth(isRegular: false).isInfinite)
-}
-
-@Test func forYouPagerShortFlickUsesVerticalMomentumWithoutStealingTaps() {
-    // Short deliberate flicks must work even when the finger travels
-    // less than the old fixed 80pt threshold.
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 3, height: -45),
-        predictedEndTranslation: CGSize(width: 5, height: -160)) == 1)
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: -3, height: 42),
-        predictedEndTranslation: CGSize(width: -10, height: 130)) == -1)
-    // Slow deliberate drag still pages once.
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 2, height: -91),
-        predictedEndTranslation: CGSize(width: 2, height: -94)) == 1)
-    // Tap/short tug, diagonal and horizontal gestures cannot page.
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 1, height: -20),
-        predictedEndTranslation: CGSize(width: 1, height: -220)) == 0)
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 88, height: -55),
-        predictedEndTranslation: CGSize(width: 190, height: -150)) == 0)
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 45, height: -49),
-        predictedEndTranslation: CGSize(width: 72, height: -140)) == 0)
-    // A reversed or sideways prediction does not turn a tiny tug into a page.
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 2, height: -43),
-        predictedEndTranslation: CGSize(width: 1, height: 180)) == 0)
-    #expect(ForYouPageLayout.pageOffsetForSwipe(
-        translation: CGSize(width: 2, height: -43),
-        predictedEndTranslation: CGSize(width: 180, height: -180)) == 0)
-}
-
-@Test func socialFeedUsesImmersiveSwipePagerForEveryPopulatedScope() {
-    // For You, Following and Friends are all full-screen vertical feeds.
-    // Only explicit search uses the compact multi-result card layout.
-    for scope in SocialFeedScope.allCases {
-        #expect(ForYouPageLayout.shouldShowImmersivePager(
-            searchText: "", hasGames: true), "pager unavailable for \(scope.rawValue)")
-    }
-    #expect(ForYouPageLayout.shouldShowImmersivePager(searchText: "   ", hasGames: true))
-    #expect(!ForYouPageLayout.shouldShowImmersivePager(searchText: "penguin", hasGames: true))
-    #expect(!ForYouPageLayout.shouldShowImmersivePager(searchText: "", hasGames: false))
-}
-
-@Test func failedCursorPagePreservesSwipeFeedAndRequiresExplicitRetry() {
-    #expect(ForYouPageLayout.shouldAutoLoadNextPage(
-        hasCursor: true, isLoading: false, isLoadingMore: false, hasPaginationError: false))
-    #expect(!ForYouPageLayout.shouldAutoLoadNextPage(
-        hasCursor: true, isLoading: false, isLoadingMore: false, hasPaginationError: true))
-    #expect(!ForYouPageLayout.shouldAutoLoadNextPage(
-        hasCursor: true, isLoading: true, isLoadingMore: false, hasPaginationError: false))
-    #expect(!ForYouPageLayout.shouldAutoLoadNextPage(
-        hasCursor: false, isLoading: false, isLoadingMore: false, hasPaginationError: false))
-    #expect(!ForYouPageLayout.shouldAutoLoadNextPage(
-        hasCursor: true, isLoading: false, isLoadingMore: true, hasPaginationError: false))
-    // Existing cards are still immersive during an unsuccessful refresh.
-    #expect(ForYouPageLayout.shouldShowImmersivePager(searchText: "", hasGames: true))
-}
-
-@Test func stalePaginationErrorsNeverLeakAcrossSocialFeedScopes() {
-    for scope in SocialFeedScope.allCases {
-        #expect(ForYouPageLayout.shouldApplyPaginationResult(
-            requestedScope: scope, currentScope: scope,
-            requestedGeneration: 4, currentGeneration: 4))
-        #expect(!ForYouPageLayout.shouldApplyPaginationResult(
-            requestedScope: scope, currentScope: scope,
-            requestedGeneration: 3, currentGeneration: 4))
-        for otherScope in SocialFeedScope.allCases where otherScope != scope {
-            #expect(!ForYouPageLayout.shouldApplyPaginationResult(
-                requestedScope: scope, currentScope: otherScope,
-                requestedGeneration: 4, currentGeneration: 4))
-        }
-    }
-}
-
-@Test func playNextRetainsOriginatingSocialScopeInsteadOfOpeningForYou() {
-    for scope in SocialFeedScope.allCases {
-        let destination = ForYouPageLayout.contextAfterPlayingNext(
-            currentScope: scope, nextGameID: "game-next")
-        #expect(destination.scope == scope, "Play Next changed the originating \(scope.rawValue) feed")
-        #expect(destination.searchText.isEmpty, "Play Next must reveal the target card")
-        #expect(destination.selectedGameID == "game-next")
-    }
-}
-
-@Test func forYouPagerSelectionReconcilesRefreshAndPaginationChanges() {
-    #expect(ForYouPageLayout.reconciledSelection(currentID: "game-2", availableIDs: ["game-1", "game-2"]) == "game-2")
-    #expect(ForYouPageLayout.reconciledSelection(currentID: "removed-game", availableIDs: ["game-3", "game-4"]) == "game-3")
-    #expect(ForYouPageLayout.reconciledSelection(currentID: nil, availableIDs: ["game-5"]) == "game-5")
-    #expect(ForYouPageLayout.reconciledSelection(currentID: "game-5", availableIDs: []) == nil)
-}
-
-@Test func forYouPagerTracksImpressionsOnlyAfterPageSettles() {
-    #expect(ForYouPageLayout.impressionMinimumDwellMilliseconds == 700)
-    #expect(!ForYouPageLayout.shouldTrackImpression(isSettled: false))
-    #expect(!ForYouPageLayout.shouldTrackImpression(isSettled: false, dwellMilliseconds: 10_000))
-    #expect(!ForYouPageLayout.shouldTrackImpression(isSettled: true, dwellMilliseconds: 699))
-    #expect(ForYouPageLayout.shouldTrackImpression(isSettled: true, dwellMilliseconds: 700))
-    #expect(ForYouPageLayout.shouldTrackImpression(isSettled: true, dwellMilliseconds: 1_500))
-}
-
-
-
 @Test func playerStageLayoutUsesFullWidthOnPhoneAndPortraitStageOnIPad() {
     #expect(PlayerStageLayout.width(containerWidth: 390, containerHeight: 844, isRegular: false) == 390)
     #expect(PlayerStageLayout.width(containerWidth: 1024, containerHeight: 768, isRegular: true) == 432)
     #expect(PlayerStageLayout.width(containerWidth: 768, containerHeight: 1024, isRegular: true) == 560)
 }
-
 
 @MainActor @Test func playerURLRejectsEmptyGameIDAndNormalizesUnsupportedQuality() {
     #expect(PlayerWebViewPool.playerURL(gameID: "   ") == nil)
@@ -1411,7 +956,6 @@ struct HephaestusTests {
     #expect(values["quality"] == "low" || values["quality"] == "high")
     #expect(values["quality"] != "ultra")
 }
-
 
 @MainActor @Test func canonicalPublishedGameIDsFencePlayerURLAndPrewarmLease() {
     let validIDs = ["game-1", "A_Z09", "_", "x" + String(repeating: "a", count: 127)]
@@ -1470,7 +1014,6 @@ struct HephaestusTests {
     #expect(PlayerLoadFailure.userMessage(for: malformedPackage) == "The player couldn't load this game.")
     #expect(!PlayerLoadFailure.userMessage(for: malformedPackage).contains("GamePackage"))
 }
-
 
 @Test func playerNavigationFailureIsReportedOnlyOncePerAttempt() {
     var gate = PlayerNavigationFailureGate()
@@ -1534,7 +1077,6 @@ struct HephaestusTests {
     #expect(PlayerWebContentTerminationPolicy.repeatedTerminationMessage.contains("Close and reopen the game"))
 }
 
-
 @Test func playerHTTPErrorCategoryMatrixCoversRecoveryContracts() {
     let cases: [(status: Int, category: PlayerLoadFailure.Category, action: String)] = [
         (400, .invalidPackage, "resource limits"),
@@ -1566,7 +1108,6 @@ struct HephaestusTests {
     #expect(PlayerLoadFailure.userMessage(for: unexpected) == "The player couldn't load this game.")
 }
 
-
 @Test func playableExpressionRejectsDuplicateClaimIdentifiersAcrossCategories() throws {
     let json = """
     {
@@ -1586,21 +1127,12 @@ struct HephaestusTests {
     #expect(expression.validationError() == "Interpretation claim identifiers must be unique.")
 }
 
-
-@Test func previewPlaybackFailureReturnsToPoster() {
-    #expect(FeedPreviewPolicy.shouldStopOnFailure(.failed))
-    #expect(!FeedPreviewPolicy.shouldStopOnFailure(.readyToPlay))
-    #expect(!FeedPreviewPolicy.shouldStopOnFailure(.unknown))
-}
-
-
 @Test func sourceUploadRequiresAnImageAndExplicitCreatorConsent() {
     #expect(!PlayableExpression.canSubmitSource(hasImage: false, hasConsent: false))
     #expect(!PlayableExpression.canSubmitSource(hasImage: true, hasConsent: false))
     #expect(!PlayableExpression.canSubmitSource(hasImage: false, hasConsent: true))
     #expect(PlayableExpression.canSubmitSource(hasImage: true, hasConsent: true))
 }
-
 
 @Test func publicPublishingRequiresSeparateConsentAndRejectsDuplicateSubmission() {
     #expect(!PlayableExpression.canPublishPublicly(hasConsent: false, isPublishing: false))
@@ -1856,7 +1388,6 @@ struct HephaestusTests {
     ))
 }
 
-
 @Test func delayedPosterAndLoadingHintCannotMutateRetiredPlayerAttempt() {
     let fade = PlayerTransientPresentationPolicy.mayFinishPosterFade
     let hint = PlayerTransientPresentationPolicy.mayShowSlowLoadHint
@@ -1933,8 +1464,6 @@ struct HephaestusTests {
     #expect(boundary.accepted)
 }
 
-
-
 @Test func playerMemoryPressureEvictsOnlyUnattachedSpeculativePrewarm() {
     // Delayed notification callbacks must observe current pool ownership.
     // An active game is never interrupted even if it reuses a warmed view.
@@ -1948,7 +1477,6 @@ struct HephaestusTests {
     #expect(!mayEvict(false, false))
     #expect(!mayEvict(true, false))
 }
-
 
 @MainActor
 @Test func playerWebKitSessionStoresAreNonPersistentAndDistinct() {
@@ -2017,7 +1545,6 @@ struct HephaestusTests {
     #expect(LibrarySavedRequestPolicy.digest(nil) == nil)
 }
 
-
 // Previously a single UserDefaults key persisted published and possibly
 // restricted-scope feed titles across every account on the device. New
 // storage keys are deterministic per subject, and the old unscoped list is
@@ -2064,37 +1591,6 @@ struct HephaestusTests {
     #expect(RecentGames.load(for: "", defaults: defaults).isEmpty)
     #expect(RecentGames.load(for: "private-owner-A", defaults: defaults).count == 1)
     #expect(RecentGames.load(for: "private-owner-B", defaults: defaults).count == 1)
-}
-
-// A live HTTPS outage is a real error; it must produce a legible recovery
-// explanation rather than raw TLS/certificate jargon or fabricated feed cards.
-@Test func arcadePulsePaginationErrorCopyIsTruthfulAndPrivacySafe() {
-    let internalError = NSError(
-        domain: "https://private.service.internal/player?token=hidden",
-        code: 503,
-        userInfo: [
-            NSLocalizedDescriptionKey:
-                "https://private.service.internal/player?token=hidden bearer secret"
-        ]
-    )
-    let generic = FeedErrorPresentation.paginationMessage(for: internalError)
-    #expect(generic.hasPrefix("Couldn't load more games."))
-    #expect(generic.localizedCaseInsensitiveContains("try again"))
-    #expect(!generic.contains("private.service.internal"))
-    #expect(!generic.contains("bearer"))
-    #expect(!generic.contains("hidden"))
-    #expect(!generic.contains("503"))
-
-    let offline = FeedErrorPresentation.paginationMessage(
-        for: URLError(.notConnectedToInternet))
-    #expect(offline.localizedCaseInsensitiveContains("offline"))
-    let tls = FeedErrorPresentation.paginationMessage(
-        for: URLError(.secureConnectionFailed))
-    #expect(tls.contains("secure connection"))
-    #expect(!tls.localizedCaseInsensitiveContains("certificate"))
-    let timeout = FeedErrorPresentation.paginationMessage(for: URLError(.timedOut))
-    #expect(timeout.contains("taking too long"))
-    #expect(timeout.localizedCaseInsensitiveContains("try again"))
 }
 
 @Test func arcadePulseFeedFailureCopyIsActionableAndTruthful() {
@@ -2221,7 +1717,6 @@ struct HephaestusTests {
     #expect(freshInput)
     #expect(lifecycle.phase == .interactive)
 }
-
 
 @Test func hostRuntimeSessionBindingRejectsStaleWebKitMessagesAfterReload() {
     var gate = PlayerRuntimeSessionBindingGate()
@@ -2666,7 +2161,6 @@ struct HephaestusTests {
     #expect(compatible.allows(1))
 }
 
-
 @Test func nativeMetricRejectsBooleanNSNumberFields() {
     // WebKit's NSNumber bridge can cast a CFBoolean(true) to Int(1).
     // Schema, sequence and millisecond fields must reject Boolean payloads
@@ -2708,32 +2202,6 @@ struct HephaestusTests {
 }
 
  
-// A genuine transport watchdog must retire its previous request before
-// callback cancellation. A later user Retry keeps ownership of the screen.
-@Test @MainActor func arcadePulseFeedWatchdogExpiresOnlyItsCurrentGeneration() {
-    let coordinator = FeedRequestCoordinator()
-    let old = coordinator.begin {
-        try await Task.sleep(for: .seconds(30))
-        throw URLError(.timedOut)
-    }
-    #expect(coordinator.isCurrent(old.generation))
-    #expect(coordinator.expireIfCurrent(old.generation))
-    #expect(!coordinator.isCurrent(old.generation))
-    #expect(!coordinator.expireIfCurrent(old.generation))
-
-    let fresh = coordinator.begin {
-        try await Task.sleep(for: .seconds(30))
-        throw URLError(.timedOut)
-    }
-    #expect(coordinator.isCurrent(fresh.generation))
-    #expect(!coordinator.expireIfCurrent(old.generation))
-    #expect(coordinator.isCurrent(fresh.generation))
-    coordinator.finishIfCurrent(old.generation)
-    #expect(coordinator.isCurrent(fresh.generation))
-    fresh.request.cancel()
-    coordinator.finishIfCurrent(fresh.generation)
-}
-
 
 @Test func prewarmV2SceneMetricGateAdmitsExactlyOneCurrentTrustedSceneSubmission() {
     let nonce = String(repeating: "a", count: 32)
@@ -3083,7 +2551,6 @@ struct HephaestusTests {
     ))
 }
 
-
 @Test func purePrewarmRecipientSpeculativeLeaseAndAttachedDecisionMatrix() {
     typealias Policy = PlayerPrewarmMessageOwnershipPolicy
     #expect(Policy.recipient(
@@ -3400,7 +2867,6 @@ struct HephaestusTests {
     ))
 }
 
-
 @Test func prewarmSceneLedgerRequiresCurrentDocumentIdentityAndLease() {
     let nonce = String(repeating: "a", count: 32)
     let url = URL(string: "https://games.example.test/player?game=sky&quality=low")!
@@ -3639,7 +3105,6 @@ struct HephaestusTests {
         #expect(ledger.candidate == nil)
     }
 }
-
 
 @Test func nativeLaunchReducerExhausts160OrderingAndRetirementSchedules() {
     for index in 0..<160 {

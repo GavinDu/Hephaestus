@@ -96,7 +96,7 @@ struct CreatorStudioView: View {
                             ContentUnavailableView(
                                 "No projects here yet",
                                 systemImage: "square.stack.3d.up",
-                                description: Text("Games you create will appear here with their real generation and moderation status."))
+                                description: Text("Games you create will appear here with where each one stands."))
                                 .frame(maxWidth: .infinity, minHeight: 240)
                         } else {
                             if isLoading {
@@ -309,7 +309,7 @@ struct CreatorStudioView: View {
             studioGuideRow("Private drafts", symbol: "lock.shield",
                            detail: "Projects appear only after sign-in and server ownership checks.")
             studioGuideRow("Real progress", symbol: "clock.arrow.circlepath",
-                           detail: "Generation and moderation statuses come from the service, never sample data.")
+                           detail: "See what is being made, what is public and what only you can see.")
             studioGuideRow("Playable releases", symbol: "play.rectangle",
                            detail: "Play opens only for games the service marks publicly playable.")
             Text("These features require a connected, authorized project service.")

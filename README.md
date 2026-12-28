@@ -17,10 +17,10 @@ Hephaestus is the iOS app for a social platform where a playable game is a form 
 - `Hephaestus/` — SwiftUI app source
   - `BackendConfig.swift` — backend base URL and session configuration
   - `Player/PixiPlayer.swift` — player sheet, the single WebView host lifecycle, load/retry/lifecycle policy
-  - `Views/AppTabs.swift` — Discover/social UI, creator cards, save/share/comment/report actions
+  - `Views/Discover/`, `Views/Home/` — Discover: the gallery of comics, a game's comic page, and its social actions and sheets
   - `Backend/BackendAPI.swift` — typed backend API and bearer-session handling
 - `HephaestusTests/` — unit tests and policy tests
-- `HephaestusUITests/` — Discover → Play smoke test
+- `HephaestusUITests/` — UI tests on a simulator, against `tools/fake-backend`
 - `docs/` — API, player, game-spec, and package architecture notes
 
 ## Player behavior and guardrails
