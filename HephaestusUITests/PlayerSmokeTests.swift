@@ -743,8 +743,8 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertTrue(discover.exists && discover.isHittable,
                       "Native tab navigation must remain reachable.")
         discover.tap()
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10),
-                      "Returning from Library must restore the Discover navigation stack.")
+        XCTAssertTrue(app.descendants(matching: .any)["home.title"].firstMatch.waitForExistence(timeout: 10),
+                      "Returning from Library must show Discover again.")
     }
 
     /// Native toolbar acceptance on actual Library/account state.
