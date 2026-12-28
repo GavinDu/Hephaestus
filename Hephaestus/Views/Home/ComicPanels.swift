@@ -42,8 +42,8 @@ enum ComicImageLoader {
         return await image.byPreparingForDisplay() ?? image
     }
 
-    /// A copy just large enough for a gallery cover, so a wall of moving
-    /// comics doesn't hold every original.
+    /// A copy just large enough for a cover as wide as an iPhone, so a feed
+    /// of moving comics doesn't hold every original.
     static func loadSmall(_ request: URLRequest) async -> UIImage? {
         guard let image = await fetch(request) else { return nil }
         let longest = max(image.size.width, image.size.height)
@@ -53,7 +53,7 @@ enum ComicImageLoader {
             ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
     }
 
-    private static let smallSide: CGFloat = 900
+    private static let smallSide: CGFloat = 1300
 
     private static func fetch(_ request: URLRequest) async -> UIImage? {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
@@ -127,7 +127,7 @@ struct ComicGround: View {
 struct ComicPicture: View {
     let panel: GameComic.Panel
     let gameID: String
-    /// A gallery cover, where art gets more air.
+    /// A cover in the feed, where art gets more air.
     var isTile = false
     /// Room left above a game's character for a title.
     var topRoom: CGFloat = 0
@@ -163,8 +163,8 @@ struct ComicPicture: View {
         case .art:
             image.resizable().scaledToFit()
                 .comicSpriteLife(isAlive)
-                .padding(isTile ? 22 : 14)
-                .padding(.top, max(topRoom - 22, 0))
+                .padding(isTile ? 34 : 14)
+                .padding(.top, max(topRoom - 34, 0))
         default:
             image.resizable().scaledToFill()
         }
@@ -235,7 +235,7 @@ struct ComicWords: View {
     let text: String
     let writer: GameComic.Panel.Writer?
     let isSpeech: Bool
-    /// Small print, for a gallery cover that is playing.
+    /// Smaller print, for a cover in the feed that is playing.
     var isCompact = false
 
     var body: some View {
@@ -243,20 +243,20 @@ struct ComicWords: View {
             words(alignment: .center)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, isCompact ? 9 : 14)
-                .padding(.vertical, isCompact ? 6 : 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, isCompact ? 8 : 10)
                 .padding(.top, ComicBubbleShape.tail)
                 .background(ComicBubbleShape().fill(ComicStyle.caption(writer)))
                 .overlay(ComicBubbleShape().stroke(ComicStyle.ink, lineWidth: 2))
-                .padding(.horizontal, isCompact ? 5 : 8)
-                .padding(.bottom, isCompact ? 6 : 8)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
                 .background(ComicStyle.paper.padding(.top, ComicBubbleShape.tail))
                 .padding(.top, -ComicBubbleShape.tail)
         } else {
             words(alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, isCompact ? 8 : 12)
-                .padding(.vertical, isCompact ? 6 : 9)
+                .padding(.horizontal, 12)
+                .padding(.vertical, isCompact ? 8 : 9)
                 .background(ComicStyle.caption(writer))
         }
     }
@@ -269,7 +269,7 @@ struct ComicWords: View {
             (writer == .helper
                 ? Text("\(Image(systemName: "sparkles")) ").foregroundStyle(ComicStyle.helperInk) + Text(text)
                 : Text(text))
-                .font(.system(.caption, design: .rounded).weight(.semibold))
+                .font(.system(.callout, design: .rounded).weight(.semibold))
                 .foregroundStyle(ComicStyle.ink)
                 .lineLimit(7)
                 .minimumScaleFactor(0.8)
@@ -306,6 +306,31 @@ private struct ComicFrame: ViewModifier {
     }
 }
 
+/// The orange Play button, on a comic's page and under its cover in the feed.
+struct ComicPlayButton: View {
+    let title: String
+    var minHeight = ArcadePulseTheme.playHeight
+    var fillsRow = false
+    let action: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Button(action: action) {
+            Label("Play", systemImage: "play.fill")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 22)
+                .frame(maxWidth: fillsRow ? .infinity : nil, minHeight: minHeight)
+                .background(ArcadePulseTheme.playGradient(highContrast: contrast == .increased), in: Capsule())
+                .overlay(Capsule().strokeBorder(ComicStyle.ink, lineWidth: 2))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Play \(title)")
+    }
+}
+
 // MARK: - The page
 
 /// A whole comic on its sheet of paper: the cover with its title, the
@@ -323,7 +348,6 @@ struct ComicStrip: View {
     var onDoubleTapCover: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private var total: Int { ComicPolicy.panelCount(comic) }
 
@@ -404,7 +428,7 @@ struct ComicStrip: View {
     @ViewBuilder
     private var coverPlay: some View {
         if let onPlay {
-            playButton(onPlay)
+            ComicPlayButton(title: title, action: onPlay)
                 .accessibilityIdentifier("home.post.play.\(gameID)")
                 .padding(10)
         }
@@ -469,7 +493,7 @@ struct ComicStrip: View {
         VStack(spacing: 14) {
             ComicTitlePlate(title: "Now it's your turn!",
                             font: .system(.title3, design: .rounded).weight(.heavy))
-            playButton(onPlay)
+            ComicPlayButton(title: title, action: onPlay)
                 .accessibilityIdentifier("comic.play.\(gameID)")
             if let howToPlay {
                 ComicTag(text: howToPlay)
@@ -481,21 +505,6 @@ struct ComicStrip: View {
         .padding(.horizontal, 12)
         .background { ComicGround(gameID: gameID) }
         .modifier(ComicFrame())
-    }
-
-    private func playButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label("Play", systemImage: "play.fill")
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 22)
-                .frame(minHeight: ArcadePulseTheme.playHeight)
-                .background(ArcadePulseTheme.playGradient(highContrast: contrast == .increased), in: Capsule())
-                .overlay(Capsule().strokeBorder(ComicStyle.ink, lineWidth: 2))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Play \(title)")
     }
 
     /// Says what the caption colors mean, on the paper itself.

@@ -84,7 +84,7 @@ struct ContentView: View {
         ProcessInfo.processInfo.arguments.contains("--ui-test-studio") ? .studio :
         (ProcessInfo.processInfo.arguments.contains("--ui-test-create-entry") ? .create :
          (ProcessInfo.processInfo.arguments.contains("--ui-test-library-entry") ? .library : .discover))
-    // On regular-width iPads, enter the gallery at full width first.
+    // On regular-width iPads, enter the feed at full width first.
     // The system sidebar button still lets people reveal navigation.
     @State private var sidebarVisibility: NavigationSplitViewVisibility =
         ProcessInfo.processInfo.arguments.contains("--ui-test-sidebar-open") ? .all : .detailOnly

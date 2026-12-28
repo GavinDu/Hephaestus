@@ -268,7 +268,7 @@ jobs:
           trap stop_comments_stream EXIT
           xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
-            -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverGalleryScrollsInBothOrientations \
+            -only-testing:HephaestusUITests/PlayerSmokeTests/testDiscoverShowsOneGameARowInBothOrientations \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseFeedPreferencesFailureStaysEditable \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseCommentsSheetAndSafeAreaComposer \
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseStudioSignedOutState \
@@ -287,6 +287,7 @@ jobs:
             -only-testing:HephaestusUITests/PlayerSmokeTests/testArcadePulseIPadComicPageInBothOrientations \
             -only-testing:HephaestusUITests/HomeFeedSmokeTests/testTheGalleryOpensACreatorsComicAndPlaysItsGame \
             -only-testing:HephaestusUITests/HomeFeedSmokeTests/testDiscoverHoldsWhatTheOldFeedOffered \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests/testEveryGameInTheFeedHasItsTools \
             -parallel-testing-enabled NO -resultBundlePath /tmp/ipad-feed-ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/ipad-feed-ui.log || {
               grep -E "error:|XCTAssert" /tmp/ipad-feed-ui.log | sort -u | head -30 | while read -r l; do
@@ -370,13 +371,13 @@ jobs:
           else
             echo "No .xcresult from this run; consult the preceding test failure log."
           fi
-      - name: Print Discover gallery review screenshots
+      - name: Print Discover review screenshots
         if: always()
-        run: python3 tools/test-feedback/print_review_images.py --input /tmp/ipad-feed-ui-screenshots --prefix home- --limit 12 --max-px 900
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/ipad-feed-ui-screenshots --prefix home- --limit 18 --max-px 900
       # Native app-window landscape attachments can export with a misleading
       # portrait crop and black bands. Keep originals; validate and separately
       # publish orientation-correct *full-screen* evidence for review.
-      - name: Validate native iPad gallery, Library, comic and feature screenshot evidence
+      - name: Validate native iPad Discover, Library, comic and feature screenshot evidence
         run: |
           python3 tools/test-feedback/verify-ui-screenshot-evidence.py \
             --input /tmp/ipad-feed-ui-screenshots \

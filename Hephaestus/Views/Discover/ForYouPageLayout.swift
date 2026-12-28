@@ -37,7 +37,7 @@ enum FeedSocialErrorPresentation {
     }
 }
 
-/// Rules the gallery and the creator screens share.
+/// Rules the feed and the creator screens share.
 enum ForYouPageLayout {
     /// A missing, empty or whitespace-only owner is not a creator profile.
     /// In that case a "View profile" button would be a dead accessibility

@@ -174,7 +174,7 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertTrue(done.exists && done.isHittable)
         done.tap()
         XCTAssertTrue(cover.waitForExistence(timeout: 10) && cover.isHittable,
-                      "Closing a creator's profile must be back at the gallery.")
+                      "Closing a creator's profile must be back at the feed.")
     }
 
     /// Route through a REAL creator loaded from the live public feed.
@@ -1548,10 +1548,10 @@ final class PlayerSmokeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// The gallery in both orientations, before and after a scroll, from the
+    /// The feed in both orientations, one game a row, before and after a scroll, from the
     /// whole screen (`feed-full-screen-`) and from the app's window.
     @MainActor
-    func testDiscoverGalleryScrollsInBothOrientations() throws {
+    func testDiscoverShowsOneGameARowInBothOrientations() throws {
         for name in ["portrait", "landscape"] {
             let app = XCUIApplication.hephaestus()
             self.app = app
@@ -1570,9 +1570,13 @@ final class PlayerSmokeTests: XCTestCase {
                 XCTAssertFalse(app.tabBars.buttons["Home"].firstMatch.exists, "Home is called Discover now.")
             }
             let covers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.cover."))
-            XCTAssertGreaterThanOrEqual(covers.count, 2)
-            XCTAssertEqual(covers.element(boundBy: 0).frame.minY, covers.element(boundBy: 1).frame.minY, accuracy: 1,
-                           "Covers should stand side by side.")
+            let widest = min(window.frame.width, 560)
+            XCTAssertGreaterThan(covers.element(boundBy: 0).frame.width, widest * 0.9,
+                                 "A game should have the row to itself.")
+            let frames = covers.allElementsBoundByIndex.map(\.frame).sorted { $0.minY < $1.minY }
+            for (upper, lower) in zip(frames, frames.dropFirst()) {
+                XCTAssertGreaterThan(lower.minY, upper.maxY, "Games should stand one under the other.")
+            }
             // Let the covers' pictures arrive.
             Thread.sleep(forTimeInterval: 4)
             capture("before", name, app)
@@ -1580,13 +1584,44 @@ final class PlayerSmokeTests: XCTestCase {
             let top = title.frame.minY
             app.swipeUp(velocity: .slow)
             app.swipeUp(velocity: .slow)
-            // On a large iPad in landscape nearly every cover fits already.
-            XCTAssertTrue(!title.exists || title.frame.minY < top - 20, "The gallery should scroll.")
+            XCTAssertTrue(!title.exists || title.frame.minY < top - 20, "The feed should scroll.")
             Thread.sleep(forTimeInterval: 2)
             capture("after", name, app)
+            if !landscape {
+                let spread = try XCTUnwrap(Self.colorSpreadBesideTheClock())
+                XCTAssertLessThan(spread, 12, "The scrolled feed should stay clear of the status bar.")
+            }
             app.terminate()
         }
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// How much the color changes along the status bar, over a cover's place
+    /// but beside the clock and the battery: next to nothing on plain ground.
+    @MainActor
+    private static func colorSpreadBesideTheClock() -> Int? {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let (width, height) = (CGFloat(screen.width), CGFloat(screen.height))
+        let strip = isPad
+            ? CGRect(x: width * 0.32, y: 2, width: width * 0.12, height: height * 0.01)
+            : CGRect(x: width * 0.05, y: height * 0.005, width: width * 0.05, height: height * 0.055)
+        guard let part = screen.cropping(to: strip) else { return nil }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(
+                data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(part, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        return (0..<3).map { channel in
+            let values = stride(from: channel, to: pixels.count, by: 4).map { Int(pixels[$0]) }
+            return (values.max() ?? 0) - (values.min() ?? 0)
+        }.max()
     }
 
     @MainActor

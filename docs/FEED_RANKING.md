@@ -12,7 +12,7 @@ already exist (backend `docs/FEED_RANKING.md`,
 
 `DiscoverView.load()` stores the `GET /v1/feed` response order
 unchanged. The app sorts only topic lists and saved-ID sets, never
-the feed itself, and the gallery shows covers in the returned order. Any order a user sees is therefore
+the feed itself, and Discover shows covers in the returned order. Any order a user sees is therefore
 fully explained by the server section below, plus the client's
 scope/search state (For You vs Following vs Friends, search text).
 

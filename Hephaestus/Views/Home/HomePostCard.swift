@@ -1,10 +1,20 @@
 import SwiftUI
 
-/// One game's comic, opened from the gallery: who made it, the comic itself
-/// (double-tap its cover to like it, Play to play), an action row (like,
-/// comment, share, save), the likes line and a link to the comments. Every
-/// number and name comes from the backend.
+/// One game in Discover: who made it, its comic, an action row (like,
+/// comment, share, save), the likes line and a link to the comments. In the
+/// feed the comic is its moving cover and Play stands in the action row. On
+/// its own page the whole comic is there (double-tap its cover to like it,
+/// Play to play). Every number and name comes from the backend.
 struct HomePostCard: View {
+    /// What a card in the feed needs besides the game.
+    struct FeedPlace {
+        /// Which game it is from the top.
+        let position: Int
+        /// False while something else is open over the feed.
+        let isWatched: Bool
+        let onOpen: () -> Void
+    }
+
     let game: FeedGame
     let isLiked: Bool
     let isSaved: Bool
@@ -26,6 +36,8 @@ struct HomePostCard: View {
     let onPlayOriginal: () -> Void
     /// Only for the author of the game.
     var onEditComic: (() -> Void)?
+    /// Nil on the comic's own page.
+    var feed: FeedPlace?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var heartBurst = false
@@ -45,19 +57,38 @@ struct HomePostCard: View {
             header
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-            ComicStrip(gameID: game.id, title: game.title, comic: comic, creatorName: creatorName,
-                       howToPlay: game.howItPlays?.line, onPlay: onPlay,
-                       onDoubleTapCover: likeFromDoubleTap)
-                .padding(.horizontal, 8)
-                .overlay(alignment: .top) { heart }
+            if let feed {
+                ComicCoverTile(game: game, position: feed.position, isWatched: feed.isWatched,
+                               onOpen: feed.onOpen)
+                    .padding(.horizontal, 8)
+            } else {
+                ComicStrip(gameID: game.id, title: game.title, comic: comic, creatorName: creatorName,
+                           howToPlay: game.howItPlays?.line, onPlay: onPlay,
+                           onDoubleTapCover: likeFromDoubleTap)
+                    .padding(.horizontal, 8)
+                    .overlay(alignment: .top) { heart }
+            }
             actionRow
                 .padding(.horizontal, 6)
+                .padding(.top, feed == nil ? 0 : 4)
+            // At the largest text sizes Play needs a row of its own.
+            if feed != nil, dynamicTypeSize.isAccessibilitySize {
+                play(fillsRow: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+            }
             details
                 .padding(.horizontal, 14)
                 .padding(.bottom, 14)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("home.post.\(game.id)")
+        .accessibilityIdentifier("\(feed == nil ? "home.post" : "feed.post").\(game.id)")
+    }
+
+    /// The feed stays behind an open comic, so its controls have names of
+    /// their own.
+    private func id(_ part: String) -> String {
+        "\(feed == nil ? "home.post" : "feed.post").\(part).\(game.id)"
     }
 
     // MARK: Header
@@ -84,7 +115,7 @@ struct HomePostCard: View {
             .buttonStyle(.plain)
             .disabled(!hasCreator)
             .accessibilityLabel(hasCreator ? "View profile for \(creatorName)" : creatorName)
-            .accessibilityIdentifier("home.post.creator.\(game.id)")
+            .accessibilityIdentifier(id("creator"))
 
             if HomePostPolicy.offersFollow(viewerID: viewerID, ownerID: game.ownerID, isFollowing: isFollowing) {
                 Button("Follow", action: onFollow)
@@ -92,7 +123,7 @@ struct HomePostCard: View {
                     .foregroundStyle(ArcadePulseTheme.electricViolet)
                     .frame(minWidth: ArcadePulseTheme.minimumTarget, minHeight: ArcadePulseTheme.minimumTarget)
                     .accessibilityLabel("Follow \(creatorName)")
-                    .accessibilityIdentifier("home.post.follow.\(game.id)")
+                    .accessibilityIdentifier(id("follow"))
             }
             Spacer(minLength: 0)
             Menu {
@@ -100,7 +131,7 @@ struct HomePostCard: View {
                     Button(action: onEditComic) {
                         Label("Edit my comic", systemImage: "book")
                     }
-                    .accessibilityIdentifier("home.post.editComic.\(game.id)")
+                    .accessibilityIdentifier(id("editComic"))
                 }
                 if let link = HomeShareLink.url(for: game.id) {
                     ShareLink(item: link) { Label("Share", systemImage: "paperplane") }
@@ -108,7 +139,7 @@ struct HomePostCard: View {
                 Button(action: onRemix) {
                     Label("Remix this game", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .accessibilityIdentifier("home.post.remix.\(game.id)")
+                .accessibilityIdentifier(id("remix"))
                 Button(action: onNotInterested) {
                     Label("Not interested", systemImage: "eye.slash")
                 }
@@ -119,7 +150,7 @@ struct HomePostCard: View {
                     Button(role: .destructive, action: onBlock) {
                         Label("Block creator", systemImage: "hand.raised")
                     }
-                    .accessibilityIdentifier("home.post.block.\(game.id)")
+                    .accessibilityIdentifier(id("block"))
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -128,7 +159,7 @@ struct HomePostCard: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("More for \(game.title)")
-            .accessibilityIdentifier("home.post.more.\(game.id)")
+            .accessibilityIdentifier(id("more"))
         }
         .foregroundStyle(ArcadePulseTheme.textPrimary)
     }
@@ -162,36 +193,49 @@ struct HomePostCard: View {
             iconButton(isLiked ? "heart.fill" : "heart",
                        tint: isLiked ? ArcadePulseTheme.neonMagenta : ArcadePulseTheme.textPrimary,
                        label: isLiked ? "Unlike \(game.title)" : "Like \(game.title)",
-                       id: "home.post.like.\(game.id)", action: onToggleLike)
+                       id: id("like"), action: onToggleLike)
             iconButton("bubble.right", tint: ArcadePulseTheme.textPrimary,
                        label: "Comments on \(game.title)",
-                       id: "home.post.comments.\(game.id)", action: onComments)
+                       id: id("comments"), action: onComments)
             if let link = HomeShareLink.url(for: game.id) {
                 ShareLink(item: link) {
-                    Image(systemName: "paperplane")
-                        .font(.title3)
-                        .frame(width: ArcadePulseTheme.minimumTarget, height: ArcadePulseTheme.minimumTarget)
-                        .contentShape(Rectangle())
+                    actionIcon("paperplane")
                 }
                 .foregroundStyle(ArcadePulseTheme.textPrimary)
                 .accessibilityLabel("Share \(game.title)")
-                .accessibilityIdentifier("home.post.share.\(game.id)")
+                .accessibilityIdentifier(id("share"))
             }
             Spacer(minLength: 0)
+            if feed != nil, !dynamicTypeSize.isAccessibilitySize {
+                play(fillsRow: false)
+                    .padding(.trailing, 4)
+            }
             iconButton(isSaved ? "bookmark.fill" : "bookmark", tint: ArcadePulseTheme.textPrimary,
                        label: isSaved ? "Remove \(game.title) from saved" : "Save \(game.title)",
-                       id: "home.post.save.\(game.id)", action: onToggleSave)
+                       id: id("save"), action: onToggleSave)
         }
+    }
+
+    private func play(fillsRow: Bool) -> some View {
+        ComicPlayButton(title: game.title, minHeight: ArcadePulseTheme.minimumTarget,
+                        fillsRow: fillsRow, action: onPlay)
+            .accessibilityIdentifier(id("play"))
+    }
+
+    /// Grows with the reader's text size, and never into its neighbor.
+    private func actionIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+            .frame(minWidth: ArcadePulseTheme.minimumTarget, minHeight: ArcadePulseTheme.minimumTarget)
+            .contentShape(Rectangle())
     }
 
     private func iconButton(_ symbol: String, tint: Color, label: String, id: String,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.title3)
+            actionIcon(symbol)
                 .foregroundStyle(tint)
-                .frame(width: ArcadePulseTheme.minimumTarget, height: ArcadePulseTheme.minimumTarget)
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -205,7 +249,7 @@ struct HomePostCard: View {
             if let likes = HomePostPolicy.likesLine(likeCount) {
                 Text(likes)
                     .font(.subheadline.weight(.semibold))
-                    .accessibilityIdentifier("home.post.likes.\(game.id)")
+                    .accessibilityIdentifier(id("likes"))
             }
             if let remixLine = HomePostPolicy.remixLine(game.remixOf) {
                 Button(action: onPlayOriginal) {
@@ -219,30 +263,34 @@ struct HomePostCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Plays the original game")
-                .accessibilityIdentifier("home.post.remixedFrom.\(game.id)")
+                .accessibilityIdentifier(id("remixedFrom"))
             }
             if let caption = ComicPolicy.captionBelow(game, comic: comic) {
                 (Text(creatorName).fontWeight(.semibold) + Text(" ") + Text(caption))
                     .font(.subheadline)
+                    .lineLimit(feed == nil ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("home.post.caption.\(game.id)")
+                    .accessibilityIdentifier(id("caption"))
             }
-            if let topics = game.topics, !topics.isEmpty {
+            if feed == nil, let topics = game.topics, !topics.isEmpty {
                 Text(topics.prefix(4).map { "#\($0)" }.joined(separator: " "))
                     .font(.subheadline)
                     .foregroundStyle(ArcadePulseImmersiveFeedStyle.cyan)
                     .lineLimit(1)
                     .accessibilityLabel("Topics: \(topics.prefix(4).joined(separator: ", "))")
             }
-            Button(action: onComments) {
-                Text(HomePostPolicy.commentsLine(commentCount))
-                    .font(.subheadline)
-                    .foregroundStyle(ArcadePulseTheme.textSecondary)
-                    .frame(minHeight: 32, alignment: .leading)
-                    .contentShape(Rectangle())
+            // In the feed the speech bubble is enough until there is one.
+            if feed == nil || (commentCount ?? 0) > 0 {
+                Button(action: onComments) {
+                    Text(HomePostPolicy.commentsLine(commentCount))
+                        .font(.subheadline)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .frame(minHeight: 32, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(id("viewComments"))
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("home.post.viewComments.\(game.id)")
         }
         .foregroundStyle(ArcadePulseTheme.textPrimary)
     }

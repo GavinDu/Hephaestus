@@ -16,7 +16,7 @@ extension XCUIApplication {
     /// Sign in with Apple screen instead. `.accessCode` is what a test build
     /// shows on a phone, and uses the practice server with real sessions.
     ///
-    /// The gallery's covers play their comics without end, and the test
+    /// Discover's covers play their comics without end, and the test
     /// runner waits for a screen that holds still, so by default they do.
     static func hephaestus(signedInAs fakeUser: String? = nil,
                            signIn: ProfileSignIn = .apple, movingComics: Bool = false) -> XCUIApplication {
@@ -44,10 +44,10 @@ extension XCUIApplication {
             .firstMatch
     }
 
-    /// Launches on Discover and gives its first cover once the gallery
+    /// Launches on Discover and gives its first cover once the feed
     /// shows. The first request on a freshly booted simulator can fail;
     /// Discover offers Try again, so use it a bounded number of times, as a
-    /// person would. A gallery that never loads still fails the test.
+    /// person would. A feed that never loads still fails the test.
     @MainActor @discardableResult
     func openDiscover(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         launch()
