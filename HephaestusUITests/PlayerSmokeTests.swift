@@ -1587,9 +1587,41 @@ final class PlayerSmokeTests: XCTestCase {
             XCTAssertTrue(!title.exists || title.frame.minY < top - 20, "The feed should scroll.")
             Thread.sleep(forTimeInterval: 2)
             capture("after", name, app)
+            if !landscape {
+                let spread = try XCTUnwrap(Self.colorSpreadBesideTheClock())
+                XCTAssertLessThan(spread, 12, "The scrolled feed should stay clear of the status bar.")
+            }
             app.terminate()
         }
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// How much the color changes along the status bar, over a cover's place
+    /// but beside the clock and the battery: next to nothing on plain ground.
+    @MainActor
+    private static func colorSpreadBesideTheClock() -> Int? {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let (width, height) = (CGFloat(screen.width), CGFloat(screen.height))
+        let strip = isPad
+            ? CGRect(x: width * 0.32, y: 2, width: width * 0.12, height: height * 0.01)
+            : CGRect(x: width * 0.05, y: height * 0.005, width: width * 0.05, height: height * 0.055)
+        guard let part = screen.cropping(to: strip) else { return nil }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(
+                data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(part, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        return (0..<3).map { channel in
+            let values = stride(from: channel, to: pixels.count, by: 4).map { Int(pixels[$0]) }
+            return (values.max() ?? 0) - (values.min() ?? 0)
+        }.max()
     }
 
     @MainActor
