@@ -103,9 +103,7 @@ final class CreateContentSmokeTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         keepCreateShot("create-content-92-comic-why", app)
         // Scrolling on puts the keyboard away.
-        let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)))
+        dragOnce(app, on: why, from: 0.5, to: 0.4)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
                       "The keyboard should not cover the panels.")
         let second = app.switches["comic.edit.include.2"].firstMatch
@@ -162,15 +160,29 @@ final class CreateContentSmokeTests: XCTestCase {
     /// Short drags along the edge, clear of the fields, until it can be used.
     @MainActor
     private func drag(_ app: XCUIApplication, to element: XCUIElement, from: Double, to: Double) {
-        let window = app.windows.firstMatch
-        let page = window.frame.height
+        let page = app.windows.firstMatch.frame.height
         for _ in 0..<16 {
             if element.exists, element.isHittable,
                element.frame.minY > page * 0.12, element.frame.maxY < page * 0.86 { break }
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: from))
-                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: to)))
+            dragOnce(app, on: element, from: from, to: to)
         }
         XCTAssertTrue(element.exists && element.isHittable, "\(element) should come into view.")
+    }
+
+    /// One short drag along the left edge of the page that holds an element.
+    /// On iPad that page doesn't start at the edge of the window.
+    @MainActor
+    private func dragOnce(_ app: XCUIApplication, on element: XCUIElement, from: Double, to: Double) {
+        let window = app.windows.firstMatch
+        var x = window.frame.width * 0.02
+        if element.exists {
+            let page = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
+            if page.exists { x = page.frame.minX + 8 }
+        }
+        let corner = window.coordinate(withNormalizedOffset: .zero)
+        let height = window.frame.height
+        corner.withOffset(CGVector(dx: x, dy: height * from))
+            .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: height * to)))
     }
 
     /// The pictures come back in reach after changing the way to play, each

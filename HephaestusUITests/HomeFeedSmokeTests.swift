@@ -233,8 +233,8 @@ final class HomeFeedSmokeTests: XCTestCase {
         keep(app, "home-creator-profile-grid")
     }
 
-    /// At the largest text size covers stand one to a row, and every word of
-    /// the comic grows with the reader's setting.
+    /// At the largest text size covers grow, to one a row on iPhone, and every
+    /// word of the comic grows with the reader's setting.
     @MainActor
     func testAComicReadsAtTheLargestTextSize() throws {
         let app = XCUIApplication.hephaestus(startOnHome: true)
@@ -244,7 +244,7 @@ final class HomeFeedSmokeTests: XCTestCase {
         let pip = cover(app, of: "Pip's Little Light")
         scroll(app, to: pip, most: 24)
         waitForPicture(pip)
-        XCTAssertGreaterThan(pip.frame.width, app.windows.firstMatch.frame.width * 0.6)
+        XCTAssertGreaterThanOrEqual(pip.frame.width, 280, "A cover needs room for large words.")
         keep(app, "home-9-large-gallery")
         app.tapReceived(pip)
         let first = app.descendants(matching: .any)["comic.panel.1"].firstMatch
