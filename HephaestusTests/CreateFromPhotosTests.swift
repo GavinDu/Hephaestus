@@ -214,6 +214,13 @@ struct CreateFromPhotosTests {
         #expect(request.template?.pack == game.pack?.id && request.style == game.style?.id)
     }
 
+    @Test func whatSomebodyPlaysWithIsInTheirGame() throws {
+        let catalog = try catalog()
+        let game = draft(picture(["people", "soccer", "ball"], people: true)).game(in: catalog)
+        #expect(game.members(.goodie).map(\.name) == ["gem"], "What goes with a ball, not only with a person.")
+        #expect(game.pitch?.contains("ur hero") == true && game.members(.hero).first?.name == "picture 1")
+    }
+
     @Test func nobodyEatsADrawing() throws {
         // The way to play where the hero eats what it finds.
         var catalog = try catalog()
