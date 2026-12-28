@@ -1577,9 +1577,11 @@ final class PlayerSmokeTests: XCTestCase {
             Thread.sleep(forTimeInterval: 4)
             capture("before", name, app)
             let title = app.descendants(matching: .any)["home.title"].firstMatch
+            let top = title.frame.minY
             app.swipeUp(velocity: .slow)
             app.swipeUp(velocity: .slow)
-            XCTAssertFalse(title.exists && title.isHittable, "The gallery should scroll.")
+            // On a large iPad in landscape nearly every cover fits already.
+            XCTAssertTrue(!title.exists || title.frame.minY < top - 20, "The gallery should scroll.")
             Thread.sleep(forTimeInterval: 2)
             capture("after", name, app)
             app.terminate()

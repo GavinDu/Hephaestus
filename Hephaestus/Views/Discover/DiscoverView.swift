@@ -157,14 +157,6 @@ struct DiscoverView: View {
                 onToggleLike: { toggleLike(run.game) })
         }
         .sheet(item: $remixGame) { game in RemixSheet(parent: game) }
-        .confirmationDialog("Block this creator?", isPresented: Binding(
-            get: { blockingGame != nil }, set: { if !$0 { blockingGame = nil } }
-        ), titleVisibility: .visible, presenting: blockingGame) { game in
-            Button("Block creator", role: .destructive) { block(game) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("You won't see their games, and they won't see yours.")
-        }
         .sheet(item: $commentsGame) { game in
             CommentsSheet(game: game) { change in commentChanges[game.id, default: 0] += change }
         }
@@ -384,6 +376,8 @@ struct DiscoverView: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, minHeight: 280)
+            // Or its name replaces the button's own.
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("home.error")
         } else if visibleGames.isEmpty && isLoadingMore {
             ProgressView("Looking through more games…")
@@ -493,6 +487,16 @@ struct DiscoverView: View {
         .navigationTitle(game.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        // An alert, and on the page itself: from the stack around it, a
+        // confirmation dialog never came up on iPad.
+        .alert("Block this creator?", isPresented: Binding(
+            get: { blockingGame != nil }, set: { if !$0 { blockingGame = nil } }
+        ), presenting: blockingGame) { game in
+            Button("Block creator", role: .destructive) { block(game) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You won't see their games, and they won't see yours.")
+        }
         .accessibilityIdentifier("home.comic")
     }
 

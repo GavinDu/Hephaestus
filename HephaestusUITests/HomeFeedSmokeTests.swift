@@ -290,5 +290,6 @@ final class HomeFeedSmokeTests: XCTestCase {
         app.buttons["Block creator"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["You won't see their games, and they won't see yours."].firstMatch
             .waitForExistence(timeout: 5), "Blocking should ask first.")
+        keep(app, "home-block")
     }
 }
