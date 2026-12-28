@@ -97,25 +97,19 @@ struct ComicDrift: ViewModifier {
 
 /// A wide picture seen from its left side to its right.
 private struct ComicLookAcross: View {
+    let panel: GameComic.Panel
+    let gameID: String
     let picture: UIImage
     let seconds: Double
 
     @State private var isAcross = false
 
     var body: some View {
-        GeometryReader { proxy in
-            let scale = max(proxy.size.width / picture.size.width, proxy.size.height / picture.size.height)
-            let width = picture.size.width * scale
-            let height = picture.size.height * scale
-            Image(uiImage: picture)
-                .resizable()
-                .frame(width: width, height: height)
-                .offset(x: isAcross ? proxy.size.width - width : 0, y: (proxy.size.height - height) / 2)
-        }
-        .clipped()
-        .onAppear {
-            withAnimation(.easeInOut(duration: seconds * 0.75).delay(0.4)) { isAcross = true }
-        }
+        ComicPicture(panel: panel, gameID: gameID, isTile: true, loaded: picture,
+                     side: isAcross ? .trailing : .leading)
+            .onAppear {
+                withAnimation(.easeInOut(duration: seconds * 0.75).delay(0.4)) { isAcross = true }
+            }
     }
 }
 
@@ -180,7 +174,8 @@ struct ComicReelFrame: View {
         if let picture {
             VStack(spacing: 0) {
                 if panel.kind == .photo, ComicReel.looksAcross(picture.size) {
-                    ComicLookAcross(picture: picture, seconds: ComicReel.seconds(beat, in: comic))
+                    ComicLookAcross(panel: panel, gameID: gameID, picture: picture,
+                                    seconds: ComicReel.seconds(beat, in: comic))
                 } else {
                     ComicPicture(panel: panel, gameID: gameID, isTile: true, topRoom: Self.titleRoom,
                                  loaded: picture, isAlive: true)
