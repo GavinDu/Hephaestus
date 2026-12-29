@@ -75,7 +75,60 @@ struct CreateFromPhotosTests {
         #expect(first.suggestedTitle == "Cat and the Falling Fish")
         #expect(first.pitch == "The cat catches fish and dodges rain clouds in the garden.")
         #expect(first.recommendation.reason == "Picked to go with the cat in your photo.")
-        #expect(first.told == ["Good morning! Cat is filling a basket with fish.", "The basket is almost full!"])
+        #expect(first.told == ["Fish! Run, cat!", "The basket is almost full!"],
+                "Who the hero is says how it begins, and the world the rest.")
+    }
+
+    @Test func aPlaceIsCalledWhatItIsAndTheStoryHappensThere() throws {
+        let catalog = try catalog()
+        let draft = draft(picture(["outdoor", "sky", "beach"], subject: false))
+        let game = draft.game(in: catalog)
+        #expect(game.members(.place).map(\.name) == ["beach"])
+        #expect(game.suggestedTitle == "The Way Back to the Beach")
+        #expect(draft.request(in: catalog)?.content?.assets.first?.caption == "beach")
+        #expect(draft.request(in: catalog)?.template?.placeKind == "beach")
+        let ideas = draft.suggestions(in: catalog)
+        #expect(ideas.contains { $0.game.told.first == "What a beach! The turtle picks up shells." }, "\(ideas.map(\.game.told))")
+    }
+
+    @Test func theStoryKnowsWhoIsInThePicture() throws {
+        let catalog = try catalog()
+        let named = draft(picture(["cat"], caption: "Mochi"))
+        #expect(named.game(in: catalog).told.first == "Fish! Run, Mochi!")
+        #expect(named.request(in: catalog)?.template?.heroKind == "cat")
+        // Whatever somebody holds, a person plays, and nobody is named.
+        let player = draft(picture(["ball"], people: true))
+        #expect(player.request(in: catalog)?.template?.heroKind == "person")
+        #expect(player.request(in: catalog)?.content?.assets.first?.caption == nil)
+        let sent = try JSONEncoder().encode(BackendAPI.TemplatePick(play: "dodge", pack: "garden"))
+        #expect(!String(decoding: sent, as: UTF8.self).contains("kind"), "What isn't known isn't sent.")
+    }
+
+    @Test func aGuessNamesOnlyTheKindOfThing() {
+        func name(_ maybe: [String], labels: [String] = [], people: Bool = false) -> String? {
+            CreateAssetSignals(labels: labels, maybe: maybe, hasPeople: people, hasSubject: true).likelyName
+        }
+        #expect(name(["food", "fruit", "pear"]) == "fruit")
+        #expect(name(["animal", "arthropods", "insect", "butterfly", "moth"]) == "butterfly")
+        #expect(name(["art", "illustrations", "cat"]) == nil, "A drawing may be of anybody.")
+        #expect(name(["people", "ball"]) == nil && name(["ball"], people: true) == nil)
+        #expect(name(["fruit"], labels: ["material"]) == nil, "Something else was seen for certain.")
+    }
+
+    @Test func aPlaceIsNamedByWhatStandsThere() {
+        func place(_ labels: [String], maybe: [String] = [], subject: Bool = true) -> String? {
+            CreateAssetSignals(labels: labels, maybe: maybe, hasSubject: subject).placeName
+        }
+        #expect(place(["outdoor", "sky", "blue_sky"], maybe: ["structure", "building", "tower"]) == "tower")
+        #expect(place(["shrub"], maybe: ["structure", "domicile", "apartment"]) == "house")
+        #expect(place([], maybe: ["outdoor", "water", "river"], subject: false) == "river")
+        #expect(place(["dog", "outdoor"], maybe: ["forest"]) == nil)
+    }
+
+    @Test func whereSomebodyIsLeansToAWorld() throws {
+        let catalog = try catalog()
+        let inside = CreateFit(pieces: [CreateRecommender.Piece(picture(["dog"], maybe: ["animal", "beach"]))], idea: "", catalog: catalog)
+        #expect(inside.score("pack", "ocean") > 0 && inside.found.first?.subject.id == "dog")
     }
 
     @Test func aNameTheCreatorGaveIsInEverySentence() throws {
@@ -90,8 +143,8 @@ struct CreateFromPhotosTests {
         let catalog = try catalog()
         let ideas = draft(picture(["ice_cream"])).suggestions(in: catalog)
         #expect(ideas[0].game.members(.hero).map(\.name) == ["ice cream"])
-        #expect(ideas[1].game.members(.goodie).map(\.name) == ["ice cream"])
-        #expect(ideas[1].game.members(.hero).map(\.name) == ["bunny"])
+        #expect(ideas.last?.game.members(.goodie).map(\.name) == ["ice cream"], "Their own thing plays first.")
+        #expect(ideas.last?.game.members(.hero).map(\.name) == ["bunny"])
     }
 
     @Test func aPhotoOfAPlaceGetsAHeroWhoLivesThere() throws {
@@ -284,6 +337,7 @@ struct CreateFromPhotosTests {
     @Test func wordsAreFilledInWhole() {
         #expect(CreateWording.fill("{hero} runs {place}.", with: ["hero": "the cat", "place": ""]) == "The cat runs.")
         #expect(CreateWording.fill("{Hero} runs", with: ["Hero": nil]) == nil)
+        #expect(CreateWording.addressed("Run, {hero}! {hero} runs.", to: "the cat") == "Run, cat! {hero} runs.")
         #expect(CreateWording.sentences("hi! it's fun. go") == "Hi! It's fun. Go")
         #expect(CreateWording.several("leaf") == "leaves" && CreateWording.several("fish") == "fish"
                 && CreateWording.several("strawberry") == "strawberries" && CreateWording.several("fruit") == "fruit")

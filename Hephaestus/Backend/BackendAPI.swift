@@ -1353,6 +1353,15 @@ final class BackendAPI: ObservableObject {
         var length: String? = nil
         var surprise: String? = nil
         var progress: String? = nil
+        /// What the hero is and where a picture was taken, as subjects of
+        /// the catalog ("cat" for a cat called Mochi), so the story fits.
+        var heroKind: String? = nil
+        var placeKind: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case play, pack, title, hero, `catch`, dodge, trail, meet, level, length, surprise, progress
+            case heroKind = "hero_kind", placeKind = "place_kind"
+        }
 
         /// The creator's answers beyond the world, look and name. What they
         /// did not answer is left out: the backend has the same defaults.
