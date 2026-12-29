@@ -1,0 +1,1 @@
+[{"photo": "person_waist.jpg", "labels": ["person", "people", "adult"], "maybe": [], "color": [0.5, 0.5, 0.45], "people": true, "cutout": "person_waist.cut.png", "figure": "waist"}, {"photo": "tower.jpg", "labels": ["city", "cityscape", "building"], "maybe": [], "color": [0.5, 0.5, 0.45], "people": false}]
