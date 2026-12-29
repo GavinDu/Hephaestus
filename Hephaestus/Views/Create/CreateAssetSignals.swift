@@ -8,7 +8,7 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     /// What Vision sees, most certain first ("dog", "beach").
     var labels: [String] = []
     /// What it may show as well. Good enough to suggest with when nothing
-    /// is certain, and never used as a name.
+    /// is certain, and named only by a plain kind ("fruit", not "pear").
     var maybe: [String] = []
     /// Somebody's face is in it. Who it is, is never looked at.
     var hasPeople = false
@@ -52,10 +52,36 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
         return broad
     }
 
+    /// The plain name, or when nothing is certain the kind of thing that
+    /// was most likely seen. The page shows it, and a creator can change it.
+    var likelyName: String? {
+        if let plainName { return plainName }
+        guard hasSubject, labels.isEmpty, !showsPerson else { return nil }
+        let seen = CreateWords.set(in: maybe.joined(separator: " "))
+        guard seen.isDisjoint(with: CreateWords.drawn) else { return nil }
+        return CreateWords.kinds.first { seen.contains($0.seen) }?.name
+    }
+
     /// A picture of somewhere rather than of someone or something.
     var isPlace: Bool {
-        (!hasSubject || showsOnlyScenery) && !showsPerson && words.isDisjoint(with: CreateWords.drawn)
-            && !words.isDisjoint(with: CreateWords.scenery)
+        guard !showsPerson, words.isDisjoint(with: CreateWords.drawn) else { return false }
+        if !hasSubject, labels.isEmpty {
+            // Nothing stands out and nothing is certain: a view of water.
+            let seen = CreateWords.set(in: maybe.joined(separator: " "))
+            return seen.isDisjoint(with: CreateWords.drawn) && !seen.isDisjoint(with: CreateWords.scenery)
+        }
+        return (!hasSubject || showsOnlyScenery) && !words.isDisjoint(with: CreateWords.scenery)
+    }
+
+    /// What people call the place it shows ("tower"), the most telling word
+    /// first. What was seen for certain goes before what may be there.
+    var placeName: String? {
+        guard isPlace else { return nil }
+        for list in [labels, maybe] {
+            let seen = Set(list.flatMap(CreateWords.list(in:)).map(CreateWords.singular))
+            if let place = CreateWords.places.first(where: { seen.contains($0.seen) }) { return place.name }
+        }
+        return nil
     }
 
     /// A house or a tower can be cut out of its photo, and is still a place:
@@ -111,6 +137,29 @@ nonisolated enum CreateWords {
     ]
     /// Said only when nothing closer is seen.
     static let broad: Set<String> = ["fruit", "berry", "plant", "toy", "drawing", "painting", "bag"]
+    /// What to call a thing that is only likely there, most telling first.
+    /// A pear may be an apple, and both are fruit.
+    static let kinds: [(seen: String, name: String)] = [
+        ("butterfly", "butterfly"), ("ladybug", "ladybug"), ("insect", "bug"), ("bird", "bird"), ("fish", "fish"),
+        ("dog", "dog"), ("cat", "cat"), ("rabbit", "rabbit"), ("horse", "horse"), ("dinosaur", "dinosaur"),
+        ("fruit", "fruit"), ("vegetable", "vegetable"), ("cake", "cake"), ("cookie", "cookie"), ("pizza", "pizza"),
+        ("flower", "flower"), ("bicycle", "bicycle"), ("motorcycle", "motorcycle"), ("automobile", "car"), ("car", "car"),
+        ("airplane", "airplane"), ("boat", "boat"), ("train", "train"), ("ball", "ball"), ("teddy", "teddy bear"),
+        ("toy", "toy"), ("robot", "robot"), ("guitar", "guitar"), ("shoe", "shoe"), ("hat", "hat"), ("cup", "cup"),
+        ("mug", "mug"), ("book", "book"),
+    ]
+    /// What people call a place, most telling first.
+    static let places: [(seen: String, name: String)] = [
+        ("castle", "castle"), ("lighthouse", "lighthouse"), ("windmill", "windmill"), ("bridge", "bridge"),
+        ("waterfall", "waterfall"), ("volcano", "volcano"), ("tower", "tower"), ("skyscraper", "skyscraper"),
+        ("belltower", "tower"), ("ruin", "ruins"), ("playground", "playground"), ("beach", "beach"), ("shore", "beach"),
+        ("island", "island"), ("harbour", "harbor"), ("harbor", "harbor"), ("pier", "pier"), ("mountain", "mountain"),
+        ("canyon", "canyon"), ("cliff", "cliff"), ("glacier", "glacier"), ("desert", "desert"), ("building", "building"),
+        ("house", "house"), ("domicile", "house"), ("apartment", "building"), ("street", "street"), ("city", "city"),
+        ("cityscape", "city"), ("lake", "lake"), ("river", "river"), ("creek", "creek"), ("ocean", "sea"), ("sea", "sea"),
+        ("forest", "forest"), ("garden", "garden"), ("park", "park"), ("hill", "hill"), ("field", "field"), ("snow", "snow"),
+        ("kitchen", "kitchen"), ("road", "road"), ("valley", "valley"), ("water", "water"),
+    ]
     /// The same, in two words.
     static let phrases: Set<String> = [
         "ice cream", "teddy bear", "polar bear", "birthday cake", "hot dog", "sea lion", "christmas tree", "guinea pig",

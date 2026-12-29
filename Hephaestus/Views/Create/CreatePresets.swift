@@ -35,9 +35,11 @@ enum CreatePresets {
             // than one world fits.
             func worth(_ c: Candidate) -> Double {
                 var worth = c.score
-                if !packs.contains(c.pack) { worth += 0.8 }
+                if !packs.contains(c.pack) { worth += 1.6 }
                 if !styles.contains(c.style) { worth += 0.4 }
-                if c.isSwapped && out.count == 1 { worth += 3 }
+                // Their own thing plays first. In the last idea somebody
+                // may be after it instead.
+                if c.isSwapped { worth += out.count == most - 1 ? 1 : -3 }
                 return worth
             }
             var pick: Int?
@@ -95,7 +97,10 @@ enum CreatePresets {
         }
 
         func world(_ id: String) -> Double {
-            fit.score("pack", id) + (CreateRecommender.worldMatch(id, pieces: pieces, idea: words, catalog: catalog)?.score ?? 0)
+            let fits = fit.score("pack", id)
+            let named = CreateRecommender.worldMatch(id, pieces: pieces, idea: words, catalog: catalog)?.score ?? 0
+            // What goes with their pictures has counted the same words.
+            return fits + (fits > 0 && words.isEmpty ? 0.4 * named : named)
         }
         let packs = catalog.packs.map(\.id).filter { own.packID == nil || own.packID == $0 }
         let fitting = packs.filter { world($0) > 0 }
@@ -160,6 +165,8 @@ enum CreatePresets {
                                 fit: CreateFit, catalog: TemplateCatalog) -> Bool {
         if isEating(play), !inedible(pieces, fit: fit).isEmpty { return false }
         let things = pieces.filter { !$0.isPlace }
+        // Something nobody has a word for is no good to chase.
+        guard things.allSatisfy({ !$0.caption.isEmpty || $0.signals.likelyName != nil }) else { return false }
         return !things.isEmpty && !own.isAnswered("hero") && !own.isAnswered("catch")
             && catalog.question("hero") != nil && catalog.asks("catch", for: play)
             && things.allSatisfy { !$0.isPerson && !$0.isAnimal && $0.role == nil && $0.signals != CreateAssetSignals() }

@@ -75,7 +75,8 @@ struct CreatePicture: Identifiable {
     /// What it shows, said plainly. Whoever is in a drawing is somebody, not
     /// "the drawing", but a drawing can be collected.
     func plainName(as role: CreateContentRole?) -> String? {
-        guard role != .place, let plain = signals.plainName else { return nil }
+        if role == .place { return signals.placeName }
+        guard let plain = signals.likelyName else { return nil }
         return role != .goodie && CreateWords.drawn.contains(plain) ? nil : plain
     }
 

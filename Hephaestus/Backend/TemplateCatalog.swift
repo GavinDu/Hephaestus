@@ -59,6 +59,8 @@ struct TemplateCatalog: Decodable, Equatable {
         /// "at the beach", for a picture of somewhere.
         var place: String?
         var goes: [String: [String]]
+        /// What a game with this in it says, over its world's words.
+        var told: Told?
     }
 
     /// How much of their own a creator can put in one game.
@@ -130,10 +132,12 @@ struct TemplateCatalog: Decodable, Equatable {
     /// What a world says in a game whose creator wrote no story, with
     /// `{hero}`, `{goodies}` and `{hazards}` in it.
     struct Told: Decodable, Equatable {
-        var open: String
+        var open: String?
         /// How it opens when there is nothing to collect.
-        var dodge: String
-        var near: String
+        var dodge: String?
+        /// Half way.
+        var mid: String?
+        var near: String?
     }
 
     struct Style: Decodable, Equatable, Identifiable {

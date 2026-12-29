@@ -364,7 +364,9 @@ enum CreateRecommender {
         case "garden": close = color.green == max(color.red, color.green, color.blue) && color.spread > 0.12
         default: close = false
         }
-        return close ? Match(score: 1.5, why: "The world matches the colors of your pictures.") : nil
+        // Once something is recognized, that says more.
+        let isKnown = pieces.contains { !$0.signals.labels.isEmpty || !$0.caption.isEmpty }
+        return close ? Match(score: isKnown ? 0.5 : 1.5, why: "The world matches the colors of your pictures.") : nil
     }
 
     /// The answers an idea names, in the order it names them.
