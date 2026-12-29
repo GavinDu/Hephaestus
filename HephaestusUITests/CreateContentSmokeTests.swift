@@ -199,13 +199,16 @@ final class CreateContentSmokeTests: XCTestCase {
         let field = app.textFields["discover.search.field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        field.typeText("best friends\n")
+        // Search looks in the title, the creator and the topics.
+        field.typeText("big adventure\n")
         let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed.post.gen' OR identifier BEGINSWITH 'home.cover.'"))
         _ = cards.firstMatch.waitForExistence(timeout: 20)
         Thread.sleep(forTimeInterval: 3)
         keepCreateShot("create-content-95-in-discover", app)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'My cat and dog are best friends.'")).firstMatch
-            .waitForExistence(timeout: 10), "The new game should be in Discover.")
+        let mine = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'My cat and dog are best friends.'")).firstMatch
+        for _ in 0..<6 where !mine.waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(mine.exists, "The new game should be in Discover, with the words it was given.")
+        keepCreateShot("create-content-96-its-words-in-discover", app)
     }
 
     /// A switch in a row of its own: its handle is at the right end.
