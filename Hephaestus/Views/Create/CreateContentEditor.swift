@@ -17,7 +17,7 @@ struct CreateStoryEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("What you write here stays in your game. AI fills in what you leave out and connects your story.")
+            Text("Your story shows in your game and its comic. Notes only help to make the game. AI fills in what you leave out.")
                 .font(.caption)
                 .foregroundStyle(ArcadePulseTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

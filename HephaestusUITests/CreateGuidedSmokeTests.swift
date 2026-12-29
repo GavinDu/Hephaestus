@@ -37,9 +37,39 @@ final class CreateGuidedSmokeTests: XCTestCase {
         XCTAssertTrue(make.exists && make.isEnabled && make.isHittable,
                       "There is a whole game from the start, so Make is ready at once.")
         make.tap()
-        XCTAssertFalse(app.buttons["create.sourceConsent"].firstMatch.waitForExistence(timeout: 1),
-                       "Nothing is uploaded, so no permission is asked.")
         app.playNewCreateGame(shot: "create-guided-quick-game", in: self)
+        XCTAssertEqual(app.staticTexts["create.post.status"].firstMatch.label,
+                       "It's in Discover with its comic. Anyone can play it.")
+    }
+
+    /// Keeping a game is a choice nobody has to make, and posting it later is
+    /// one tap.
+    @MainActor
+    func testOnlyMeStaysPrivateUntilItIsPosted() throws {
+        let app = openPage()
+        let audience = app.buttons["create.audience"].firstMatch
+        XCTAssertTrue(audience.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(audience.frame.height, 43.5)
+        audience.tap()
+        let onlyMe = app.buttons["Only me"].firstMatch
+        XCTAssertTrue(onlyMe.waitForExistence(timeout: 5))
+        keepCreateShot("create-guided-8-audience", app)
+        onlyMe.tap()
+        let make = app.buttons["create.make"].firstMatch
+        let renamed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Make my game'"), object: make)
+        XCTAssertEqual(XCTWaiter.wait(for: [renamed], timeout: 5), .completed, make.label)
+        keepCreateShot("create-guided-9-only-me", app)
+        make.tap()
+        app.playNewCreateGame(shot: "create-guided-private-game", in: self)
+        let status = app.staticTexts["create.post.status"].firstMatch
+        XCTAssertEqual(status.label, "Only you can see it.")
+        let post = app.buttons["create.post.post"].firstMatch
+        for _ in 0..<4 where !post.isHittable { app.swipeUp() }
+        post.tap()
+        let posted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "It's in Discover with its comic. Anyone can play it."), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [posted], timeout: 20), .completed, status.label)
+        keepCreateShot("create-guided-10-posted-later", app)
     }
 
     /// Part by part. Each change keeps the others, and the page says what

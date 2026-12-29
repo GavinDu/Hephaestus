@@ -33,7 +33,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Up to ten pictures added on Create, sent when the person makes a game. They show in it, a picture of a place as its background. A video stays on the device; only one still from it is sent. What the pictures show is read on the device to suggest a game. Of that, only a plain name such as cat is sent with a picture, for a person cut off by the photo a word for how much of them shows such as waist, and the game's own name and choices that follow from it, such as fish to collect. The page shows them all first. A picture shows in the public comic of a posted game only when its maker puts it there. -->
+		<!-- Up to ten pictures added on Create, sent when the person makes a game. They show in it, a picture of a place as its background. A video stays on the device; only one still from it is sent. What the pictures show is read on the device to suggest a game. Of that, only a plain name such as cat is sent with a picture, and the game's own name and choices that follow from it, such as fish to collect. The page shows them all first. For a person whom the photo cuts off, one word for how much of them shows, such as waist, is sent as well. The pictures of a game that is posted also show in its public comic, as the page says above the button that makes and posts it, until its maker takes them out. A game made for only its maker shows them to nobody else. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
@@ -46,7 +46,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Games people make: titles, ideas, notes, story, and the comic their maker chooses to show with a posted one. Also scores and taps from finished runs, which are sent without an account. The kinds of games a person makes also order the game ideas they are shown. -->
+		<!-- Games people make: titles, ideas, notes, story, and the comic a posted one is told with, which its maker can change or take down. Also scores and taps from finished runs, which are sent without an account. The kinds of games a person makes also order the game ideas they are shown. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeGameplayContent</string>

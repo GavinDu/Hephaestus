@@ -108,47 +108,6 @@ enum CreateErrorPresentation {
     }
 }
 
-/// Active Create-screen guard against duplicate public POSTs while the server
-/// receipt is unknown. This is intentionally not a durable cross-launch journal;
-/// authoritative server reconciliation remains a separate contract (#412).
-struct CreatePublishAttemptGate {
-    enum State: Equatable { case ready, inFlight, acknowledged, unconfirmed }
-    private(set) var state: State = .ready
-    private(set) var gameID: String?
-
-    func canBegin(for gameID: String) -> Bool {
-        !gameID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        state == .ready && (self.gameID == nil || self.gameID == gameID)
-    }
-
-    mutating func begin(for gameID: String) -> Bool {
-        guard canBegin(for: gameID) else { return false }
-        self.gameID = gameID
-        state = .inFlight
-        return true
-    }
-
-    mutating func acknowledge(for gameID: String) {
-        guard self.gameID == gameID, state == .inFlight else { return }
-        state = .acknowledged
-    }
-
-    mutating func markUnconfirmed(for gameID: String) {
-        guard self.gameID == gameID, state == .inFlight else { return }
-        state = .unconfirmed
-    }
-
-    /// The backend answered that it posted nothing, so trying again is safe.
-    mutating func refuse(for gameID: String) {
-        guard self.gameID == gameID, state == .inFlight else { return }
-        state = .ready
-    }
-
-    mutating func resetForNewLocalGame() {
-        self = CreatePublishAttemptGate()
-    }
-}
-
 /// One-shot source-owned host Profile handoff. Native destination changes
 /// cannot happen underneath a still-presented Creator Studio sheet.
 struct CreatorStudioProfileDismissGate {
@@ -181,20 +140,30 @@ enum CreateMakePolicy {
         idea.count > maxIdeaCharacters ? String(idea.prefix(maxIdeaCharacters)) : idea
     }
 
-    /// The idea line offered on the publish form: what the creator typed,
-    /// or nothing. Never the backend's guess about a picture.
+    /// The idea line a game is posted with: what the creator typed, or
+    /// nothing. Never the backend's guess about a picture. The backend counts
+    /// an emoji made of several parts as several characters.
     static func initialIdeaLine(typedIdea: String) -> String {
-        trimmedIdea(typedIdea).split(whereSeparator: \.isNewline).joined(separator: " ")
+        let line = trimmedIdea(typedIdea).split(whereSeparator: \.isNewline).joined(separator: " ")
+        guard line.unicodeScalars.count > maxIdeaCharacters else { return line }
+        var kept = ""
+        for character in line where (kept + String(character)).unicodeScalars.count <= maxIdeaCharacters {
+            kept.append(character)
+        }
+        return kept
     }
 }
 
 /// Add photos and videos → a whole game is recommended from them → change
-/// anything, or nothing → it is made and opens to play → publish it.
+/// anything, or nothing → one tap makes it with its comic, posts both and
+/// opens it to play.
 struct CreateView: View {
     let onOpenProfile: () -> Void
+    let onOpenDiscover: (() -> Void)?
 
-    init(onOpenProfile: @escaping () -> Void = {}) {
+    init(onOpenProfile: @escaping () -> Void = {}, onOpenDiscover: (() -> Void)? = nil) {
         self.onOpenProfile = onOpenProfile
+        self.onOpenDiscover = onOpenDiscover
     }
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -202,8 +171,9 @@ struct CreateView: View {
         case pick
         case starting
         case generating(JobStatus)
-        case done(gameID: String)
-        case failed(String)
+        case done(gameID: String, game: GameDetail?)
+        /// `canRepeat`: the same request can be sent again as it is.
+        case failed(String, canRepeat: Bool = false)
     }
 
     @State private var phase: Phase = .pick
@@ -219,27 +189,12 @@ struct CreateView: View {
     @State private var photoSelectionError: String?
     /// How many picked photos and videos are still being read, on device.
     @State private var loadingSources = 0
-    /// Given for the pictures on screen, right before they are sent.
-    @State private var hasSourceConsent = false
-    @State private var hasPublicPublishConsent = false
-    /// Sent with publish as allow_remixes. The backend only lets other
-    /// players remix a post whose creator allowed it.
-    @State private var allowRemixes = true
-    @State private var publishIdea = ""
+    /// Everyone, unless the creator says otherwise for this game.
+    @State private var audience = CreateAudience.everyone
+    @State private var requestName = CreateRequestName()
+    /// False while the backend can't be asked how the game is coming along.
+    @State private var isInReach = true
     @State private var autoPlayedGameID: String?
-    /// The publish-time play check of the finished game, when one ran.
-    @State private var playCheck: PlayCheckResult?
-    @State private var publishCaption = ""
-    @State private var publishTopics = ""
-    @State private var publishMessage: String?
-    @State private var publishWaits = false
-    @State private var isPublishing = false
-    @State private var publishAttemptGate = CreatePublishAttemptGate()
-    /// What could go in the game's comic; nil on a backend without comics.
-    @State private var comic: ComicDraft?
-    /// Off until the creator turns it on: their pictures and story stay
-    /// private unless they choose to show them.
-    @State private var showsComic = false
     @State private var playerRequest: PixiPlayerRequest?
     @State private var showsProjects = false
     @State private var studioProfileDismissGate = CreatorStudioProfileDismissGate()
@@ -254,27 +209,23 @@ struct CreateView: View {
                 case .pick:
                     pickView
                 case .starting:
-                    ProgressView("Making your game…")
-                        .accessibilityIdentifier("create.progress")
+                    makingView
                 case .generating(let job):
-                    ProgressView("Making your game…")
-                        .accessibilityIdentifier("create.progress")
-                        .task(id: job.job_id) { await pollJob(job.job_id) }
-                case .done(let gameID):
+                    makingView
+                        .task(id: job.job_id) { await follow(job.job_id) }
+                case .done(let gameID, let game):
                     ScrollView {
-                        doneView(gameID: gameID)
+                        doneView(gameID: gameID, game: game)
                             .frame(maxWidth: .infinity)
                     }
-                        .scrollDismissesKeyboard(.interactively)
-                        .task(id: gameID) { await loadComic(gameID: gameID) }
                         .onAppear {
                             // Straight into play: the finished game opens once.
                             if autoPlayedGameID != gameID {
                                 autoPlayedGameID = gameID
-                                playerRequest = PixiPlayerRequest(gameID: gameID, title: "Your game")
+                                playerRequest = PixiPlayerRequest(gameID: gameID, title: game?.title ?? "Your game")
                             }
                         }
-                case .failed(let message):
+                case .failed(let message, let canRepeat):
                     ScrollView {
                         VStack(spacing: 16) {
                             Text("Something went wrong").font(.headline)
@@ -282,6 +233,17 @@ struct CreateView: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("create.error.message")
+                            if canRepeat {
+                                // The same request again: had it arrived the
+                                // first time, this finds that game.
+                                Button("Try again") {
+                                    phase = .pick
+                                    Task { await make() }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .frame(minWidth: 180, minHeight: 48)
+                                .accessibilityIdentifier("create.failure.repeat")
+                            }
                             // This only goes back to the page; it sends
                             // nothing.
                             Text("Everything you added is still here.")
@@ -289,7 +251,7 @@ struct CreateView: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button("Edit and try again") { phase = .pick }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.bordered)
                                 .frame(minWidth: 180, minHeight: 48)
                                 .accessibilityIdentifier("create.failure.edit")
                             Button("Start over", role: .destructive) { showsStartOverConfirmation = true }
@@ -401,7 +363,7 @@ struct CreateView: View {
         }
         .onAppear { isSignedIn = !BackendConfig.currentUserID.isEmpty }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            makeButton
+            makeBar
                 .frame(maxWidth: horizontalSizeClass == .regular ? 760 : 520)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -494,13 +456,35 @@ struct CreateView: View {
         !isSignedIn || (loadingSources == 0 && draft.canMake(hasCatalog: catalog != nil))
     }
 
+    /// Make, and what it does. Nothing asks again after it.
+    @ViewBuilder
+    private var makeBar: some View {
+        if isSignedIn {
+            VStack(spacing: 8) {
+                makeButton
+                HStack(alignment: .center, spacing: 12) {
+                    Text(CreatePostWords.makeNote(audience, pictures: draft.pictures.count))
+                        .font(.footnote)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("create.make.note")
+                    CreateAudienceMenu(audience: $audience)
+                }
+            }
+            // The page behind it has to stay readable too.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        } else {
+            makeButton
+        }
+    }
+
     private var makeButton: some View {
         Button {
             guard isSignedIn else { return onOpenProfile() }
-            // Pictures are only ever sent right after the creator agreed.
-            if !draft.pictures.isEmpty && !hasSourceConsent { sheet = .consent } else { Task { await make() } }
+            Task { await make() }
         } label: {
-            Label(isSignedIn ? "Make my game" : "Sign in to make it",
+            Label(isSignedIn ? CreatePostWords.makeButton(audience) : "Sign in to make it",
                   systemImage: isSignedIn ? "sparkles" : "person.crop.circle")
                 .font(.headline.weight(.bold))
                 .foregroundStyle(.black)
@@ -512,7 +496,23 @@ struct CreateView: View {
         .buttonStyle(.plain)
         .disabled(!canMake)
         .opacity(canMake ? 1 : 0.45)
+        .accessibilityHint(isSignedIn ? CreatePostWords.makeNote(audience, pictures: draft.pictures.count) : "")
         .accessibilityIdentifier("create.make")
+    }
+
+    private var makingView: some View {
+        VStack(spacing: 14) {
+            ProgressView("Making your game…")
+                .accessibilityIdentifier("create.progress")
+            Text(isInReach ? CreatePostWords.making(audience) : CreatePostWords.outOfReach)
+                .font(.subheadline)
+                .foregroundStyle(ArcadePulseTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("create.progress.note")
+        }
+        .frame(maxWidth: 420)
+        .padding(24)
     }
 
     // MARK: Changing a part
@@ -574,15 +574,6 @@ struct CreateView: View {
                 CreateStoryEditor(draft: $draft.story, hasPictures: !draft.pictures.isEmpty, told: game?.told ?? [],
                                   hero: example?.hero ?? "Mochi", likes: example?.likes ?? "fish", avoids: example?.avoids ?? "the vacuum")
             }
-        case .consent:
-            CreateSheetFrame(title: "Before you make it") {
-                CreateConsentSheet(count: draft.pictures.count) {
-                    hasSourceConsent = true
-                    self.sheet = nil
-                    Task { await make() }
-                }
-            }
-            .presentationDetents([.medium, .large])
         }
     }
 
@@ -630,16 +621,12 @@ struct CreateView: View {
     private func removePicture(_ id: UUID) {
         draft.pictures.removeAll { $0.id == id }
         if !draft.hasOwnThings { draft.forgetSuggestion() }
-        if draft.pictures.isEmpty { hasSourceConsent = false }
     }
 
     private func addPictures(_ items: [PhotosPickerItem]) {
-        // Revocation happens BEFORE any await: consent given for the
-        // pictures on screen never covers one that is still loading.
         photoLoadTask?.cancel()
         photoSelectionEpoch &+= 1
         let requestEpoch = photoSelectionEpoch
-        hasSourceConsent = false
         photoSelectionError = nil
         let adding = Array(items.prefix(mostPictures - draft.pictures.count))
         loadingSources = adding.count
@@ -649,7 +636,7 @@ struct CreateView: View {
                 let kind = CreateSourceKind.from(contentTypes: item.supportedContentTypes)
                 let loaded = await loadSource(item, kind: kind)
                 // A stale or cancelled transfer must never put an
-                // earlier private image behind the current consent.
+                // earlier private image among the ones on screen.
                 guard requestEpoch == photoSelectionEpoch, !Task.isCancelled else { return }
                 loadingSources -= 1
                 guard CreatePhotoSelectionPolicy.mayCommitLoadedImage(
@@ -662,7 +649,6 @@ struct CreateView: View {
                     unread += 1
                     continue
                 }
-                hasSourceConsent = false
                 draft.pictures.append(picture)
             }
             if unread > 0 {
@@ -696,168 +682,34 @@ struct CreateView: View {
         return prepared.flatMap { CreatePicture($0, isVideo: kind == .video) }
     }
 
-    private func doneView(gameID: String) -> some View {
+    private func doneView(gameID: String, game: GameDetail?) -> some View {
         VStack(spacing: 18) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(.green)
             Text("Your game is ready!").font(.title2)
                 .accessibilityIdentifier("create.done.title")
-            if let check = playCheck, let line = PlayCheckPresentation.passedLine(check) {
+            if let check = game?.play_check, let line = PlayCheckPresentation.passedLine(check) {
                 Label(line, systemImage: "checkmark.seal.fill")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("create.done.playCheck")
             }
             ArcadePulsePlayCTA {
-                playerRequest = PixiPlayerRequest(gameID: gameID, title: "Your game")
+                playerRequest = PixiPlayerRequest(gameID: gameID, title: game?.title ?? "Your game")
             }
             .frame(maxWidth: 420)
             Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Share it with the community").font(.headline)
-                TextField(
-                    "Idea line",
-                    text: $publishIdea,
-                    prompt: Text("Your idea, shown on the game's card").foregroundColor(
-                        .white.opacity(ArcadePulseCreateFieldTokens.promptOpacity)
-                    )
-                )
-                .onChange(of: publishIdea) { _, newValue in
-                    let bounded = CreateMakePolicy.bounded(newValue)
-                    if bounded != newValue { publishIdea = bounded }
-                }
-                .modifier(ArcadePulseCreatePublishFieldStyle())
-                .accessibilityLabel("Idea line")
-                .accessibilityHint("Shown on your game's card. Clear it to leave it off.")
-                .accessibilityIdentifier("create.publish.idea")
-                Text("Your idea line is shown on the game's card. Clear it to leave it off.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                TextField(
-                    "Add a caption",
-                    text: $publishCaption,
-                    prompt: Text("Add a caption").foregroundColor(
-                        .white.opacity(ArcadePulseCreateFieldTokens.promptOpacity)
-                    ),
-                    axis: .vertical
-                )
-                .lineLimit(1...4)
-                .modifier(ArcadePulseCreatePublishFieldStyle())
-                .accessibilityLabel("Add a caption")
-                .accessibilityIdentifier("create.publish.caption")
-
-                TextField(
-                    "Topics, separated by commas",
-                    text: $publishTopics,
-                    prompt: Text("Topics, separated by commas").foregroundColor(
-                        .white.opacity(ArcadePulseCreateFieldTokens.promptOpacity)
-                    )
-                )
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .modifier(ArcadePulseCreatePublishFieldStyle())
-                .accessibilityLabel("Topics, separated by commas")
-                .accessibilityIdentifier("create.publish.topics")
-                comicChoice(gameID: gameID)
-                Toggle("Let others remix this game", isOn: $allowRemixes)
-                    .disabled(isPublishing || publishAttemptGate.state != .ready)
-                    .accessibilityIdentifier("create.publish.allowRemixes")
-                Toggle("I agree to share this game with everyone", isOn: $hasPublicPublishConsent)
-                    .accessibilityIdentifier("create.publicPublishConsent")
-                if let publishMessage {
-                    Text(publishMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("create.publish.status")
-                    // A refused post is not there to look for.
-                    if publishAttemptGate.state != .ready {
-                        Button {
-                            showsProjects = true
-                        } label: {
-                            Label("Check My Projects", systemImage: "square.stack.3d.up")
-                                .frame(maxWidth: .infinity, minHeight: 48)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("create.publish.projects")
-                    }
-                }
-                Button {
-                    Task { await publish(gameID: gameID) }
-                } label: {
-                    if isPublishing { ProgressView() }
-                    else if publishAttemptGate.state == .acknowledged {
-                        Label(PublishedPostWords.button(waits: publishWaits), systemImage: "checkmark.circle.fill")
-                    } else if publishAttemptGate.state == .unconfirmed {
-                        Label("Submission unconfirmed", systemImage: "exclamationmark.circle")
-                    } else {
-                        Label("Publish game", systemImage: "paperplane.fill")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled((showsComic && comic?.canSend != true) ||
-                          !PlayableExpression.canPublishPublicly(hasConsent: hasPublicPublishConsent, isPublishing: isPublishing) ||
-                          !publishAttemptGate.canBegin(for: gameID))
-                .accessibilityIdentifier("create.publish.action")
-            }
-            .frame(maxWidth: 420)
+            MadeGamePost(gameID: gameID, title: game?.title ?? "Your game",
+                         idea: CreateMakePolicy.initialIdeaLine(typedIdea: draft.idea),
+                         game: game, onOpenDiscover: onOpenDiscover)
+                .id(gameID)
+                .frame(maxWidth: 420)
             Button("Make another") { reset() }
-                .disabled(isPublishing)
+                .frame(minHeight: ArcadePulseTheme.minimumTarget)
                 .accessibilityIdentifier("create.publish.makeAnother")
         }
         .padding()
-    }
-
-    /// Whether the comic goes with it, and what posting makes public.
-    @ViewBuilder
-    private func comicChoice(gameID: String) -> some View {
-        if let current = comic {
-            ComicPublishChoice(gameID: gameID, draft: Binding(
-                get: { comic ?? current }, set: { comic = $0 }), isOn: $showsComic)
-                .disabled(isPublishing || publishAttemptGate.state != .ready)
-                // What was agreed to has changed.
-                .onChange(of: showsComic) { _, isOn in if isOn { hasPublicPublishConsent = false } }
-                .onChange(of: current.choice) { if showsComic { hasPublicPublishConsent = false } }
-        }
-        Text(showsComic
-             ? "Publishing puts this game in Discover right away, with its idea line, caption, topics, and the comic with the pictures and words you chose. Anyone can see and play it."
-             : "Publishing puts this game in Discover right away, with its idea line, caption and topics. Anyone can see and play it.")
-            .font(.caption).foregroundStyle(.secondary)
-    }
-
-    private func publish(gameID: String) async {
-        guard PlayableExpression.canPublishPublicly(hasConsent: hasPublicPublishConsent, isPublishing: isPublishing),
-              publishAttemptGate.begin(for: gameID) else { return }
-        isPublishing = true
-        defer { isPublishing = false }
-        let topics = publishTopics.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        do {
-            let idea = CreateMakePolicy.initialIdeaLine(typedIdea: publishIdea)
-            let post = try await BackendAPI.shared.publishPost(
-                gameID: gameID, caption: publishCaption, topics: topics,
-                allowRemixes: allowRemixes,
-                idea: idea.isEmpty ? nil : idea,
-                comic: showsComic ? comic?.choice : nil)
-            publishAttemptGate.acknowledge(for: gameID)
-            publishWaits = post.moderationStatus == "pending"
-            publishMessage = PublishedPostWords.message(what: "game", waits: publishWaits)
-        } catch let refused as ComicRejection {
-            publishAttemptGate.refuse(for: gameID)
-            publishMessage = refused.message
-        } catch {
-            // The server may have accepted a public POST even if the response
-            // was lost. Do not offer another blind submit in this session.
-            publishAttemptGate.markUnconfirmed(for: gameID)
-            publishMessage = CreateErrorPresentation.message(for: error, stage: .publish)
-        }
-    }
-
-    private func loadComic(gameID: String) async {
-        guard comic == nil else { return }
-        // Left out quietly when it can't be loaded: the game still posts,
-        // with nothing private in it.
-        comic = try? await BackendAPI.shared.fetchComicDraft(gameID: gameID)
     }
 
     private func reset() {
@@ -870,84 +722,51 @@ struct CreateView: View {
         pickerItems = []
         draft = CreateDraft()
         sheet = nil
-        publishIdea = ""
         autoPlayedGameID = nil
-        publishCaption = ""
-        publishTopics = ""
-        publishMessage = nil
-        publishAttemptGate.resetForNewLocalGame()
-        comic = nil
-        showsComic = false
-        hasSourceConsent = false
-        hasPublicPublishConsent = false
-        allowRemixes = true
+        requestName.finish()
+        isInReach = true
+        audience = .everyone
     }
 
-    /// One tap from the page to a game, built as the page shows it and
-    /// without a review step. Pictures, their names and parts, and the
-    /// story go together as a content kit.
+    /// One tap from the page to a posted game, built as the page shows it.
+    /// Pictures, their names and parts, and the story go together as a
+    /// content kit. The backend posts the game with its comic when it is
+    /// ready, so closing the app in between changes nothing.
     private func make() async {
         guard case .pick = phase, let request = draft.request(in: catalog) else { return }
-        if !draft.pictures.isEmpty {
-            guard PlayableExpression.canSubmitSource(hasImage: true, hasConsent: hasSourceConsent) else { return }
-        }
-        publishIdea = CreateMakePolicy.initialIdeaLine(typedIdea: draft.idea)
-        playCheck = nil
+        let idea = CreateMakePolicy.initialIdeaLine(typedIdea: draft.idea)
+        var body = BackendAPI.CreateGameBody(
+            ingest_id: nil, elements: [], intent: request.intent, style: request.style,
+            content: request.content, template: request.template,
+            post: audience == .everyone ? BackendAPI.PostPlan(idea: idea.isEmpty ? nil : idea) : nil)
+        body.request_id = requestName.name(for: body)
+        isInReach = true
         phase = .starting
         do {
-            let resp: CreateGameResponse
-            if let content = request.content {
-                resp = try await BackendAPI.shared.createGame(
-                    content: content, intent: request.intent, style: request.style, template: request.template)
-            } else {
-                resp = try await BackendAPI.shared.createGame(
-                    ingestID: nil, elements: [], intent: request.intent, style: request.style, template: request.template)
-            }
-            phase = .generating(resp.job)
+            phase = .generating(try await BackendAPI.shared.createGame(body).job)
         } catch {
             phase = .failed((error as? ContentKitRejection)?.message
-                            ?? CreateErrorPresentation.message(for: error, stage: .generate))
+                            ?? CreateErrorPresentation.message(for: error, stage: .generate),
+                            canRepeat: GameMaking.isPassing(error))
         }
     }
 
-    /// Polls the job until it is playable. Games are created with
-    /// `auto_confirm`, so the backend builds straight through; a backend
-    /// that predates it still pauses at `awaiting_confirm`, and the design
-    /// is confirmed here once, without a review screen.
-    private func pollJob(_ jobID: String) async {
-        var confirmed = false
-        var interval = Duration.milliseconds(750)
-        while !Task.isCancelled {
-            try? await Task.sleep(for: interval)
-            interval = .seconds(2)
-            do {
-                let job = try await BackendAPI.shared.fetchJob(id: jobID)
-                switch job.status {
-                case "awaiting_confirm":
-                    if !confirmed {
-                        confirmed = true
-                        try await BackendAPI.shared.confirmGame(id: job.game_id)
-                    }
-                    phase = .generating(job)
-                case "done":
-                    playCheck = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
-                    phase = .done(gameID: job.game_id)
-                    return
-                case "failed":
-                    // A failed play check has its own words; the job's
-                    // error text is never shown.
-                    let check = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
-                    phase = .failed(PlayCheckPresentation.failureMessage(check)
-                                    ?? CreateErrorPresentation.failedJobMessage())
-                    return
-                default:
-                    phase = .generating(job)
-                }
-            } catch {
-                phase = .failed(CreateErrorPresentation.message(for: error, stage: confirmed ? .confirm : .poll))
-                return
-            }
+    private func follow(_ jobID: String) async {
+        let gameID: String
+        if case .generating(let job) = phase { gameID = job.game_id } else { return }
+        switch await GameMaking.follow(jobID, onReach: { isInReach = $0 }) {
+        case .ready(let game):
+            requestName.finish()
+            phase = .done(gameID: gameID, game: game)
+        case .failed(let message):
+            requestName.finish()
+            phase = .failed(message)
+        case .lost(let message):
+            // The game may be made and posted all the same, so its name stays
+            // and the same page finds it again.
+            phase = .failed(message, canRepeat: true)
+        case nil:
+            break
         }
     }
 }
-

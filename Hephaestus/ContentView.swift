@@ -231,7 +231,7 @@ struct ContentView: View {
         case .discover:
             DiscoverView(onOpenProfile: { navigate(to: .profile) })
         case .create:
-            CreateView(onOpenProfile: { navigate(to: .profile) })
+            CreateView(onOpenProfile: { navigate(to: .profile) }, onOpenDiscover: { navigate(to: .discover) })
         case .studio:
             CreatorStudioView(onOpenProfile: { navigate(to: .profile) })
         case .library:
