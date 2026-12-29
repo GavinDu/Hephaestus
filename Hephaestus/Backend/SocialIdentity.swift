@@ -159,11 +159,16 @@ struct RemixGameBody: Encodable {
     /// Omitted when nil, so the remix plays like its parent.
     var genre: String? = nil
     var recipe_changes: RecipeChanges? = nil
+    /// As in `CreateGameBody`.
+    var post: BackendAPI.PostPlan? = nil
+    var request_id: String? = nil
 
-    init(parent_game_id: String, genre: String? = nil, recipe_changes: RecipeChanges? = nil) {
+    init(parent_game_id: String, genre: String? = nil, recipe_changes: RecipeChanges? = nil,
+         post: BackendAPI.PostPlan? = nil) {
         self.parent_game_id = parent_game_id
         self.genre = genre
         self.recipe_changes = recipe_changes
+        self.post = post
     }
 }
 

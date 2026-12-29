@@ -229,7 +229,7 @@ enum ComicRejection: Error, Equatable {
         case .pictureRefused:
             "One of your pictures can't be shown in a comic. Take it out and try again. Nothing was sent."
         case .picturesUnavailable:
-            "Your pictures can't be checked right now. Try again later, or turn your comic off. Nothing was sent."
+            "Your pictures can't be checked right now. Try again later. Nothing was sent."
         }
     }
 }

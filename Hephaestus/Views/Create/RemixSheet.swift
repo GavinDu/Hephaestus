@@ -22,27 +22,24 @@ enum RemixProgressPolicy {
         }
     }
 
-    /// The remix is private until its creator publishes it, and the server
-    /// names it after the original game.
+    /// The server names a remix after the original game.
     static func remixTitle(parentTitle: String) -> String {
         let title = parentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? "Remix" : "Remix: \(title)"
     }
 }
 
-/// What a creator reads after publishing. A post is public at once; the
-/// backend holds back only one whose words need a person to look first.
+/// What a creator reads after posting. A post is public at once; the backend
+/// holds back only one whose words need a person to look first.
 enum PublishedPostWords {
-    static func button(waits: Bool) -> String { waits ? "Waiting for a check" : "Published" }
-
     static func message(what: String, waits: Bool) -> String {
         waits ? "Your \(what) needs a quick check before it shows in Discover. You can see where it stands in My Projects."
               : "Your \(what) is in Discover now. Anyone can play it."
     }
 }
 
-/// Remix a published game: check that its creator allows it, build a
-/// private copy, play it, then publish it with a link back to the original.
+/// Remix a published game: check that its creator allows it, then one tap
+/// builds a copy and posts it with a link back to the original.
 struct RemixSheet: View {
     let parent: FeedGame
 
@@ -50,18 +47,14 @@ struct RemixSheet: View {
     @State private var stage: RemixStage = .checking
     @State private var workTask: Task<Void, Never>?
     @State private var playerRequest: PixiPlayerRequest?
-    @State private var caption = ""
-    @State private var topics = ""
-    @State private var allowRemixes = true
-    @State private var hasPublicPublishConsent = false
-    @State private var isPublishing = false
-    @State private var publishGate = CreatePublishAttemptGate()
-    @State private var publishMessage: String?
-    @State private var publishWaits = false
+    @State private var audience = CreateAudience.everyone
+    @State private var requestName = CreateRequestName()
+    @State private var isInReach = true
+    /// The finished remix, when it could be read.
+    @State private var remix: GameDetail?
     /// The gameplay the creator picks, for a parent that kept its recipe.
     @State private var gameplay: RemixGameplayDraft?
     @State private var catalog: GenreCatalog?
-    @State private var playCheck: PlayCheckResult?
 
     var body: some View {
         NavigationStack {
@@ -88,7 +81,6 @@ struct RemixSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
-                        .disabled(isPublishing)
                         .accessibilityIdentifier("remix.close")
                 }
             }
@@ -126,14 +118,19 @@ struct RemixSheet: View {
                     catalog: catalog)
             }
             Section {
-                Text("Your remix starts from this game's gameplay and is called \"\(RemixProgressPolicy.remixTitle(parentTitle: parent.title))\". It stays private until you publish it.")
+                Text("Your remix starts from this game's gameplay and is called \"\(RemixProgressPolicy.remixTitle(parentTitle: parent.title))\". \(CreatePostWords.makeNote(audience, pictures: 0, remix: true))")
                     .font(.subheadline)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("remix.note")
+                Picker("Who can see it", selection: $audience) {
+                    ForEach(CreateAudience.allCases) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("remix.audience")
                 Button {
                     startRemix()
                 } label: {
-                    Label("Make my remix", systemImage: "arrow.triangle.2.circlepath")
+                    Label(CreatePostWords.makeButton(audience, remix: true), systemImage: "arrow.triangle.2.circlepath")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
@@ -152,6 +149,10 @@ struct RemixSheet: View {
                     Text(RemixProgressPolicy.label(for: status))
                 }
                 .accessibilityIdentifier("remix.generating")
+                Text(isInReach ? CreatePostWords.making(audience) : CreatePostWords.outOfReach)
+                    .font(.footnote)
+                    .foregroundStyle(ArcadePulseTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         case .failed(let message):
             Section {
@@ -172,7 +173,7 @@ struct RemixSheet: View {
     @ViewBuilder
     private func doneSections(gameID: String) -> some View {
         Section {
-            if let check = playCheck, let line = PlayCheckPresentation.passedLine(check) {
+            if let check = remix?.play_check, let line = PlayCheckPresentation.passedLine(check) {
                 Label(line, systemImage: "checkmark.seal.fill")
                     .font(.subheadline)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
@@ -189,47 +190,9 @@ struct RemixSheet: View {
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("remix.play")
         }
-        Section("Share it with the community") {
-            TextField("Add a caption", text: $caption, axis: .vertical)
-                .lineLimit(1...4)
-                .accessibilityIdentifier("remix.publish.caption")
-            TextField("Topics, separated by commas", text: $topics)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("remix.publish.topics")
-            Toggle("Let others remix this game", isOn: $allowRemixes)
-                .disabled(isPublishing || publishGate.state != .ready)
-                .accessibilityIdentifier("remix.publish.allowRemixes")
-            Text("Publishing puts this remix in Discover right away, with its caption, topics and a link to the original. Anyone can see and play it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Toggle("I agree to share this game with everyone",
-                   isOn: $hasPublicPublishConsent)
-                .accessibilityIdentifier("remix.publicPublishConsent")
-            if let publishMessage {
-                Text(publishMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("remix.publish.status")
-            }
-            Button {
-                Task { await publish(gameID: gameID) }
-            } label: {
-                if isPublishing {
-                    ProgressView()
-                } else if publishGate.state == .acknowledged {
-                    Label(PublishedPostWords.button(waits: publishWaits), systemImage: "checkmark.circle.fill")
-                } else if publishGate.state == .unconfirmed {
-                    Label("Submission unconfirmed", systemImage: "exclamationmark.circle")
-                } else {
-                    Label("Publish remix", systemImage: "paperplane.fill")
-                }
-            }
-            .disabled(!PlayableExpression.canPublishPublicly(
-                        hasConsent: hasPublicPublishConsent, isPublishing: isPublishing) ||
-                      !publishGate.canBegin(for: gameID))
-            .accessibilityIdentifier("remix.publish.action")
+        Section {
+            MadeGamePost(gameID: gameID, title: RemixProgressPolicy.remixTitle(parentTitle: parent.title),
+                         remixParentID: parent.id, game: remix)
         }
     }
 
@@ -268,75 +231,33 @@ struct RemixSheet: View {
     }
 
     private func generate() async {
+        var body = RemixGameBody(
+            parent_game_id: parent.id, genre: gameplay?.genreChange,
+            recipe_changes: gameplay?.changes.flatMap { $0.isEmpty ? nil : $0 },
+            post: audience == .everyone ? BackendAPI.PostPlan(idea: nil) : nil)
+        body.request_id = requestName.name(for: body)
+        isInReach = true
         let created: CreateGameResponse
         do {
-            created = try await BackendAPI.shared.createRemix(
-                parentGameID: parent.id,
-                genre: gameplay?.genreChange,
-                changes: gameplay?.changes)
+            created = try await BackendAPI.shared.createRemix(body)
         } catch {
             guard !Task.isCancelled else { return }
             stage = .failed(RemixOfferPolicy.errorMessage(for: error))
             return
         }
-        var confirmed = false
-        var interval = Duration.milliseconds(750)
-        while !Task.isCancelled {
-            try? await Task.sleep(for: interval)
-            interval = .seconds(2)
-            do {
-                let job = try await BackendAPI.shared.fetchJob(id: created.job.job_id)
-                guard !Task.isCancelled else { return }
-                switch job.status {
-                case "awaiting_confirm":
-                    if !confirmed {
-                        confirmed = true
-                        try await BackendAPI.shared.confirmGame(id: job.game_id)
-                    }
-                    stage = .generating(job.status)
-                case "done":
-                    playCheck = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
-                    stage = .done(gameID: job.game_id)
-                    return
-                case "failed":
-                    // A failed play check has its own words; the job's
-                    // error text is never shown.
-                    let check = try? await BackendAPI.shared.fetchGameDetail(id: job.game_id).play_check
-                    stage = .failed(PlayCheckPresentation.failureMessage(check)
-                                    ?? CreateErrorPresentation.failedJobMessage())
-                    return
-                default:
-                    stage = .generating(job.status)
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                stage = .failed(CreateErrorPresentation.message(
-                    for: error, stage: confirmed ? .confirm : .poll))
-                return
-            }
-        }
-    }
-
-    private func publish(gameID: String) async {
-        guard PlayableExpression.canPublishPublicly(
-                hasConsent: hasPublicPublishConsent, isPublishing: isPublishing),
-              publishGate.begin(for: gameID) else { return }
-        isPublishing = true
-        defer { isPublishing = false }
-        let topicList = topics.split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        do {
-            let post = try await BackendAPI.shared.publishPost(
-                gameID: gameID, caption: caption, topics: topicList,
-                remixParentID: parent.id, allowRemixes: allowRemixes)
-            publishGate.acknowledge(for: gameID)
-            publishWaits = post.moderationStatus == "pending"
-            publishMessage = PublishedPostWords.message(what: "remix", waits: publishWaits)
-        } catch {
-            // A lost response may still have published; never resend blindly.
-            publishGate.markUnconfirmed(for: gameID)
-            publishMessage = CreateErrorPresentation.message(for: error, stage: .publish)
+        switch await GameMaking.follow(created.job.job_id, onStatus: { stage = .generating($0) },
+                                       onReach: { isInReach = $0 }) {
+        case .ready(let game):
+            requestName.finish()
+            remix = game
+            stage = .done(gameID: created.job.game_id)
+        case .failed(let message):
+            requestName.finish()
+            stage = .failed(message)
+        case .lost(let message):
+            stage = .failed(message)
+        case nil:
+            break
         }
     }
 }

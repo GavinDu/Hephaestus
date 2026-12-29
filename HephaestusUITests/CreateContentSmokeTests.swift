@@ -21,8 +21,8 @@ final class CreateContentSmokeTests: XCTestCase {
     }
 
     /// Seven pictures become an adventure with a part for each. Changing a
-    /// part keeps the rest, nothing is sent before permission, and the game
-    /// that opens is the one on the page.
+    /// part keeps the rest, the game that opens is the one on the page, and it
+    /// is posted with its comic.
     @MainActor
     func testPhotosAndAVideoBecomeTheRecommendedGame() throws {
         let app = XCUIApplication.hephaestus(signedInAs: "fake-mika")
@@ -71,14 +71,14 @@ final class CreateContentSmokeTests: XCTestCase {
         app.closeCreateSheet()
         keepCreateShot("create-content-5-choices", app)
 
-        // Nothing is uploaded without permission.
-        app.buttons["create.make"].firstMatch.tap()
-        let agree = app.buttons["create.sourceConsent"].firstMatch
-        XCTAssertTrue(agree.waitForExistence(timeout: 5), "Pictures are only sent after the creator agrees.")
-        keepCreateShot("create-content-6-permission", app)
-        agree.tap()
+        // One tap does it all, and says so before it is tapped.
+        let make = app.buttons["create.make"].firstMatch
+        XCTAssertEqual(make.label, "Make and post my game")
+        let note = app.staticTexts["create.make.note"].firstMatch
+        XCTAssertTrue(note.label.contains("Discover") && note.label.contains("7 pictures"), note.label)
+        make.tap()
         app.playNewCreateGame(shot: "create-content-7-game", in: self)
-        try postWithAComic(app)
+        try seeItPosted(app)
     }
 
     /// The ideas name what is in the pictures, a tap on one makes it the
@@ -126,66 +126,86 @@ final class CreateContentSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["create.idea.lucky"].firstMatch.exists)
     }
 
-    /// Posting it: the pictures stay private unless the creator turns the
-    /// comic on, and then they see it, change it and leave one out first.
+    /// It is posted already, with a comic of the pictures: nothing is left to
+    /// confirm. Its creator can still change the comic, and take it all down.
     @MainActor
-    private func postWithAComic(_ app: XCUIApplication) throws {
-        let comic = app.switches["create.publish.comic"].firstMatch
-        XCTAssertTrue(comic.waitForExistence(timeout: 20), "A game made from pictures should offer a comic.")
-        XCTAssertEqual(comic.value as? String, "0", "Nothing private goes public unless the creator says so.")
-        let agree = app.switches["create.publicPublishConsent"].firstMatch
-        scrollUp(app, to: agree)
-        flip(agree)
-        XCTAssertEqual(agree.value as? String, "1")
-        scrollDown(app, to: comic)
-        keepCreateShot("create-content-91-post", app)
-        flip(comic)
+    private func seeItPosted(_ app: XCUIApplication) throws {
+        let status = app.staticTexts["create.post.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        XCTAssertEqual(status.label, "It's in Discover with its comic. Anyone can play it.")
+        XCTAssertEqual(app.switches.count, 0, "There is nothing to turn on.")
+        XCTAssertFalse(app.buttons["create.post.post"].exists, "There is nothing left to post.")
+        keepCreateShot("create-content-91-posted", app)
 
-        // Turning it on opens the comic, panel by panel.
-        let why = app.descendants(matching: .any)["comic.edit.why"].firstMatch
-        XCTAssertTrue(why.waitForExistence(timeout: 10), "Turning the comic on should show what goes in it.")
-        why.tap()
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { why.tap() }
-        why.typeText("My cat and dog are best friends.")
-        Thread.sleep(forTimeInterval: 2)
-        keepCreateShot("create-content-92-comic-why", app)
-        // Scrolling on puts the keyboard away.
-        dragOnce(app, on: why, from: 0.5, to: 0.4)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
-                      "The keyboard should not cover the panels.")
-        let second = app.switches["comic.edit.include.2"].firstMatch
-        scrollUp(app, to: second)
-        XCTAssertEqual(second.value as? String, "1")
-        flip(second)
-        XCTAssertEqual(second.value as? String, "0")
-        XCTAssertFalse(app.descendants(matching: .any)["comic.edit.text.2"].exists,
-                       "A panel that is left out needs no words.")
-        keepCreateShot("create-content-93-comic-choose", app)
-
-        for _ in 0..<6 where !app.buttons["Preview"].firstMatch.isHittable { app.swipeDown() }
+        // The comic holds their own pictures and what they wrote.
+        let comic = app.buttons["create.post.comic"].firstMatch
+        scrollUp(app, to: comic)
+        comic.tap()
+        let first = app.switches["comic.edit.include.1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "Its comic is there without having asked for it.")
+        XCTAssertEqual(first.value as? String, "1")
         app.buttons["Preview"].firstMatch.tap()
         let cover = app.descendants(matching: .any)["comic.panel.1"].firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 10))
         XCTAssertTrue(cover.label.contains("Your own picture."), cover.label)
         Thread.sleep(forTimeInterval: 2)
-        keepCreateShot("create-content-94-comic-preview", app)
-        app.buttons["comic.edit.done"].firstMatch.tap()
+        keepCreateShot("create-content-92-its-comic", app)
+        app.buttons["Choose"].firstMatch.tap()
+        let second = app.switches["comic.edit.include.2"].firstMatch
+        scrollUp(app, to: second)
+        flip(second)
+        XCTAssertEqual(second.value as? String, "0")
+        let send = app.buttons["comic.posted.send"].firstMatch
+        XCTAssertTrue(send.isEnabled, "A changed comic can be sent.")
+        send.tap()
+        let told = app.staticTexts["comic.posted.status"].firstMatch
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "People can see your comic now."), object: told)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 20), .completed, told.label)
+        app.buttons["comic.posted.close"].firstMatch.tap()
 
-        let summary = app.staticTexts["create.publish.comic.summary"].firstMatch
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
-        XCTAssertTrue(summary.label.contains("6 of your own pictures"), summary.label)
-        // What they agreed to has changed, so they are asked again.
-        scrollUp(app, to: agree)
-        XCTAssertEqual(agree.value as? String, "0")
-        flip(agree)
-        let publish = app.buttons["create.publish.action"].firstMatch
-        scrollUp(app, to: publish)
-        keepCreateShot("create-content-95-ready-to-post", app)
-        publish.tap()
-        let status = app.staticTexts["create.publish.status"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 20))
-        XCTAssertEqual(status.label, "Your game is in Discover now. Anyone can play it.")
-        keepCreateShot("create-content-96-posted", app)
+        // Its words are optional, and there to change.
+        let words = app.buttons["create.post.words"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        scrollUp(app, to: words)
+        words.tap()
+        let caption = app.descendants(matching: .any)["post.edit.caption"].firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 20))
+        caption.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { caption.tap() }
+        caption.typeText("My cat and dog are best friends.")
+        keepCreateShot("create-content-93-its-words", app)
+        app.buttons["post.edit.save"].firstMatch.tap()
+        XCTAssertTrue(caption.waitForNonExistence(timeout: 20), "Saving should close it.")
+
+        // Down, and back as it was.
+        let down = app.buttons["create.post.takeDown"].firstMatch
+        scrollUp(app, to: down)
+        down.tap()
+        let back = app.buttons["create.post.putBack"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 20))
+        XCTAssertEqual(status.label, "You took it down. Only you can see it.")
+        keepCreateShot("create-content-94-taken-down", app)
+        back.tap()
+        XCTAssertTrue(app.buttons["create.post.takeDown"].firstMatch.waitForExistence(timeout: 20))
+
+        // And there it is, for everyone.
+        let see = app.buttons["create.post.discover"].firstMatch
+        scrollDown(app, to: see)
+        see.tap()
+        let search = app.buttons["discover.search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 20))
+        search.tap()
+        let field = app.textFields["discover.search.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("best friends\n")
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed.post.gen' OR identifier BEGINSWITH 'home.cover.'"))
+        _ = cards.firstMatch.waitForExistence(timeout: 20)
+        Thread.sleep(forTimeInterval: 3)
+        keepCreateShot("create-content-95-in-discover", app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'My cat and dog are best friends.'")).firstMatch
+            .waitForExistence(timeout: 10), "The new game should be in Discover.")
     }
 
     /// A switch in a row of its own: its handle is at the right end.
@@ -260,9 +280,6 @@ final class CreateContentSmokeTests: XCTestCase {
         keepCreateShot("create-content-8-sticker", app)
 
         app.buttons["create.make"].firstMatch.tap()
-        let agree = app.buttons["create.sourceConsent"].firstMatch
-        XCTAssertTrue(agree.waitForExistence(timeout: 5))
-        agree.tap()
         app.playNewCreateGame(shot: "create-content-9-sticker-game", in: self)
     }
 }

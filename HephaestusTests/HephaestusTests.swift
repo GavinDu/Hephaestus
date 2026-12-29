@@ -1127,19 +1127,6 @@ struct HephaestusTests {
     #expect(expression.validationError() == "Interpretation claim identifiers must be unique.")
 }
 
-@Test func sourceUploadRequiresAnImageAndExplicitCreatorConsent() {
-    #expect(!PlayableExpression.canSubmitSource(hasImage: false, hasConsent: false))
-    #expect(!PlayableExpression.canSubmitSource(hasImage: true, hasConsent: false))
-    #expect(!PlayableExpression.canSubmitSource(hasImage: false, hasConsent: true))
-    #expect(PlayableExpression.canSubmitSource(hasImage: true, hasConsent: true))
-}
-
-@Test func publicPublishingRequiresSeparateConsentAndRejectsDuplicateSubmission() {
-    #expect(!PlayableExpression.canPublishPublicly(hasConsent: false, isPublishing: false))
-    #expect(!PlayableExpression.canPublishPublicly(hasConsent: true, isPublishing: true))
-    #expect(PlayableExpression.canPublishPublicly(hasConsent: true, isPublishing: false))
-}
-
 @Test func feedPreviewPathsResolveToBackendBeforeMediaLoading() throws {
     let data = """
     {"games":[{"game_id":"poster-game","title":"A drawing","preview_poster_url":"/v1/games/poster-game/previews/1/poster.png"}]}

@@ -6,7 +6,6 @@ enum CreateSheet: Identifiable, Equatable {
     case question(String)
     case title
     case story
-    case consent
 
     var id: String {
         switch self {
@@ -14,7 +13,6 @@ enum CreateSheet: Identifiable, Equatable {
         case .question(let id): "question.\(id)"
         case .title: "title"
         case .story: "story"
-        case .consent: "consent"
         }
     }
 }
@@ -489,48 +487,5 @@ struct CreateSheetFrame<Content: View>: View {
             }
         }
         .preferredColorScheme(.dark)
-    }
-}
-
-/// Asked right before the creator's pictures leave the device.
-struct CreateConsentSheet: View {
-    let count: Int
-    let onAgree: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(count == 1 ? "Send your picture to make the game?" : "Send your \(count) pictures to make the game?")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 10) {
-                point("They are uploaded to the service that makes your game, and they show in it.")
-                point("A video stays on your device. Only one still from it is sent.")
-                point("Sharing the game with others is a separate step after you play.")
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("create.sourceConsent.disclosure")
-            Button(action: onAgree) {
-                Text("I have permission to use them. Make my game")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.black)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(ArcadePulseTheme.playGradient(),
-                                in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("create.sourceConsent")
-        }
-    }
-
-    private func point(_ text: String) -> some View {
-        Label(text, systemImage: "checkmark.shield")
-            .font(.subheadline)
-            .foregroundStyle(ArcadePulseTheme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

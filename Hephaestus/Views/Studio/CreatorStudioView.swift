@@ -29,7 +29,7 @@ struct CreatorStudioView: View {
     @State private var loadError: String?
     @State private var lastFailureWasReset = false
     @State private var playerRequest: PixiPlayerRequest?
-    @State private var comicProject: CreatorProject?
+    @State private var managedProject: CreatorProject?
 
     private enum ProjectFilter: String, CaseIterable, Identifiable {
         case all, draft, generating, ready, failed
@@ -187,7 +187,7 @@ struct CreatorStudioView: View {
                 isLoading = false
                 isLoadingMore = false
                 playerRequest = nil
-                comicProject = nil
+                managedProject = nil
                 // Only the new account's fetch is asynchronous. The exact
                 // credential snapshot in load rejects stale responses.
                 if !BackendConfig.currentUserID.isEmpty {
@@ -197,8 +197,8 @@ struct CreatorStudioView: View {
             .fullScreenCover(item: $playerRequest) { req in
                 PixiPlayerSheet(gameID: req.gameID, title: req.title)
             }
-            .sheet(item: $comicProject) { project in
-                PostedComicSheet(gameID: project.gameID, title: project.title)
+            .sheet(item: $managedProject) { project in
+                ManagedGameSheet(project: project) { Task { await load(reset: true) } }
             }
             .accessibilityIdentifier("studio.arcadePulse.root")
         }
@@ -311,7 +311,7 @@ struct CreatorStudioView: View {
             studioGuideRow("Real progress", symbol: "clock.arrow.circlepath",
                            detail: "See what is being made, what is public and what only you can see.")
             studioGuideRow("Playable releases", symbol: "play.rectangle",
-                           detail: "Play opens only for games the service marks publicly playable.")
+                           detail: "Play your finished games, and post, edit or take down any of them.")
             Text("These features require a connected, authorized project service.")
                 .font(.caption)
                 .foregroundStyle(ArcadePulseTheme.textSecondary)
@@ -396,20 +396,22 @@ struct CreatorStudioView: View {
                     .font(.caption)
                     .foregroundStyle(ArcadePulseTheme.neonMagenta)
             }
-            if project.isPubliclyPlayable {
+            if project.isPlayable {
                 ArcadePulsePlayCTA {
                     playerRequest = PixiPlayerRequest(gameID: project.gameID, title: project.title)
                 }
-                Button { comicProject = project } label: {
-                    Label("Edit comic", systemImage: "book")
+                Button { managedProject = project } label: {
+                    Label(project.standing == .notPosted ? "Post it" : "Edit or take down",
+                          systemImage: project.standing == .notPosted ? "paperplane" : "slider.horizontal.3")
                         .frame(maxWidth: .infinity, minHeight: ArcadePulseTheme.minimumTarget)
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
-                .accessibilityLabel("Edit the comic of \(project.title)")
-                .accessibilityIdentifier("studio.project.comic.\(project.gameID)")
+                .accessibilityLabel(project.standing == .notPosted
+                                    ? "Post \(project.title)" : "Edit or take down \(project.title)")
+                .accessibilityIdentifier("studio.project.manage.\(project.gameID)")
             } else {
-                Label("Not publicly playable yet", systemImage: "lock")
+                Label("Not playable yet", systemImage: "lock")
                     .font(.caption)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
                     .frame(minHeight: 44)
@@ -534,6 +536,35 @@ struct CreatorStudioView: View {
             lastFailureWasReset = reset
             loadError = CreatorStudioErrorPresentation.message(for: error)
         }
+    }
+}
+
+/// One finished game of the creator's own: post it, change it or take it down.
+private struct ManagedGameSheet: View {
+    let project: CreatorProject
+    let onChanged: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                MadeGamePost(gameID: project.gameID, title: project.title,
+                             remixParentID: project.remixParentID, onChanged: onChanged)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+            }
+            .background(ArcadePulseTheme.canvas)
+            .navigationTitle(project.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("studio.manage.done")
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 

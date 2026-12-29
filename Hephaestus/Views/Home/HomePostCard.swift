@@ -36,6 +36,8 @@ struct HomePostCard: View {
     let onPlayOriginal: () -> Void
     /// Only for the author of the game.
     var onEditComic: (() -> Void)?
+    var onEditPost: (() -> Void)?
+    var onTakeDown: (() -> Void)?
     /// Nil on the comic's own page.
     var feed: FeedPlace?
 
@@ -133,6 +135,12 @@ struct HomePostCard: View {
                     }
                     .accessibilityIdentifier(id("editComic"))
                 }
+                if let onEditPost {
+                    Button(action: onEditPost) {
+                        Label("Edit its words", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier(id("editPost"))
+                }
                 if let link = HomeShareLink.url(for: game.id) {
                     ShareLink(item: link) { Label("Share", systemImage: "paperplane") }
                 }
@@ -142,6 +150,12 @@ struct HomePostCard: View {
                 .accessibilityIdentifier(id("remix"))
                 Button(action: onNotInterested) {
                     Label("Not interested", systemImage: "eye.slash")
+                }
+                if let onTakeDown {
+                    Button(role: .destructive, action: onTakeDown) {
+                        Label("Take it down", systemImage: "lock")
+                    }
+                    .accessibilityIdentifier(id("takeDown"))
                 }
                 Button(role: .destructive, action: onReport) {
                     Label("Report", systemImage: "exclamationmark.bubble")

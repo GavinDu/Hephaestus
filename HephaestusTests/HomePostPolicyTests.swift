@@ -127,7 +127,6 @@ struct HomePostPolicyTests {
     }
 
     @Test func publishingSaysWhereTheGameIsNow() {
-        #expect(PublishedPostWords.button(waits: false) == "Published")
         #expect(PublishedPostWords.message(what: "game", waits: false).contains("in Discover now"))
         #expect(PublishedPostWords.message(what: "game", waits: true).contains("check before it shows in Discover"))
     }
