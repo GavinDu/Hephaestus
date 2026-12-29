@@ -1,0 +1,1 @@
+[{"photo": "coffee_cut.jpg", "cutout": "coffee_cut.cut.png", "labels": ["coffee", "cup", "drink"], "maybe": [], "color": [0.5, 0.5, 0.45], "people": false}, {"photo": "apple_cut.jpg", "cutout": "apple_cut.cut.png", "labels": ["apple", "fruit", "food"], "maybe": [], "color": [0.5, 0.5, 0.45], "people": false}]
