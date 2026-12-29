@@ -23,9 +23,9 @@ for s in samples {
     human.upperBodyOnly = false
     do { try handler.perform([lift]) } catch { print("LIFT-ERROR \(s.n) \(error)") }
     for q in [face, human, animal, pose] as [VNRequest] { do { try handler.perform([q]) } catch { print("REQ-ERROR \(s.n) \(type(of: q)) \(error.localizedDescription)") } }
-    func box(_ b: CGRect) -> [Double] { [b.minX, 1-b.maxY, b.maxX, 1-b.minY].map { ($0*1000).rounded()/1000 } }
+    func box(_ b: CGRect) -> [Double] { let v: [Double] = [Double(b.minX), 1.0 - Double(b.maxY), Double(b.maxX), 1.0 - Double(b.minY)]; return v.map { (x: Double) -> Double in (x * 1000.0).rounded() / 1000.0 } }
     var joints: [String: [Double]] = [:]
-    if let p = pose.results?.first, let all = try? p.recognizedPoints(.all) { for (k, v) in all where v.confidence > 0.2 { joints[k.rawValue.rawValue] = [v.location.x, 1-v.location.y, Double(v.confidence)] } }
+    if let p = pose.results?.first, let all = try? p.recognizedPoints(.all) { for (k, v) in all where v.confidence > 0.2 { joints[k.rawValue.rawValue] = [Double(v.location.x), 1.0 - Double(v.location.y), Double(v.confidence)] } }
     let info: [String: Any] = ["n": s.n, "size": [image.width, image.height], "faces": (face.results ?? []).map { box($0.boundingBox) },
         "humans": (human.results ?? []).map { box($0.boundingBox) }, "animals": (animal.results ?? []).map { box($0.boundingBox) }, "joints": joints]
     print("INFO " + String(data: try! JSONSerialization.data(withJSONObject: info, options: .sortedKeys), encoding: .utf8)!)
