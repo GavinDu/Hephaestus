@@ -1,0 +1,17 @@
+name: Whole cut-outs (scratch)
+on:
+  push:
+    branches: [tmp/whole-cutouts]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-15-intel, macos-26-intel, macos-latest]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -O scratch/main.swift -o /tmp/reader && /tmp/reader
