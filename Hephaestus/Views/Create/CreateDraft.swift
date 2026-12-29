@@ -197,7 +197,8 @@ struct CreateDraft {
         let content = usesKit ? CreateContentPolicy.kit(
             pictures: pictures, roles: game?.recommendation.roles ?? [:], draft: story,
             hero: game?.members(.hero).first?.name ?? (typedIdea.isEmpty ? "a little hero" : typedIdea),
-            keepsCutouts: catalog?.allowed.cutouts ?? false) : nil
+            keepsCutouts: catalog?.allowed.cutouts ?? false,
+            drawsFigures: catalog?.allowed.figures ?? false) : nil
         return Request(
             content: content, intent: typedIdea, style: game?.style?.id,
             template: game?.template(title: usesKit || title.isEmpty ? nil : title))
@@ -258,8 +259,9 @@ struct CreateGame {
         pictures.enumerated().compactMap { index, picture in
             guard recommendation.roles[picture.id] == role else { return nil }
             let name = picture.name(as: role)
-            return .picture(id: picture.id, image: picture.shownImage(as: role),
-                            isCutout: picture.shownCutout(as: role) != nil,
+            var shown = picture
+            if role != .place, let whole = CreateStandIn.cutout(for: picture, among: pictures) { shown.cutout = whole }
+            return .picture(id: picture.id, image: shown.shownImage(as: role), isCutout: shown.isShownCutOut(as: role),
                             name: name ?? "picture \(index + 1)",
                             isNamed: name == nil || !CreateContentPolicy.cleaned(picture.caption).isEmpty)
         }

@@ -153,10 +153,10 @@ struct CreatePictureThumbnail: View {
     var body: some View {
         // Drawn over a clear box, so a wide picture never makes the box wide.
         Color.clear.overlay {
-            if let cutout = picture.shownCutout(as: role) {
-                Image(uiImage: cutout.image).resizable().scaledToFit().padding(6)
+            if picture.isShownCutOut(as: role) {
+                Image(uiImage: picture.shownImage(as: role)).resizable().scaledToFit().padding(6)
             } else {
-                Image(uiImage: picture.preview).resizable().scaledToFill()
+                Image(uiImage: picture.shownImage(as: role)).resizable().scaledToFill()
             }
         }
         .clipped()
@@ -189,6 +189,13 @@ struct CreatePictureSheet: View {
                     .font(.footnote)
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let line = CreateWording.finishing(picture, as: role) {
+                Label(line, systemImage: "wand.and.stars")
+                    .font(.footnote)
+                    .foregroundStyle(ArcadePulseTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("create.picture.cutOff")
             }
             TemplateQuestion("Who or what is this?", detail: "A name goes in the game.") {
                 TextField("Who or what is this?", text: $picture.caption,

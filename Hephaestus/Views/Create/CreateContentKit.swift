@@ -95,14 +95,23 @@ struct CreatePicture: Identifiable {
         return .init(jpeg: data)
     }
 
-    func shownImage(as role: CreateContentRole?) -> UIImage { shownCutout(as: role)?.image ?? preview }
+    func shownImage(as role: CreateContentRole?) -> UIImage {
+        guard let cutout = shownCutout(as: role) else { return preview }
+        return cutout.tile ?? cutout.image
+    }
+
+    /// Whether it is shown as a shape of its own, with nothing around it.
+    func isShownCutOut(as role: CreateContentRole?) -> Bool {
+        shownCutout(as: role).map { $0.tile == nil } ?? false
+    }
 }
 
 extension CreatePicture {
     init?(_ source: PreparedSource, isVideo: Bool) {
         self.init(data: source.jpeg, preview: UIImage(cgImage: source.preview), isVideo: isVideo,
                   cutout: source.cutout.map {
-                      SubjectCutout(image: UIImage(cgImage: $0), subjectFraction: source.cutoutFraction)
+                      SubjectCutout(image: UIImage(cgImage: $0), subjectFraction: source.cutoutFraction,
+                                    tile: source.tile.map { UIImage(cgImage: $0) })
                   },
                   signals: source.signals)
     }
@@ -195,13 +204,19 @@ enum CreateContentPolicy {
     }
 
     static func kit(pictures: [CreatePicture], roles: [UUID: CreateContentRole], draft: CreateStoryDraft,
-                    hero: String, keepsCutouts: Bool) -> BackendAPI.ContentKit {
+                    hero: String, keepsCutouts: Bool, drawsFigures: Bool = false) -> BackendAPI.ContentKit {
         var assets = pictures.map { picture in
             let role = roles[picture.id] ?? picture.role
+            var sent = picture
+            if role != .place, let whole = CreateStandIn.cutout(for: picture, among: pictures) {
+                sent.cutout = whole
+                sent.signals.figure = nil
+            }
             return BackendAPI.ContentAsset(
-                image: picture.upload(as: role, keepsCutouts: keepsCutouts),
+                image: sent.upload(as: role, keepsCutouts: keepsCutouts),
                 caption: (picture.name(as: role) ?? stand(inFor: role)).map { bounded($0, max: maxCaption) },
-                role: role?.rawValue)
+                role: role?.rawValue,
+                figure: drawsFigures && sent.shownCutout(as: role) != nil ? sent.signals.figure?.rawValue : nil)
         }
         if pictures.isEmpty {
             let named = bounded(cleaned(draft.heroName), max: maxHeroName)

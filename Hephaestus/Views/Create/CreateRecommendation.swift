@@ -229,8 +229,11 @@ enum CreateRecommender {
                 (p.isPerson || p.isAnimal ? 4 : 0) + (p.caption.isEmpty ? 0 : 2) + (p.signals.hasSubject ? 1 : 0)
             }
             let free = pieces.filter { out[$0.id] == nil }
-            if let best = free.map(suits).max(), let hero = free.first(where: { suits($0) == best }) {
-                out[hero.id] = .hero
+            if let best = free.map(suits).max() {
+                // Of those that suit it as well, whoever a photo shows most of.
+                let equals = free.filter { suits($0) == best }
+                let least = equals.map(\.signals.cut.missing).min()
+                if let hero = equals.first(where: { $0.signals.cut.missing == least }) { out[hero.id] = .hero }
             }
         }
         let trouble = catalog.question("dodge").map { catalog.choices($0, for: play) } ?? []

@@ -66,7 +66,7 @@ enum CreateCatalogFixture {
     """
 
     private static let json = """
-    {"limits": {"pictures": 10, "pieces": 12, "goodies": 4, "hazards": 2, "friends": 3, "places": 4, "cutouts": true},
+    {"limits": {"pictures": 10, "pieces": 12, "goodies": 4, "hazards": 2, "friends": 3, "places": 4, "cutouts": true, "figures": true},
     "plays": [
       {"id": "dodge", "name": "Catch and dodge", "summary": "Catch the good things and dodge the bad ones.", "genre": "falling", "styles": ["drawn", "sticker", "pixel"]},
       {"id": "catch", "name": "Catch", "summary": "Slide to catch what falls. You can't lose.", "genre": "falling", "styles": ["drawn", "sticker", "pixel"]},

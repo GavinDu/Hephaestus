@@ -685,7 +685,7 @@ struct CreateView: View {
             defer { try? FileManager.default.removeItem(at: movie.url) }
             prepared = await Task.detached(priority: .userInitiated) { () async -> PreparedSource? in
                 guard let frames = try? await VideoKeyframePicker.pickFrames(from: movie.url) else { return nil }
-                return PreparedSource.make(from: frames.best, others: frames.others)
+                return PreparedSource.make(from: frames.best, others: frames.others, spares: frames.spares)
             }.value
         case .image:
             guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }

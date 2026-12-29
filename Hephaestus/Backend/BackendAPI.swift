@@ -1415,6 +1415,8 @@ final class BackendAPI: ObservableObject {
         var text: String? = nil
         var caption: String? = nil
         var role: String? = nil
+        /// How much of a cut-off person shows (`CreateFigure`).
+        var figure: String? = nil
     }
 
     func createGame(ingestID: String?, elements: [Element], intent: String,
