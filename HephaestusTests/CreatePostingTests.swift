@@ -92,6 +92,12 @@ struct CreatePostingTests {
         #expect(projects[2].standing == .hidden && projects[2].displayStatus == "Ready · private")
     }
 
+    @Test func aComicThatIsOutOnlyChanges() {
+        #expect(ComicPolicy.sendTitle("approved") == "Save changes")
+        #expect(ComicPolicy.sendTitle("pending") == "Save changes")
+        #expect(ComicPolicy.sendTitle("") == "Show my comic")
+    }
+
     @Test func theIdeaLineFitsWhatTheBackendTakes() {
         let families = String(repeating: "👨‍👩‍👧‍👦", count: 100)
         let line = CreateMakePolicy.initialIdeaLine(typedIdea: families)

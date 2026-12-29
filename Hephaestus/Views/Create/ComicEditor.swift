@@ -77,7 +77,7 @@ struct PostedComicSheet: View {
             }
             Button { Task { await send() } } label: {
                 Group {
-                    if isSending { ProgressView() } else { Text("Show my comic") }
+                    if isSending { ProgressView() } else { Text(ComicPolicy.sendTitle(current.status)) }
                 }
                 .frame(maxWidth: .infinity)
             }
