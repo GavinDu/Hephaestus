@@ -131,6 +131,22 @@ struct CreateContentKitTests {
         #expect(subject.upload(as: .hero, keepsCutouts: true).data_url == whole)
     }
 
+    @Test func aPlaceIsSentInAllItsPixelsWhileTheyFit() throws {
+        var beach = try picture()
+        beach.role = .place
+        beach.placeData = Data(repeating: 7, count: CreateContentPolicy.maxPlaceBytes / 2)
+        let large = "data:image/jpeg;base64," + (beach.placeData ?? Data()).base64EncodedString()
+        let usual = "data:image/jpeg;base64," + beach.data.base64EncodedString()
+        #expect(beach.upload(as: .place, keepsCutouts: true).data_url == large)
+        #expect(beach.upload(as: .goodie, keepsCutouts: true).data_url == usual)
+        func sent(_ pictures: [CreatePicture]) -> [String] {
+            CreateContentPolicy.kit(pictures: pictures, roles: [:], draft: CreateStoryDraft(), hero: "robot", keepsCutouts: true)
+                .assets.compactMap { $0.image?.data_url }
+        }
+        #expect(sent([beach, beach]) == [large, large])
+        #expect(sent([beach, beach, beach]) == [usual, usual, usual])
+    }
+
     // MARK: Refusals
 
     @Test func refusalsAreExplainedWithoutTheServersWords() {

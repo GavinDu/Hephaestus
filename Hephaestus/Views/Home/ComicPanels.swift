@@ -46,14 +46,21 @@ enum ComicImageLoader {
     /// of moving comics doesn't hold every original.
     static func loadSmall(_ request: URLRequest) async -> UIImage? {
         guard let image = await fetch(request) else { return nil }
-        let longest = max(image.size.width, image.size.height)
-        guard longest > smallSide else { return await image.byPreparingForDisplay() ?? image }
-        let scale = smallSide / longest
-        return await image.byPreparingThumbnail(
-            ofSize: CGSize(width: image.size.width * scale, height: image.size.height * scale)) ?? image
+        guard let small = smallSize(of: image.size) else { return await image.byPreparingForDisplay() ?? image }
+        return await image.byPreparingThumbnail(ofSize: small) ?? image
     }
 
-    private static let smallSide: CGFloat = 1300
+    /// The size of that copy, or nil when the picture is small enough. A cover
+    /// is as wide as the screen and nearly square, so what counts is the
+    /// shorter side: an upright picture held to its longer one was blurred.
+    static func smallSize(of size: CGSize) -> CGSize? {
+        let shorter = min(size.width, size.height)
+        guard shorter > coverSide else { return nil }
+        let scale = coverSide / shorter
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    }
+
+    static let coverSide: CGFloat = 1200
 
     private static func fetch(_ request: URLRequest) async -> UIImage? {
         guard let (data, response) = try? await URLSession.shared.data(for: request),

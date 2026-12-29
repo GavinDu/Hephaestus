@@ -64,4 +64,12 @@ struct ComicReelTests {
         #expect(ComicReel.isHeldStill(arguments: ["app", "--ui-test-still-comics"]))
         #expect(!ComicReel.isHeldStill(arguments: ["app"]))
     }
+
+    /// A cover fills the width of the screen, so an upright picture is held to
+    /// its width and not to its height.
+    @Test func aCoverPictureIsAsWideAsTheScreen() {
+        #expect(ComicImageLoader.smallSize(of: CGSize(width: 1053, height: 2279)) == nil)
+        #expect(ComicImageLoader.smallSize(of: CGSize(width: 2400, height: 4800)) == CGSize(width: 1200, height: 2400))
+        #expect(ComicImageLoader.smallSize(of: CGSize(width: 1600, height: 1200)) == nil)
+    }
 }
