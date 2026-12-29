@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   shots:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-26-intel]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +30,7 @@ jobs:
           TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
           TEST_RUNNER_PHOTO_DIR: ${{ github.workspace }}/scratch/photos
         run: |
-          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -only-testing:HephaestusUITests/PhotoGamesShots -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/t.log | grep -E "error:|Test Case|TEST" || true
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -only-testing:HephaestusUITests/PhotoGamesShots/testDogtower -only-testing:HephaestusUITests/PhotoGamesShots/testCat -only-testing:HephaestusUITests/PhotoGamesShots/testCoffee -only-testing:HephaestusUITests/PhotoGamesShots/testOldhouse -only-testing:HephaestusUITests/PhotoGamesShots/testButterfly -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/t.log | grep -E "error:|Test Case|TEST" || true
           xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots
       - name: Print
         if: always()

@@ -27,10 +27,16 @@ final class PhotoGamesShots: XCTestCase {
         let deadline = Date().addingTimeInterval(60)
         while loading.exists && Date() < deadline { Thread.sleep(forTimeInterval: 1) }
         Thread.sleep(forTimeInterval: 2)
+        for _ in 0..<4 {
+            let retry = app.buttons["player.retry"].firstMatch, again = app.buttons["Retry"].firstMatch
+            guard retry.exists || again.exists else { break }
+            (retry.exists ? retry : again).tap()
+            Thread.sleep(forTimeInterval: 12)
+        }
         keepCreateShot("photo-\(set)-2-start", app)
         let web = app.webViews.firstMatch
-        let start = web.buttons["▶ Start"].firstMatch
-        if start.exists { start.tap() } else { web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        _ = web
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
         Thread.sleep(forTimeInterval: 2)
         keepCreateShot("photo-\(set)-3-game", app)
         Thread.sleep(forTimeInterval: 2)
