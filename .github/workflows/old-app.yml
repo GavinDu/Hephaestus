@@ -1,0 +1,50 @@
+name: Old app, new server (scratch)
+on:
+  push:
+    branches: [tmp/old-app-new-server]
+permissions:
+  contents: read
+concurrency:
+  group: old-app-new-server
+  cancel-in-progress: true
+jobs:
+  look:
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: old app on new server
+            find: 'iPhone [0-9]'
+            tests: >-
+              -only-testing:HephaestusUITests/CreateContentSmokeTests
+              -only-testing:HephaestusUITests/CreateGuidedSmokeTests
+              -only-testing:HephaestusUITests/HomeFeedSmokeTests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E '${{ matrix.find }}' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache-dependency-path: tools/fake-backend/generator.ref
+      - run: tools/fake-backend/run.sh --simulator "${{ steps.sim.outputs.udid }}"
+      - name: Test
+        env:
+          TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
+        run: |
+          set -o pipefail
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" ${{ matrix.tests }} -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/t.log | grep -E "error:|Test Case|Test case|TEST|CREATE:|UI_TAP|✘"
+      - name: Pictures
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots
+          python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix create- --prefix home- --limit 40 --max-px 1100
