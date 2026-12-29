@@ -163,6 +163,11 @@ enum ComicPolicy {
         return line
     }
 
+    /// What sending it does: a comic that is out already only changes.
+    static func sendTitle(_ status: String) -> String {
+        ["pending", "approved"].contains(status) ? "Save changes" : "Show my comic"
+    }
+
     /// Where a comic sent earlier stands.
     static func statusLine(_ status: String) -> String? {
         switch status {

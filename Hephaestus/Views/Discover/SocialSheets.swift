@@ -1358,48 +1358,7 @@ struct FeedPreferencesSheet: View {
                         .disabled(isUpdating)
                     }
                 }
-                if isUpdating {
-                    Section {
-                        ProgressView("Confirming your preferences…")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("feed.preferences.updating")
-                    }
-                }
-                if let updateError {
-                    Section {
-                        Label(updateError, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("feed.preferences.error")
-                        Text("Your selections are still editable. Retry when the service is available.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
                 Section {
-                    Button {
-                        guard !isUpdating else { return }
-                        isUpdating = true
-                        updateError = nil
-                        let epoch = presentationEpoch
-                        Task {
-                            let confirmed = await onSave(selected.sorted())
-                            guard epoch == presentationEpoch else { return }
-                            isUpdating = false
-                            if confirmed {
-                                dismiss()
-                            } else {
-                                updateError = "Couldn't confirm the new preferences. The sheet is still open."
-                            }
-                        }
-                    } label: {
-                        Label(isUpdating ? "Saving preferences…" : "Save preferences",
-                              systemImage: isUpdating ? "arrow.triangle.2.circlepath" : "checkmark")
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(isUpdating)
-                    .accessibilityIdentifier("feed.preferences.save")
                     Button(role: .destructive) {
                         guard !isUpdating else { return }
                         isUpdating = true
@@ -1424,6 +1383,8 @@ struct FeedPreferencesSheet: View {
                     .accessibilityIdentifier("feed.preferences.reset")
                 }
             }
+            // However long the list of topics gets, saving stays in reach.
+            .safeAreaInset(edge: .bottom, spacing: 0) { saveBar }
             .navigationTitle("Tune your feed")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1442,6 +1403,55 @@ struct FeedPreferencesSheet: View {
                 updateError = nil
                 isUpdating = false
                 dismiss()
+            }
+        }
+    }
+
+    private var saveBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isUpdating {
+                ProgressView("Confirming your preferences…")
+                    .accessibilityIdentifier("feed.preferences.updating")
+            }
+            if let updateError {
+                Label(updateError, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("feed.preferences.error")
+                Text("Your selections are still editable. Retry when the service is available.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button { save() } label: {
+                Label(isUpdating ? "Saving preferences…" : "Save preferences",
+                      systemImage: isUpdating ? "arrow.triangle.2.circlepath" : "checkmark")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isUpdating)
+            .accessibilityIdentifier("feed.preferences.save")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func save() {
+        guard !isUpdating else { return }
+        isUpdating = true
+        updateError = nil
+        let epoch = presentationEpoch
+        Task {
+            let confirmed = await onSave(selected.sorted())
+            guard epoch == presentationEpoch else { return }
+            isUpdating = false
+            if confirmed {
+                dismiss()
+            } else {
+                updateError = "Couldn't confirm the new preferences. The sheet is still open."
             }
         }
     }

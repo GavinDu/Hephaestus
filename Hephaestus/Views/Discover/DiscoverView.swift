@@ -9,6 +9,10 @@ private struct HomeComicEdit: Identifiable {
     let title: String
 }
 
+private struct HomePostEdit: Identifiable {
+    let id: String
+}
+
 /// A finished run the server checked, and the game it was played in.
 private struct FinishedRun: Identifiable {
     let game: FeedGame
@@ -67,6 +71,7 @@ struct DiscoverView: View {
     /// underneath can't empty the page.
     @State private var openedGame: FeedGame?
     @State private var editingComic: HomeComicEdit?
+    @State private var editingPost: HomePostEdit?
     /// Comments the viewer added or deleted here since the feed was loaded.
     @State private var commentChanges: [String: Int] = [:]
     /// Unread inbox rows; nil while signed out, or until the backend shows
@@ -184,6 +189,9 @@ struct DiscoverView: View {
         }
         .sheet(item: $editingComic) { edit in
             PostedComicSheet(gameID: edit.id, title: edit.title) { Task { await load() } }
+        }
+        .sheet(item: $editingPost) { edit in
+            PostEditSheet(gameID: edit.id) { _ in Task { await load() } }
         }
         .sheet(item: $reportingGame) { game in ReportGameSheet(game: game) }
     }
@@ -454,7 +462,7 @@ struct DiscoverView: View {
     /// Covers play only while nothing stands in front of them.
     private var isFeedWatched: Bool {
         scenePhase == .active && openComicID == nil && playerRequest == nil && commentsGame == nil
-            && reportingGame == nil && creatorRequest == nil && editingComic == nil && !showsActivity
+            && reportingGame == nil && creatorRequest == nil && editingComic == nil && editingPost == nil && !showsActivity
             && !showsCreators && !showsPreferences && remixGame == nil && finishedRun == nil && blockingGame == nil
     }
 
@@ -520,6 +528,8 @@ struct DiscoverView: View {
                 }
             },
             onEditComic: isMine ? { editingComic = HomeComicEdit(id: game.id, title: game.title) } : nil,
+            onEditPost: isMine ? { editingPost = HomePostEdit(id: game.id) } : nil,
+            onTakeDown: isMine ? { takeDown(game) } : nil,
             feed: feed
         )
     }
@@ -673,6 +683,22 @@ struct DiscoverView: View {
                 openComicID = nil
             } catch {
                 actionError = FeedSocialErrorPresentation.message(action: "Blocking this creator", error: error, signedIn: !viewerID.isEmpty)
+            }
+        }
+    }
+
+    /// The author's own post, out of sight for everyone at once. It can be
+    /// put back from My Projects.
+    private func takeDown(_ game: FeedGame) {
+        hiddenIDs.insert(game.id)
+        openComicID = nil
+        Task {
+            do {
+                try await BackendAPI.shared.setVisibility(gameID: game.id, isPublic: false)
+                games.removeAll { $0.id == game.id }
+            } catch {
+                hiddenIDs.remove(game.id)
+                actionError = FeedSocialErrorPresentation.message(action: "Taking this game down", error: error, signedIn: !viewerID.isEmpty)
             }
         }
     }

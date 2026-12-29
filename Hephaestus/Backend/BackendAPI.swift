@@ -375,6 +375,8 @@ struct CreatorProject: Decodable, Identifiable {
     let remixParentID: String?
     let publishedVersion: Int?
     let previewPosterURL: String?
+    /// Still being made, and posted by itself after that.
+    let postsWhenReady: Bool?
 
     var id: String { gameID }
 
@@ -394,7 +396,16 @@ struct CreatorProject: Decodable, Identifiable {
         case remixParentID = "remix_parent_id"
         case publishedVersion = "published_version"
         case previewPosterURL = "preview_poster_url"
+        case postsWhenReady = "posts_when_ready"
     }
+
+    /// Where a finished one stands with everyone else.
+    var standing: GameStanding {
+        GameStanding(isPosted: (publishedVersion ?? 0) > 0, visibility: visibility, moderation: moderationStatus)
+    }
+
+    /// Its own creator can play it whoever else can see it.
+    var isPlayable: Bool { status == "ready" && moderationStatus != "quarantined" }
 
     var displayStatus: String {
         if moderationStatus == "pending" { return "Waiting for a check" }
@@ -403,6 +414,7 @@ struct CreatorProject: Decodable, Identifiable {
         switch status {
         case "draft": return "Draft"
         case "generating":
+            if postsWhenReady == true { return "Being made, then posted" }
             return jobStatus == "awaiting_confirm" ? "Review design" : "Generating"
         case "ready":
             return visibility == "public" && moderationStatus == "approved"
@@ -639,6 +651,17 @@ struct GameDetail: Codable {
     var job_id: String?
     /// The publish-time browser play check, on a backend that runs one.
     var play_check: PlayCheckResult?
+    var visibility: String?
+    var moderation_status: String?
+    var published_at: String?
+    var idea: String?
+    var caption: String?
+    var topics: [String]?
+    var remix_allowed: Bool?
+
+    var standing: GameStanding {
+        GameStanding(isPosted: published_at != nil, visibility: visibility, moderation: moderation_status)
+    }
 }
 
 struct CreateGameResponse: Codable {
@@ -920,9 +943,20 @@ final class BackendAPI: ObservableObject {
         /// The creator's one-line idea, shown on the game's card. Omitted
         /// when they leave it off.
         var idea: String? = nil
-        /// What the creator chose to show of their pictures and story.
-        /// Omitted, none of their originals go public.
-        var comic: ComicChoice? = nil
+        /// The backend makes the comic of the creator's pictures and story.
+        /// They can change it afterwards.
+        var default_comic = true
+    }
+    private struct PostEditBody: Encodable {
+        var idea: String
+        var caption: String
+        var topics: [String]
+        var allow_remixes: Bool
+    }
+    private struct EditedPostResponse: Decodable { var post: GameDetail }
+    private struct VisibilityBody: Encodable {
+        var visibility: String
+        var group_ids: [String] = []
     }
     private struct ReactionBody: Encodable { var reaction: String }
     private struct CommentBody: Encodable { var body: String }
@@ -1223,15 +1257,32 @@ final class BackendAPI: ObservableObject {
         return try await send(CreatorDiscoveryResponse.self, request)
     }
 
-    func publishPost(gameID: String, caption: String, topics: [String], remixParentID: String? = nil,
-                     allowRemixes: Bool = false,
-                     idea: String? = nil, comic: ComicChoice? = nil) async throws -> FeedGame {
-        let body = PublishBody(caption: caption, topics: topics, remix_parent_id: remixParentID,
-                               allow_remixes: allowRemixes, idea: idea, comic: comic)
+    /// Posts a finished private game with the comic the backend makes for it.
+    func publishPost(gameID: String, remixParentID: String? = nil, idea: String? = nil) async throws {
+        let body = PublishBody(caption: "", topics: [], remix_parent_id: remixParentID, allow_remixes: true, idea: idea)
         let req = try makeRequest("v1/games/\(gameID)/publish", method: "POST", body: body)
-        return try await send(PostResponse.self, req, rejection: { status, data in
-            ComicRejection.from(status: status, body: data)
-        }).post
+        _ = try await send(PostResponse.self, req)
+    }
+
+    /// Changes the words of the creator's own post.
+    func editPost(gameID: String, idea: String, caption: String, topics: [String],
+                  allowRemixes: Bool) async throws -> GameDetail {
+        guard PublishedGameIDPolicy.valid(gameID) else {
+            throw APIError.invalidInput("Invalid game identifier.")
+        }
+        let body = PostEditBody(idea: idea, caption: caption, topics: topics, allow_remixes: allowRemixes)
+        let req = try makeRequest("v1/games/\(gameID)/post", method: "PUT", body: body)
+        return try await send(EditedPostResponse.self, req).post
+    }
+
+    /// Takes the creator's own post out of sight, or puts it back as it was.
+    func setVisibility(gameID: String, isPublic: Bool) async throws {
+        guard PublishedGameIDPolicy.valid(gameID) else {
+            throw APIError.invalidInput("Invalid game identifier.")
+        }
+        let req = try makeRequest("v1/games/\(gameID)/visibility", method: "POST",
+                                  body: VisibilityBody(visibility: isPublic ? "public" : "private"))
+        _ = try await send(GameDetail.self, req)
     }
 
     // MARK: - Comics
@@ -1335,6 +1386,18 @@ final class BackendAPI: ObservableObject {
         var content: ContentKit? = nil
         /// The creator's answers to the short questions; omitted when nil.
         var template: TemplatePick? = nil
+        /// How the backend posts the game, with its comic, once it is ready.
+        /// Omitted, the game stays private.
+        var post: PostPlan? = nil
+        /// The same for a request that is sent again (`CreateRequestName`).
+        var request_id: String? = nil
+    }
+
+    /// The words a new game is posted with. The backend adds its comic.
+    struct PostPlan: Encodable, Equatable {
+        /// The creator's own idea line, or nil when they wrote none.
+        var idea: String?
+        var allow_remixes = true
     }
 
     /// Answers from `TemplateCatalog`. They go with any game; a world with
@@ -1417,23 +1480,9 @@ final class BackendAPI: ObservableObject {
         var role: String? = nil
     }
 
-    func createGame(ingestID: String?, elements: [Element], intent: String,
-                    genre: String? = nil, style: String? = nil,
-                    template: TemplatePick? = nil) async throws -> CreateGameResponse {
-        let body = CreateGameBody(ingest_id: ingestID, elements: elements, intent: intent,
-                                  genre: genre, style: style, template: template)
-        let req = try makeRequest("v1/games", method: "POST", body: body)
-        return try await send(CreateGameResponse.self, req, rejection: { status, data in
-            ContentKitRejection.from(status: status, body: data)
-        })
-    }
-
-    /// Makes a game from the creator's own content.
-    func createGame(content: ContentKit, intent: String,
-                    genre: String? = nil, style: String? = nil,
-                    template: TemplatePick? = nil) async throws -> CreateGameResponse {
-        let body = CreateGameBody(ingest_id: nil, elements: [], intent: intent,
-                                  genre: genre, style: style, content: content, template: template)
+    /// Makes a game. With `post` in the request the backend posts it too,
+    /// whether or not the app is still open.
+    func createGame(_ body: CreateGameBody) async throws -> CreateGameResponse {
         let req = try makeRequest("v1/games", method: "POST", body: body)
         return try await send(CreateGameResponse.self, req, rejection: { status, data in
             ContentKitRejection.from(status: status, body: data)
@@ -1519,15 +1568,12 @@ final class BackendAPI: ObservableObject {
         return try await send(RemixEligibility.self, req)
     }
 
-    /// Starts a private remix of a published game. The backend keeps the
-    /// parent's gameplay and records the lineage.
-    func createRemix(parentGameID: String, genre: String? = nil,
-                     changes: RecipeChanges? = nil) async throws -> CreateGameResponse {
-        guard PublishedGameIDPolicy.valid(parentGameID) else {
+    /// Starts a remix of a published game. The backend keeps the parent's
+    /// gameplay, records the lineage, and posts it when `post` says so.
+    func createRemix(_ body: RemixGameBody) async throws -> CreateGameResponse {
+        guard PublishedGameIDPolicy.valid(body.parent_game_id) else {
             throw APIError.invalidInput("Invalid game identifier.")
         }
-        let body = RemixGameBody(parent_game_id: parentGameID, genre: genre,
-                                 recipe_changes: (changes?.isEmpty ?? true) ? nil : changes)
         let req = try makeRequest("v1/games", method: "POST", body: body)
         return try await send(CreateGameResponse.self, req)
     }

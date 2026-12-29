@@ -1,71 +1,5 @@
 import SwiftUI
 
-// MARK: - While posting a game
-
-/// The choice on the publish form: off by default, and turning it on opens
-/// the comic, so nobody shows a picture they haven't just looked at.
-struct ComicPublishChoice: View {
-    let gameID: String
-    @Binding var draft: ComicDraft
-    @Binding var isOn: Bool
-
-    @State private var isEditing = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Tell its story as a comic", isOn: $isOn)
-                .font(.body.weight(.semibold))
-                .accessibilityIdentifier("create.publish.comic")
-                .onChange(of: isOn) { _, on in if on { isEditing = true } }
-            Text(isOn
-                 ? "Everyone will see the pictures and words you leave in it."
-                 : "Show people your own pictures and words, and why you made it. Off, they stay private.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if isOn {
-                Button { isEditing = true } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "book")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Choose pictures and words").font(.subheadline.weight(.semibold))
-                            Text(ComicPolicy.choiceSummary(draft))
-                                .font(.caption)
-                                .foregroundStyle(ArcadePulseTheme.textSecondary)
-                                .accessibilityIdentifier("create.publish.comic.summary")
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                    }
-                    .foregroundStyle(ArcadePulseTheme.textPrimary)
-                    .multilineTextAlignment(.leading)
-                    .padding(12)
-                    .frame(minHeight: ArcadePulseTheme.minimumTarget)
-                    .background(ArcadePulseTheme.raisedSurface,
-                                in: RoundedRectangle(cornerRadius: ArcadePulseTheme.pillRadius))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("create.publish.comic.edit")
-            }
-        }
-        .sheet(isPresented: $isEditing) {
-            NavigationStack {
-                ComicEditor(gameID: gameID, title: draft.title ?? "Your game", draft: $draft)
-                    .navigationTitle("Your comic")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { isEditing = false }
-                                .accessibilityIdentifier("comic.edit.done")
-                        }
-                    }
-            }
-            .preferredColorScheme(.dark)
-        }
-    }
-}
-
 // MARK: - For a game that is already posted
 
 /// Makes, changes or takes down the comic of the author's own posted game.
@@ -143,7 +77,7 @@ struct PostedComicSheet: View {
             }
             Button { Task { await send() } } label: {
                 Group {
-                    if isSending { ProgressView() } else { Text("Show my comic") }
+                    if isSending { ProgressView() } else { Text(ComicPolicy.sendTitle(current.status)) }
                 }
                 .frame(maxWidth: .infinity)
             }
