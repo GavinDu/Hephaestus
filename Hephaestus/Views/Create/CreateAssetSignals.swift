@@ -58,7 +58,7 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
         if let plainName { return plainName }
         guard hasSubject, labels.isEmpty, !showsPerson else { return nil }
         let seen = CreateWords.set(in: maybe.joined(separator: " "))
-        guard seen.isDisjoint(with: CreateWords.drawn) else { return nil }
+        guard seen.isDisjoint(with: CreateWords.drawn.union(CreateWords.people).union(CreateWords.children)) else { return nil }
         return CreateWords.kinds.first { seen.contains($0.seen) }?.name
     }
 

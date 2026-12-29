@@ -417,10 +417,10 @@ struct CreateGame {
     /// What the world says when they write no story. An adventure's places
     /// have words of their own.
     var told: [String] {
-        guard !pictures.isEmpty, let world = pack?.told, let play, !catalog.asks("trail", for: play) else { return [] }
+        guard !pictures.isEmpty, let play, !catalog.asks("trail", for: play) else { return [] }
         let who = heroWords.spoken
         // Who the hero is goes before where it is, and that before the world.
-        let by = [shown(as: .hero)?.told, shown(as: .place)?.told, world].compactMap { $0 }
+        let by = [shown(as: .hero)?.told, shown(as: .place)?.told, pack?.told].compactMap { $0 }
         let isDodging = members(.goodie).isEmpty
         let lines = [by.lazy.compactMap { isDodging ? $0.dodge : $0.open }.first, by.lazy.compactMap(\.mid).first,
                      by.lazy.compactMap(\.near).first]

@@ -43,13 +43,14 @@ enum CreateCatalogFixture {
       "survive": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} dodges {dodge} {place} until time runs out.", "titles": ["{Hero} Against the {Dodge}", "Look Out for the {Dodge}!"]},
       "pop": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "Tap {catch} with {hero} {place} before they drift away.", "titles": ["Tap Tap {Thing}"]},
       "whack": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "Help {hero} tap {catch}, but never {dodge}.", "titles": ["{Catch}, Not {Dodge}"]},
-      "quest": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} sets off on an adventure {place}, finds {catch} and helps friends on the way.", "titles": ["{Hero}'s Big Adventure", "The Search for {Catch}"]},
+      "quest": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} sets off on an adventure {place}, finds {catch} and helps friends on the way.", "titles": ["{Hero}'s Big Adventure", "The Search for {Catch}", "The Way Back to the {Spot}"]},
       "wander": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} takes a gentle walk {place}, finds {catch} and helps friends.", "titles": ["A Walk with {Hero}", "The Quiet Search for {Catch}"]}
     },
     "places": {"space": "in space", "ocean": "under the sea", "garden": "in the garden"},
     "told": {"garden": {"open": "Good morning! {hero} is filling a basket with {goodies}.", "dodge": "Quick, {hero}! {hazards} are on the way!", "near": "The basket is almost full!"}},
     "subjects": [
-      {"id": "cat", "alive": true, "words": ["cat", "kitten"], "goes": {"play": ["dodge", "quest", "pop"], "pack": ["garden", "space"], "catch": ["more/fish", "ocean/shell"], "dodge": ["garden/cloud", "more/crab"], "hero": ["more/cat"], "meet": ["more/dog"], "style": ["sticker"]}},
+      {"id": "cat", "alive": true, "words": ["cat", "kitten"], "goes": {"play": ["dodge", "quest", "pop"], "pack": ["garden", "space"], "catch": ["more/fish", "ocean/shell"], "dodge": ["garden/cloud", "more/crab"], "hero": ["more/cat"], "meet": ["more/dog"], "style": ["sticker"]},
+       "told": {"open": "{goodies}! Run, {hero}!", "dodge": "Hide, {hero}!"}},
       {"id": "dog", "alive": true, "words": ["dog", "puppy"], "goes": {"play": ["dodge"], "pack": ["garden"], "catch": ["garden/carrot"], "dodge": ["garden/cloud"], "hero": ["more/dog"], "meet": ["more/cat"]}},
       {"id": "animal", "alive": true, "broad": true, "words": ["animal", "mammal"], "goes": {"pack": ["garden"], "catch": ["garden/carrot"]}},
       {"id": "person", "alive": true, "words": ["person", "people"], "goes": {"play": ["quest", "dodge"], "pack": ["garden", "space"], "catch": ["space/star"], "dodge": ["garden/cloud"], "hero": ["more/robot"], "style": ["sticker"]}},
@@ -59,7 +60,8 @@ enum CreateCatalogFixture {
       {"id": "clothes", "handy": true, "words": ["clothing", "hat"], "goes": {"pack": ["space"]}},
       {"id": "snow", "place": "in the snow", "words": ["snow", "ice"], "goes": {"pack": ["space"]}},
       {"id": "sky", "broad": true, "place": "up in the sky", "words": ["sky"], "goes": {"pack": ["space"]}},
-      {"id": "beach", "place": "at the beach", "words": ["beach", "shore"], "goes": {"play": ["quest", "catch"], "pack": ["ocean"], "catch": ["ocean/shell"], "dodge": ["more/crab"], "hero": ["ocean/turtle"]}}
+      {"id": "beach", "place": "at the beach", "words": ["beach", "shore"], "goes": {"play": ["quest", "catch"], "pack": ["ocean"], "catch": ["ocean/shell"], "dodge": ["more/crab"], "hero": ["ocean/turtle"]},
+       "told": {"open": "What a beach! {hero} picks up {goodies}.", "mid": "A wave!"}}
     ]}
     """
 
