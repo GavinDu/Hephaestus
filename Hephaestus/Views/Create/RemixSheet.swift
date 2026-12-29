@@ -233,7 +233,7 @@ struct RemixSheet: View {
     private func generate() async {
         var body = RemixGameBody(
             parent_game_id: parent.id, genre: gameplay?.genreChange,
-            recipe_changes: gameplay?.changes.flatMap { $0.isEmpty ? nil : $0 },
+            recipe_changes: gameplay.flatMap { $0.changes.isEmpty ? nil : $0.changes },
             post: audience == .everyone ? BackendAPI.PostPlan(idea: nil) : nil)
         body.request_id = requestName.name(for: body)
         isInReach = true
