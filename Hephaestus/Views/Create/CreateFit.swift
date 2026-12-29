@@ -43,7 +43,9 @@ struct CreateFit {
     func score(_ question: String, _ answer: String) -> Double {
         found.reduce(0) { sum, thing in
             guard let at = thing.subject.goes[question]?.firstIndex(of: answer) else { return sum }
-            return sum + thing.weight * (at < Self.ranks.count ? Self.ranks[at] : 1)
+            // Where it was taken says more about the world than who is there.
+            let weight = question == "pack" && thing.subject.place != nil ? max(thing.weight, 1.5) : thing.weight
+            return sum + weight * (at < Self.ranks.count ? Self.ranks[at] : 1)
         }
     }
 
@@ -80,9 +82,18 @@ struct CreateFit {
         for label in piece.signals.labels {
             if let match = names.ofLabel(label) { add(match.subject, match.word, 1) }
         }
-        if out.isEmpty {
+        // "Sky" says less than the tower that may be in front of it.
+        if out.allSatisfy({ $0.subject.broad == true }) {
             for label in piece.signals.maybe {
                 if let match = names.ofLabel(label) { add(match.subject, match.word, 0.6, isGuess: true) }
+            }
+        } else if !out.contains(where: { $0.subject.place != nil }) {
+            // Where a dog sits is worth a guess: it only leans to a world.
+            for label in piece.signals.maybe {
+                if let match = names.ofLabel(label), match.subject.place != nil, match.subject.broad != true {
+                    add(match.subject, match.word, 1, isGuess: true)
+                    break
+                }
             }
         }
         // A dog is also an animal, which says less.
@@ -100,6 +111,14 @@ struct CreateFit {
             var it = out.remove(at: at)
             it.word = named.word
             out.insert(it, at: 0)
+        }
+        // A house behind a hedge is a house.
+        if piece.signals.isPlace, names.inText(piece.caption).isEmpty, let name = piece.signals.placeName,
+           let named = names.ofLabel(name), named.subject.place != nil {
+            var it = out.first { $0.subject.id == named.subject.id }
+                ?? Found(subject: named.subject, piece: piece.id, word: named.word, weight: 1, isGuess: true)
+            it.word = named.word
+            out = [it] + out.filter { $0.subject.id != named.subject.id }
         }
         // Whoever or whatever is in front counts, and what is behind a bit.
         if out.contains(where: { $0.subject.alive == true }) || piece.signals.hasSubject {

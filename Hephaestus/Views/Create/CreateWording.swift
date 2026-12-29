@@ -53,6 +53,13 @@ enum CreateWording {
         return out.contains("{") ? nil : sentences(out)
     }
 
+    /// Somebody spoken to is "cat", not "the cat": "Run, {hero}!"
+    static func addressed(_ line: String, to hero: String) -> String {
+        var name = hero
+        for lead in ["the ", "our "] where name.hasPrefix(lead) { name.removeFirst(lead.count) }
+        return ["!", "?", "."].reduce(line) { $0.replacingOccurrences(of: ", {hero}\($1)", with: ", \(name)\($1)") }
+    }
+
     /// Every sentence starts with a capital.
     static func sentences(_ text: String) -> String {
         var out = "", isStart = true

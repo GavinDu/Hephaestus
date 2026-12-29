@@ -333,13 +333,34 @@ struct CreateGame {
                 // Bouncy is one of a kind, and a ball falls more than once.
                 if own.first?.isUppercase == true { return (own, own, own) }
                 let plain = own.isEmpty ? picture?.plainName(as: role) ?? "" : own
-                return plain.isEmpty ? ("your picture", unnamed.one, unnamed.many) : ("the \(plain)", plain, CreateWording.several(plain))
+                if plain.isEmpty { return ("your picture", unnamed.one, unnamed.many) }
+                // Fruit that is after fruit wants more of it.
+                let isLikeHero = heroWords.spoken == "the \(plain)"
+                return (isLikeHero ? "more \(CreateWording.several(plain))" : "the \(plain)", plain, CreateWording.several(plain))
             }
         }
         var spoken: [String] = []
         for thing in named where !spoken.contains(thing.spoken) { spoken.append(thing.spoken) }
         if spoken.count > 2 { spoken = Array(spoken.prefix(2)) + ["more"] }
         return (CreateRecommender.list(spoken), named[0].one, named[0].many)
+    }
+
+    /// What the picture in a part shows: the hero itself, or where the first
+    /// place is.
+    private func shown(as role: CreateContentRole) -> TemplateCatalog.Subject? {
+        guard case .picture(let id, _, _, _, _)? = own(role).first else { return nil }
+        if role == .hero, let picture = pictures.first(where: { $0.id == id }), CreateRecommender.Piece(picture).isPerson {
+            // Whatever they hold or wear, a person is who plays.
+            return catalog.subjects?.first { $0.id == "person" }
+        }
+        return fit.found.first { $0.piece == id && ($0.subject.place != nil) == (role == .place) }?.subject
+    }
+
+    /// The place in their photo, in a title ("Tower").
+    private var spot: String? {
+        guard case .picture(let id, _, _, _, _)? = own(.place).first,
+              let name = pictures.first(where: { $0.id == id })?.name(as: .place) else { return nil }
+        return CreateWording.titled(CreateWording.name(in: name))
     }
 
     /// "in the garden", or where their photo was taken when that is plain.
@@ -357,7 +378,7 @@ struct CreateGame {
         return ["hero": hero.spoken, "catch": goodies?.spoken, "dodge": hazards?.spoken, "place": placeWords,
                 "Hero": hero.title, "Thing": goodies.map { CreateWording.titled($0.one) },
                 "Catch": goodies.map { CreateWording.titled($0.many) }, "Dodge": hazards.map { CreateWording.titled($0.many) },
-                "Place": placeWords.isEmpty ? nil : CreateWording.titled(placeWords)]
+                "Place": placeWords.isEmpty ? nil : CreateWording.titled(placeWords), "Spot": spot]
     }
 
     /// What happens in it, in a sentence with their own cast.
@@ -367,20 +388,45 @@ struct CreateGame {
     var suggestedTitle: String? {
         guard !pictures.isEmpty || hasIdea, let titles = play?.titles, !titles.isEmpty else { return nil }
         let slots = slots
-        return (0..<titles.count).lazy
-            .compactMap { CreateWording.fill(titles[($0 + words) % titles.count], with: slots) }
+        // A name with something of theirs in it goes before one without.
+        let theirs = ownSlots
+        let turned = (0..<titles.count).map { titles[($0 + words) % titles.count] }
+        let first = turned.filter { title in theirs.contains { title.contains("{\($0)}") } }
+        return (first + turned.filter { !first.contains($0) }).lazy
+            .compactMap { CreateWording.fill($0, with: slots) }
             .first { $0.unicodeScalars.count <= CreateContentPolicy.maxTitle }
+    }
+
+    /// The slots of a title that something in their pictures fills.
+    private var ownSlots: [String] {
+        guard !pictures.isEmpty else { return [] }
+        var out: [String] = []
+        if !own(.hero).isEmpty, heroWords.title != nil { out.append("Hero") }
+        if own(.goodie).contains(where: isCalled) { out += ["Thing", "Catch"] }
+        if own(.hazard).contains(where: isCalled) { out.append("Dodge") }
+        if spot != nil { out.append("Spot") }
+        if out.isEmpty, !own(.place).isEmpty, !placeWords.isEmpty { out.append("Place") }
+        return out
+    }
+
+    private func isCalled(_ member: CreateCastMember) -> Bool {
+        guard case .picture(let id, _, _, _, _) = member, let picture = pictures.first(where: { $0.id == id }) else { return false }
+        return picture.name(as: recommendation.roles[id]) != nil
     }
 
     /// What the world says when they write no story. An adventure's places
     /// have words of their own.
     var told: [String] {
-        guard !pictures.isEmpty, let told = pack?.told, let play, !catalog.asks("trail", for: play) else { return [] }
-        let hero = heroWords
-        let who = hero.title == nil ? "our hero" : hero.title
-        let opening = members(.goodie).isEmpty ? told.dodge : told.open
-        return [opening, told.near].compactMap {
-            CreateWording.fill($0, with: ["hero": who, "goodies": things(.goodie)?.many, "hazards": things(.hazard)?.many])
+        guard !pictures.isEmpty, let play, !catalog.asks("trail", for: play) else { return [] }
+        let who = heroWords.spoken
+        // Who the hero is goes before where it is, and that before the world.
+        let by = [shown(as: .hero)?.told, shown(as: .place)?.told, pack?.told].compactMap { $0 }
+        let isDodging = members(.goodie).isEmpty
+        let lines = [by.lazy.compactMap { isDodging ? $0.dodge : $0.open }.first, by.lazy.compactMap(\.mid).first,
+                     by.lazy.compactMap(\.near).first]
+        return lines.compactMap { $0 }.compactMap {
+            CreateWording.fill(CreateWording.addressed($0, to: who),
+                               with: ["hero": who, "goodies": things(.goodie)?.many, "hazards": things(.hazard)?.many])
         }
     }
 
@@ -447,11 +493,14 @@ struct CreateGame {
     /// The answers as they are sent. A part that pictures have is left out.
     func template(title: String?) -> BackendAPI.TemplatePick? {
         guard let play, let pack else { return nil }
-        return BackendAPI.TemplatePick(play: play.id, pack: pack.id, title: title) { id in
+        var pick = BackendAPI.TemplatePick(play: play.id, pack: pack.id, title: title) { id in
             guard let question = catalog.question(id) else { return [] }
             if ["hero", "catch", "dodge"].contains(id), let role = CreateDraft.castRoles[id], !own(role).isEmpty { return [] }
             return selection.picked(question, play: play, in: catalog)
         }
+        pick.heroKind = shown(as: .hero)?.id
+        pick.placeKind = shown(as: .place)?.id
+        return pick
     }
 
     /// The whole game in words, for VoiceOver.
