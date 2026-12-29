@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   shots:
-    runs-on: macos-latest
-    timeout-minutes: 50
+    runs-on: macos-26-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Boot simulator
