@@ -1,0 +1,243 @@
+name: iPad player check (scratch)
+on:
+  push:
+    branches: [tmp/whole-cutouts-ipad]
+permissions:
+  contents: read
+env:
+  XCODE_PROJECT: Hephaestus.xcodeproj
+  XCODE_SCHEME: Hephaestus
+jobs:
+  ios-ipad-smoke:
+    name: Required iPad feed and player smoke
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-15, macos-26-intel]
+    # Every UI test on a slow Mac took more than 40 minutes with none stuck.
+    timeout-minutes: 120
+    steps:
+      - name: Check out iOS app
+        uses: actions/checkout@v4
+
+      - name: Select an available iPad simulator
+        id: ipad
+        shell: bash
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available \
+            | grep -E 'iPad' \
+            | head -n 1 \
+            | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' || true)"
+          if [[ -z "$UDID" ]]; then
+            echo "No available iPad simulator found; iPad feed evaluation is required"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go for the fake backend
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          # Cache the generator's modules and build keyed on the pinned
+          # commit, so the fake backend starts in seconds after the first run.
+          cache: true
+          cache-dependency-path: tools/fake-backend/generator.ref
+
+      - name: Start the local fake backend
+        timeout-minutes: 8
+        # Fake creators, games, likes and comments on https://localhost:8443,
+        # built from the pinned generator commit in tools/fake-backend.
+        # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
+        # CI never depends on the live Replit deployment.
+        run: tools/fake-backend/run.sh --simulator "${{ steps.ipad.outputs.udid }}"
+
+      - name: Run iPad player smoke test
+        shell: bash
+        run: |
+          set -o pipefail
+          date '+%Y-%m-%d %H:%M:%S' > /tmp/first-scene-ipad-start
+          # #867: same selected simulator and the same privacy-scoped categories
+          # as the evaluator. Capture live events during the actual strict test.
+          stream=/tmp/player-presentation-ipad-comments-presenter-stream.log
+          status=/tmp/player-presentation-ipad-comments-collection.txt
+          : > "$stream"
+          printf 'stream-start-utc=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status"
+          (
+            # Bound capture disk use even if the filtered producer misbehaves.
+            # Bash file-size units vary (512/1024 bytes); either is <=8 MiB.
+            ulimit -f 8192
+            exec xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log stream \
+              --level info --style compact \
+              --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
+          ) > "$stream" 2>&1 &
+          comments_stream_pid=$!
+          stop_comments_stream() {
+            local test_status=$? stream_status=0 requested_stop=no
+            if kill "$comments_stream_pid" 2>/dev/null; then
+              requested_stop=yes
+            fi
+            wait "$comments_stream_pid" 2>/dev/null || stream_status=$?
+            printf 'stream-stop-utc=%s\nrequested-stop=%s\nstream-exit=%s\ntest-exit=%s\n' \
+              "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$requested_stop" "$stream_status" "$test_status" >> "$status"
+            return "$test_status"
+          }
+          trap stop_comments_stream EXIT
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
+            -only-testing:HephaestusUITests/PlayerSmokeTests \
+            -only-testing:HephaestusUITests/HomeFeedSmokeTests \
+            -only-testing:HephaestusUITests/ActivityInboxSmokeTests \
+            -only-testing:HephaestusUITests/CreateContentSmokeTests \
+            -only-testing:HephaestusUITests/CreateGuidedSmokeTests \
+            -parallel-testing-enabled NO \
+            -resultBundlePath /tmp/player-presentation-ipad.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee /tmp/player-presentation-ipad.log
+
+      # Export native screenshots to a reviewable artifact directory rather
+      # than burying them inside the binary .xcresult. Always run, including
+      # on UI test failure, so the failed frame remains available for triage.
+      # Read the genuine simulator's low-cardinality DEBUG host lifecycle only;
+      # retain when the native smoke fails without leaking published IDs,
+      # account data, comment text or requests.
+      - name: Show fake backend logs after a failure
+        if: failure()
+        run: |
+          tail -n 60 "${FAKE_BACKEND_DIR:-/tmp}/server.log" "${FAKE_BACKEND_DIR:-/tmp}/tlsproxy.log" || true
+      - name: Capture iPad first-scene trace evidence
+        if: always()
+        shell: bash
+        run: |
+          python3 tools/test-feedback/collect_first_scene_trace.py \
+            --udid "${{ steps.ipad.outputs.udid }}" \
+            --start-file /tmp/first-scene-ipad-start \
+            --out /tmp/player-presentation-ipad-first-scene.json
+      - name: Capture iPad Comments presenter signals
+        if: always()
+        shell: bash
+        run: |
+          show_status=0
+          (
+            ulimit -f 8192
+            exec xcrun simctl spawn "${{ steps.ipad.outputs.udid }}" log show \
+              --last 45m --style compact \
+              --predicate 'subsystem == "ai.tinydream.Hephaestus" AND (category == "ArcadePulseComments" OR category == "ArcadePulseSidebar" OR category == "ArcadePulseCreator")'
+          ) > /tmp/player-presentation-ipad-comments-presenter.log 2>&1 || show_status=$?
+          printf 'show-exit=%s\n' "$show_status" > /tmp/player-presentation-ipad-comments-show-status.txt
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_|UI_SIDEBAR_|UI_CREATOR_' /tmp/player-presentation-ipad-comments-presenter.log | tail -n 30 || true
+          # `log show` can drop the last test's markers; the live stream keeps
+          # the tap, cancel and sheet markers in the order they happened.
+          echo '--- live stream (last 40 marker lines) ---'
+          grep -E 'UI_COMMENTS_|UI_GRID_COMMENTS_' /tmp/player-presentation-ipad-comments-presenter-stream.log 2>/dev/null | tail -n 40 || true
+      - name: Package standalone iPad Player Presentation Comments evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=/tmp/player-presentation-ipad-comments-standalone
+          mkdir -p "$evidence"
+          : > "$evidence/status.txt"
+          collection=/tmp/player-presentation-ipad-comments-collection.txt
+          show_status=/tmp/player-presentation-ipad-comments-show-status.txt
+          if [[ -f "$collection" ]]; then
+            cp "$collection" "$evidence/collection.txt"
+          else
+            printf 'collection missing\n' >> "$evidence/status.txt"
+          fi
+          if [[ -f "$show_status" ]]; then
+            cp "$show_status" "$evidence/show-status.txt"
+          else
+            printf 'show-collection missing\n' >> "$evidence/status.txt"
+          fi
+          # A complete byte copy is not evidence of complete collection.
+          # Distinguish early exits, cap failures and missing cleanup metadata.
+          for kind in stream show; do
+            collected=no
+            if [[ "$kind" == stream ]]; then
+              source=/tmp/player-presentation-ipad-comments-presenter-stream.log
+              if [[ -f "$collection" ]] &&
+                 grep -qx 'requested-stop=yes' "$collection" &&
+                 grep -Eq '^stream-exit=(0|143)$' "$collection"; then
+                collected=yes
+              fi
+            else
+              source=/tmp/player-presentation-ipad-comments-presenter.log
+              if [[ -f "$show_status" ]] && grep -qx 'show-exit=0' "$show_status"; then
+                collected=yes
+              fi
+            fi
+            if [[ ! -f "$source" ]]; then
+              printf '%s missing\n' "$kind" >> "$evidence/status.txt"
+            else
+              bytes=$(wc -c < "$source")
+              if (( bytes == 0 )); then
+                printf '%s empty\n' "$kind" >> "$evidence/status.txt"
+              elif (( bytes > 4194304 )); then
+                printf '%s oversize\n' "$kind" >> "$evidence/status.txt"
+              else
+                cp "$source" "$evidence/$kind.log"
+                if [[ "$collected" == yes ]]; then
+                  printf '%s complete-copy\n' "$kind" >> "$evidence/status.txt"
+                else
+                  printf '%s incomplete-collection-copy\n' "$kind" >> "$evidence/status.txt"
+                fi
+              fi
+            fi
+          done
+          cat "$evidence/status.txt"
+      - name: Upload standalone iPad Player Presentation Comments evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-ipad-comments-presenter-signals
+          path: /tmp/player-presentation-ipad-comments-standalone/
+          if-no-files-found: error
+      - name: Export iPad UI screenshot evidence
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d "/tmp/player-presentation-ipad.xcresult" ]]; then
+            xcrun xcresulttool export attachments \
+              --path "/tmp/player-presentation-ipad.xcresult" \
+              --output-path "/tmp/player-presentation-ipad-screenshots"
+          else
+            echo "No .xcresult from this run; consult the preceding test failure log."
+          fi
+      - name: Print Home feed and Create review screenshots
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/player-presentation-ipad-screenshots --prefix home- --prefix create-content- --prefix create-guided- --prefix activity- --limit 40 --max-px 900
+
+      - name: Package iPad result bundle
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d /tmp/player-presentation-ipad.xcresult ]]; then
+            ditto -c -k --keepParent /tmp/player-presentation-ipad.xcresult /tmp/player-presentation-ipad.xcresult.zip
+          fi
+      - name: Upload compact ipad first-scene evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-ipad-first-scene-evidence
+          path: /tmp/player-presentation-ipad-first-scene.json
+          if-no-files-found: ignore
+      - name: Upload iPad smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-presentation-ipad-smoke
+          path: |
+            /tmp/player-presentation-ipad.log
+            /tmp/player-presentation-ipad.xcresult.zip
+            /tmp/player-presentation-ipad-screenshots
+            /tmp/player-presentation-ipad-comments-presenter.log
+            /tmp/player-presentation-ipad-comments-collection.txt
+            /tmp/player-presentation-ipad-first-scene.json
+          if-no-files-found: ignore
+
