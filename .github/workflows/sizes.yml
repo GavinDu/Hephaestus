@@ -1,0 +1,37 @@
+name: Sizes (scratch)
+on:
+  push:
+    branches: [tmp/sizes-after, tmp/sizes-before]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-26-intel]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow numpy && /tmp/v/bin/python scratch/build.py
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: Shoot
+        env:
+          TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
+          TEST_RUNNER_PHOTO_DIR: ${{ github.workspace }}/scratch/sets
+        run: |
+          for want in 'iPhone [0-9]+ Pro Max' 'iPad Pro 13'; do
+            kind=$(echo "$want" | cut -c1-6 | tr -d ' ')
+            UDID=$(xcrun simctl list devices available | grep -E "$want" | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+            echo "$kind $UDID"; [ -n "$UDID" ] || continue
+            xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+            tools/fake-backend/run.sh --simulator "$UDID" | tail -3
+            rm -rf /tmp/r.xcresult "/tmp/shots-$kind"
+            xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusUITests/SizeShots -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/t.log | grep -E "error:|Test Case.*(passed|failed)|TEST" || true
+            xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path "/tmp/shots-$kind" > /dev/null
+            python3 scratch/print.py "/tmp/shots-$kind" "$kind"
+            xcrun simctl shutdown "$UDID"
+          done

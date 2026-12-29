@@ -1,0 +1,1 @@
+[{"photo": "dog2_whole.jpg", "labels": ["dog", "canine", "animal"], "maybe": [], "color": [0.5, 0.5, 0.45], "people": false, "cutout": "dog2_whole.cut.png"}, {"photo": "boat.jpg", "labels": ["ocean", "beach", "sea", "water", "sky"], "maybe": [], "color": [0.5, 0.5, 0.45], "people": false}]
