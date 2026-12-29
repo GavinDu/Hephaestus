@@ -6,7 +6,20 @@ import UIKit
 /// set in a scene and also cut out of it, with the labels Vision would give
 /// it, because the simulator can do neither.
 enum CreateSamplePictures {
+    private struct Shot: Decodable { var photo: String; var cutout: String?; var labels: [String]; var maybe: [String]; var color: [Double]? }
+
     static func make() -> [CreatePicture] {
+        if let path = ProcessInfo.processInfo.environment["HEPHAESTUS_PHOTO_SET"] {
+            let at = URL(fileURLWithPath: path), dir = at.deletingLastPathComponent()
+            let shots = (try? JSONDecoder().decode([Shot].self, from: Data(contentsOf: at))) ?? []
+            return shots.compactMap { shot in
+                guard let jpeg = try? Data(contentsOf: dir.appendingPathComponent(shot.photo)), let preview = UIImage(data: jpeg) else { return nil }
+                let cut = shot.cutout.flatMap { UIImage(contentsOfFile: dir.appendingPathComponent($0).path) }
+                return CreatePicture(data: jpeg, preview: preview, cutout: cut.map { SubjectCutout(image: $0, subjectFraction: 0.3) },
+                                     signals: CreateAssetSignals(labels: shot.labels, maybe: shot.maybe, hasSubject: cut != nil,
+                                                                 color: shot.color.map { .init(red: $0[0], green: $0[1], blue: $0[2]) }))
+            }
+        }
         let lawn = UIColor(red: 0.55, green: 0.76, blue: 0.47, alpha: 1)
         let table = UIColor(red: 0.86, green: 0.78, blue: 0.68, alpha: 1)
         let sand = UIColor(red: 0.95, green: 0.86, blue: 0.64, alpha: 1)

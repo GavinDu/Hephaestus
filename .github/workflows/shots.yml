@@ -1,0 +1,33 @@
+name: Photo games shots (scratch)
+on:
+  push:
+    branches: [tmp/photo-games-after]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - run: tools/fake-backend/run.sh --simulator "${{ steps.sim.outputs.udid }}"
+      - name: Shoot
+        env:
+          TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
+          TEST_RUNNER_PHOTO_DIR: ${{ github.workspace }}/scratch/photos
+        run: |
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" -only-testing:HephaestusUITests/PhotoGamesShots -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | tee /tmp/t.log | grep -E "error:|Test Case|TEST" || true
+          xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots
+      - name: Print
+        if: always()
+        run: python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix photo- --limit 60 --max-px 1100
