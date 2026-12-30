@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         on: [macos-latest]
-        want: ['iPhone [0-9]+ Pro Max', 'iPad Pro 13']
+        want: ['iPhone [0-9]+ Pro Max']
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
