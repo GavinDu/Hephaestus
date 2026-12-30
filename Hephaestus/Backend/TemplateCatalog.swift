@@ -72,6 +72,8 @@ struct TemplateCatalog: Decodable, Equatable {
         var places: Int
         /// Whether a picture may arrive with its subject already cut out.
         var cutouts: Bool?
+        /// Whether it draws the rest of a person whom a photo cuts off.
+        var figures: Bool?
 
         /// What a backend that doesn't say takes.
         static let older = Limits(pictures: 4, goodies: 3, hazards: 2, friends: 0, places: 0, cutouts: false)

@@ -21,6 +21,15 @@ enum CreateWording {
         return words.joined(separator: " ")
     }
 
+    /// What happens to a subject that its photo cuts off. Nil when nothing
+    /// is missing, or when the whole photo is used.
+    static func finishing(_ picture: CreatePicture, as role: CreateContentRole?) -> String? {
+        guard picture.shownCutout(as: role) != nil, picture.signals.cut.missing > 0 || picture.signals.figure != nil else { return nil }
+        let isPerson = picture.signals.figure != nil
+        return isPerson ? "Your photo cuts them off. The game draws the rest, so nobody is half there."
+            : "Your photo cuts part of it off. The game finishes it, so nothing is half there."
+    }
+
     /// More than one of something.
     static func several(_ name: String) -> String {
         let word = name.lowercased()

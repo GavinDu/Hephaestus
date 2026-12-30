@@ -1478,6 +1478,8 @@ final class BackendAPI: ObservableObject {
         var text: String? = nil
         var caption: String? = nil
         var role: String? = nil
+        /// How much of a cut-off person shows (`CreateFigure`).
+        var figure: String? = nil
     }
 
     /// Makes a game. With `post` in the request the backend posts it too,

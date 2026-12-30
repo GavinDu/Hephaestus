@@ -14,6 +14,10 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     var hasPeople = false
     /// Whether one thing stands out enough to be cut out.
     var hasSubject = false
+    /// Where the photo's edge cut that thing off.
+    var cut = CreateCut.none
+    /// How much of a person shows, when the photo cut them off below.
+    var figure: CreateFigure?
     /// The average color, 0 to 1. Nil when it couldn't be read.
     var color: RGB?
 

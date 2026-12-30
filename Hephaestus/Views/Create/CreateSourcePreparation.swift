@@ -87,6 +87,13 @@ nonisolated enum VideoKeyframePicker {
             .min { abs(Double($0) - mid) < abs(Double($1) - mid) }
     }
 
+    /// Frames nearly as sharp as the best one, sharpest first.
+    static func spareIndices(scores: [Double], best: Int, most: Int = 4) -> [Int] {
+        guard scores.indices.contains(best), scores[best] > 0 else { return [] }
+        return Array(scores.indices.filter { $0 != best && scores[$0] >= scores[best] * 0.6 }
+            .sorted { scores[$0] > scores[$1] }.prefix(most))
+    }
+
     /// Draws an image into a small grayscale raster for scoring.
     static func grayRaster(_ image: CGImage, maxEdge: Int = scoreEdge) -> (pixels: [UInt8], width: Int, height: Int)? {
         let scale = min(1, Double(maxEdge) / Double(max(image.width, image.height)))
@@ -105,8 +112,9 @@ nonisolated enum VideoKeyframePicker {
     }
 
     /// The sharpest frame of the video at `url`, upright and bounded, and
-    /// one from near each end, which help say what the video shows.
-    static func pickFrames(from url: URL) async throws -> (best: CGImage, others: [CGImage])? {
+    /// one from near each end, which help say what the video shows. `spares`
+    /// are other sharp ones, best first.
+    static func pickFrames(from url: URL) async throws -> (best: CGImage, others: [CGImage], spares: [CGImage])? {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else { return nil }
@@ -133,7 +141,7 @@ nonisolated enum VideoKeyframePicker {
         }
         guard let best = bestIndex(scores: scores) else { return nil }
         let ends = [frames.count / 5, frames.count * 4 / 5].filter { $0 != best && frames.indices.contains($0) }
-        return (frames[best], ends.map { frames[$0] })
+        return (frames[best], ends.map { frames[$0] }, spareIndices(scores: scores, best: best).map { frames[$0] })
     }
 }
 
@@ -185,6 +193,9 @@ nonisolated struct MaskStats: Equatable {
 nonisolated struct SubjectCutout {
     var image: UIImage
     var subjectFraction: Double
+    /// How the page shows a subject that the photo cut off; nil for a whole
+    /// one.
+    var tile: UIImage? = nil
 
     /// The longest side a cutout is sent at: the generator draws no bigger.
     static let maxEdge: CGFloat = 512
@@ -200,8 +211,9 @@ nonisolated struct SubjectCutout {
 nonisolated enum SubjectLifter {
     /// Lifts the foreground subject with Vision. Returns nil when there is
     /// no subject, when the policy says it would not help, or when the
-    /// device cannot run subject lifting (for example the simulator).
-    static func lift(from image: CGImage) -> (image: CGImage, fraction: Double)? {
+    /// device cannot run subject lifting (for example the simulator). `crop`
+    /// is where in the picture it was, from the top left.
+    static func lift(from image: CGImage) -> (image: CGImage, fraction: Double, crop: CGRect)? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
         do {
@@ -231,7 +243,7 @@ nonisolated enum SubjectLifter {
         let ciCrop = CGRect(x: crop.minX, y: extent.height - crop.maxY, width: crop.width, height: crop.height)
         let context = CIContext()
         guard let out = context.createCGImage(blended, from: ciCrop) else { return nil }
-        return (out, stats.fraction)
+        return (out, stats.fraction, crop)
     }
 
     private static func measure(_ buffer: CVPixelBuffer) -> MaskStats? {
@@ -303,23 +315,39 @@ nonisolated struct PreparedSource: Sendable {
     var preview: CGImage
     var cutout: CGImage?
     var cutoutFraction = 0.0
+    var tile: CGImage?
     var signals: CreateAssetSignals
 
-    /// `others` are more frames of the same video.
-    static func make(from still: CGImage, others: [CGImage] = []) -> PreparedSource? {
+    /// `others` are more frames of the same video. When its best frame cuts
+    /// the subject off and another shows more of it, that one is used.
+    static func make(from best: CGImage, others: [CGImage] = [], spares: [CGImage] = []) -> PreparedSource? {
+        var still = best, lifted = SubjectLifter.lift(from: best)
+        var cut = lifted.map { CreateCut.measure($0.image) } ?? .none
+        if lifted != nil, cut.missing > 0 {
+            for spare in spares {
+                guard let other = SubjectLifter.lift(from: spare) else { continue }
+                let found = CreateCut.measure(other.image)
+                if found.missing < cut.missing { (still, lifted, cut) = (spare, other, found) }
+                if cut.missing == 0 { break }
+            }
+        }
         let whole = UIImage(cgImage: still)
         guard let jpeg = whole.jpegData(compressionQuality: 0.85),
               let preview = CreateSourceImage.redraw(whole, maxEdge: CreateSourceImage.previewEdge, onWhite: true).cgImage
         else { return nil }
-        let lifted = SubjectLifter.lift(from: still)
         let cutout = lifted.flatMap {
             CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: false).cgImage
         }
+        var signals = CreateAssetReader.read(still, others: others, subject: lifted.flatMap {
+            // On white, as it is cut out: Vision reads see-through as black.
+            CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: true).cgImage
+        })
+        signals.cut = cut
+        if let lifted, cut.goesOnBelow, signals.showsPerson {
+            signals.figure = CreateFigure.read(still, edge: lifted.crop.maxY / CGFloat(still.height))
+        }
         return PreparedSource(
             jpeg: jpeg, preview: preview, cutout: cutout, cutoutFraction: lifted?.fraction ?? 0,
-            signals: CreateAssetReader.read(still, others: others, subject: lifted.flatMap {
-                // On white, as it is cut out: Vision reads see-through as black.
-                CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: true).cgImage
-            }))
+            tile: cutout.flatMap { SubjectCutout.tile(of: UIImage(cgImage: $0), cut: cut)?.cgImage }, signals: signals)
     }
 }
