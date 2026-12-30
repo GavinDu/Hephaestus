@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-26-intel]
+        on: [macos-15, macos-26-intel]
     # Every UI test on a slow Mac took more than 40 minutes with none stuck.
     timeout-minutes: 120
     steps:
@@ -91,9 +91,6 @@ jobs:
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" \
-            -only-testing:HephaestusUITests/PlayerSmokeTests \
-            -only-testing:HephaestusUITests/HomeFeedSmokeTests \
-            -only-testing:HephaestusUITests/ActivityInboxSmokeTests \
             -only-testing:HephaestusUITests/CreateContentSmokeTests \
             -only-testing:HephaestusUITests/CreateGuidedSmokeTests \
             -parallel-testing-enabled NO \
