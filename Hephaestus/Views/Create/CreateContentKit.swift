@@ -55,6 +55,8 @@ struct CreatePicture: Identifiable {
     let id = UUID()
     /// The upright, bounded still of the picked photo, or a video's frame.
     var data: Data
+    /// The same in more pixels, for a place, which fills the screen.
+    var placeData: Data?
     var preview: UIImage
     var isVideo = false
     var cutout: SubjectCutout?
@@ -86,13 +88,15 @@ struct CreatePicture: Identifiable {
         usesCutout && role != .place ? cutout : nil
     }
 
-    /// What is uploaded, and nothing else of the photo or video is.
-    func upload(as role: CreateContentRole?, keepsCutouts: Bool) -> BackendAPI.ContentAsset.Image {
+    /// What is uploaded, and nothing else of the photo or video is. A place is
+    /// sent in all its pixels, unless there are too many places.
+    func upload(as role: CreateContentRole?, keepsCutouts: Bool,
+                largePlaces: Bool = true) -> BackendAPI.ContentAsset.Image {
         if let cutout = shownCutout(as: role) {
             if keepsCutouts, let png = cutout.png { return .init(cutout: png) }
             if let jpeg = cutout.jpeg { return .init(jpeg: jpeg) }
         }
-        return .init(jpeg: data)
+        return .init(jpeg: role == .place && largePlaces ? placeData ?? data : data)
     }
 
     func shownImage(as role: CreateContentRole?) -> UIImage {
@@ -108,7 +112,7 @@ struct CreatePicture: Identifiable {
 
 extension CreatePicture {
     init?(_ source: PreparedSource, isVideo: Bool) {
-        self.init(data: source.jpeg, preview: UIImage(cgImage: source.preview), isVideo: isVideo,
+        self.init(data: source.jpeg, placeData: source.placeJPEG, preview: UIImage(cgImage: source.preview), isVideo: isVideo,
                   cutout: source.cutout.map {
                       SubjectCutout(image: UIImage(cgImage: $0), subjectFraction: source.cutoutFraction,
                                     tile: source.tile.map { UIImage(cgImage: $0) })
@@ -203,8 +207,18 @@ enum CreateContentPolicy {
         }
     }
 
+    /// Whether places go in all their pixels. The backend takes sixteen
+    /// megabytes, a picture grows by a third on its way, and ten have to fit.
+    static func sendsLargePlaces(pictures: [CreatePicture], roles: [UUID: CreateContentRole]) -> Bool {
+        pictures.filter { (roles[$0.id] ?? $0.role) == .place }
+            .reduce(0) { $0 + ($1.placeData ?? $1.data).count } <= maxPlaceBytes
+    }
+
+    static let maxPlaceBytes = 6_000_000
+
     static func kit(pictures: [CreatePicture], roles: [UUID: CreateContentRole], draft: CreateStoryDraft,
                     hero: String, keepsCutouts: Bool, drawsFigures: Bool = false) -> BackendAPI.ContentKit {
+        let largePlaces = sendsLargePlaces(pictures: pictures, roles: roles)
         var assets = pictures.map { picture in
             let role = roles[picture.id] ?? picture.role
             var sent = picture
@@ -213,7 +227,7 @@ enum CreateContentPolicy {
                 sent.signals.figure = nil
             }
             return BackendAPI.ContentAsset(
-                image: sent.upload(as: role, keepsCutouts: keepsCutouts),
+                image: sent.upload(as: role, keepsCutouts: keepsCutouts, largePlaces: largePlaces),
                 caption: (picture.name(as: role) ?? stand(inFor: role)).map { bounded($0, max: maxCaption) },
                 role: role?.rawValue,
                 figure: drawsFigures && sent.shownCutout(as: role) != nil ? sent.signals.figure?.rawValue : nil)

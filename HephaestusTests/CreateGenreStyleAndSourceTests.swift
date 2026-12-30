@@ -170,11 +170,13 @@ struct CreateSourcePreparationTests {
         let sideways = UIImage(cgImage: try #require(photo.cgImage), scale: 1, orientation: .right)
         let file = try #require(sideways.jpegData(compressionQuality: 0.8))
         let loaded = try #require(CreateSourceImage.load(file))
-        #expect(loaded.width == 960 && loaded.height == 1280)
+        #expect(loaded.width == 1920 && loaded.height == 2560)
 
         // Vision may be missing on a simulator; the rest never depends on it.
         let prepared = try #require(PreparedSource.make(from: loaded))
-        #expect(UIImage(data: prepared.jpeg) != nil)
+        // More of it is kept for a place than for anything else.
+        #expect(UIImage(data: prepared.jpeg)?.size == CGSize(width: 1200, height: 1600))
+        #expect(prepared.placeJPEG.flatMap(UIImage.init(data:))?.size == CGSize(width: 1920, height: 2560))
         #expect(max(prepared.preview.width, prepared.preview.height) == 480)
         let color = try #require(prepared.signals.color)
         #expect(color.blue > 0.8 && color.red < 0.2)

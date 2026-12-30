@@ -125,6 +125,7 @@ nonisolated enum VideoKeyframePicker {
         generator.requestedTimeToleranceBefore = tolerance
         generator.requestedTimeToleranceAfter = tolerance
         var frames: [CGImage] = []
+        var times: [CMTime] = []
         var scores: [Double] = []
         for t in sampleTimes(duration: duration) {
             try Task.checkCancellation()
@@ -133,6 +134,7 @@ nonisolated enum VideoKeyframePicker {
             }
             let frame = sample.image
             frames.append(frame)
+            times.append(sample.actualTime)
             if let r = grayRaster(frame) {
                 scores.append(sharpness(gray: r.pixels, width: r.width, height: r.height))
             } else {
@@ -140,8 +142,13 @@ nonisolated enum VideoKeyframePicker {
             }
         }
         guard let best = bestIndex(scores: scores) else { return nil }
+        // The one that is used is taken again in full.
+        generator.maximumSize = CGSize(width: CreateSourceImage.placeEdge, height: CreateSourceImage.placeEdge)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let full = try? await generator.image(at: times[best]).image
         let ends = [frames.count / 5, frames.count * 4 / 5].filter { $0 != best && frames.indices.contains($0) }
-        return (frames[best], ends.map { frames[$0] }, spareIndices(scores: scores, best: best).map { frames[$0] })
+        return (full ?? frames[best], ends.map { frames[$0] }, spareIndices(scores: scores, best: best).map { frames[$0] })
     }
 }
 
@@ -269,10 +276,16 @@ nonisolated enum SubjectLifter {
 
 /// Upright, bounded copies of a picked picture.
 nonisolated enum CreateSourceImage {
-    /// The longest side kept of a picture, and the longest one sent. Up to
-    /// ten travel in one request, and the generator scales them down on
-    /// arrival anyway.
+    /// The longest side a picture is read at: who is in it is found as well
+    /// as in a larger one, and much faster.
     static let maxEdge: CGFloat = 1280
+    /// The longest side kept of a picture for when it is a place. Behind play
+    /// an upright strip of it fills the screen, which is a small part of a
+    /// wide photo.
+    static let placeEdge: CGFloat = 2560
+    /// The longest side kept, and sent, of any other picture, and of places
+    /// when there are too many to send in full.
+    static let sentEdge: CGFloat = 1600
     /// The longest side shown on Create.
     static let previewEdge: CGFloat = 480
 
@@ -283,11 +296,11 @@ nonisolated enum CreateSourceImage {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+            kCGImageSourceThumbnailMaxPixelSize: placeEdge,
         ]
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         // A see-through drawing goes on white, not black.
-        return redraw(UIImage(cgImage: small), maxEdge: maxEdge, onWhite: true).cgImage
+        return redraw(UIImage(cgImage: small), maxEdge: placeEdge, onWhite: true).cgImage
     }
 
     static func redraw(_ image: UIImage, maxEdge: CGFloat, onWhite: Bool) -> UIImage {
@@ -312,6 +325,8 @@ nonisolated enum CreateSourceImage {
 /// device and away from the main thread.
 nonisolated struct PreparedSource: Sendable {
     var jpeg: Data
+    /// A larger one for a place, when there is more to keep.
+    var placeJPEG: Data?
     var preview: CGImage
     var cutout: CGImage?
     var cutoutFraction = 0.0
@@ -320,7 +335,9 @@ nonisolated struct PreparedSource: Sendable {
 
     /// `others` are more frames of the same video. When its best frame cuts
     /// the subject off and another shows more of it, that one is used.
-    static func make(from best: CGImage, others: [CGImage] = [], spares: [CGImage] = []) -> PreparedSource? {
+    static func make(from full: CGImage, others: [CGImage] = [], spares: [CGImage] = []) -> PreparedSource? {
+        // Everything is read in a smaller copy; only what is sent is `full`.
+        let best = CreateSourceImage.redraw(UIImage(cgImage: full), maxEdge: CreateSourceImage.maxEdge, onWhite: true).cgImage ?? full
         var still = best, lifted = SubjectLifter.lift(from: best)
         var cut = lifted.map { CreateCut.measure($0.image) } ?? .none
         if lifted != nil, cut.missing > 0 {
@@ -332,7 +349,9 @@ nonisolated struct PreparedSource: Sendable {
             }
         }
         let whole = UIImage(cgImage: still)
-        guard let jpeg = whole.jpegData(compressionQuality: 0.85),
+        let largest = still === best ? UIImage(cgImage: full) : whole
+        let sent = CreateSourceImage.redraw(largest, maxEdge: CreateSourceImage.sentEdge, onWhite: true)
+        guard let jpeg = sent.jpegData(compressionQuality: 0.85),
               let preview = CreateSourceImage.redraw(whole, maxEdge: CreateSourceImage.previewEdge, onWhite: true).cgImage
         else { return nil }
         let cutout = lifted.flatMap {
@@ -346,8 +365,9 @@ nonisolated struct PreparedSource: Sendable {
         if let lifted, cut.goesOnBelow, signals.showsPerson {
             signals.figure = CreateFigure.read(still, edge: lifted.crop.maxY / CGFloat(still.height))
         }
+        let isLarger = max(largest.size.width, largest.size.height) > CreateSourceImage.sentEdge
         return PreparedSource(
-            jpeg: jpeg, preview: preview, cutout: cutout, cutoutFraction: lifted?.fraction ?? 0,
+            jpeg: jpeg, placeJPEG: isLarger ? largest.jpegData(compressionQuality: 0.85) : nil, preview: preview, cutout: cutout, cutoutFraction: lifted?.fraction ?? 0,
             tile: cutout.flatMap { SubjectCutout.tile(of: UIImage(cgImage: $0), cut: cut)?.cgImage }, signals: signals)
     }
 }
