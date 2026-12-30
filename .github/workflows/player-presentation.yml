@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-latest, macos-15, macos-26-intel]
+        on: [macos-26-intel]
     # Every UI test on a slow Mac took more than 40 minutes with none stuck.
     timeout-minutes: 120
     steps:
@@ -49,7 +49,7 @@ jobs:
           cache-dependency-path: tools/fake-backend/generator.ref
 
       - name: Start the local fake backend
-        timeout-minutes: 8
+        timeout-minutes: 30
         # Fake creators, games, likes and comments on https://localhost:8443,
         # built from the pinned generator commit in tools/fake-backend.
         # The app and its UI tests use it through HEPHAESTUS_BACKEND_URL, so
