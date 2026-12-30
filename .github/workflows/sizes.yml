@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-26-intel, macos-latest]
+        on: [macos-latest]
         want: ['iPhone [0-9]+ Pro Max', 'iPad Pro 13']
     timeout-minutes: 120
     steps:
@@ -33,7 +33,7 @@ jobs:
           echo built; date
           xcrun simctl boot "$UDID" || true; cap 900 xcrun simctl bootstatus "$UDID" -b > /dev/null; echo booted; date
           tools/fake-backend/run.sh --simulator "$UDID" | tail -3
-          for t in testReady testTower testMoto testZDiscover testDogsea; do
+          for t in testTower testReady testMoto testDogsea testZDiscover; do
             rm -rf /tmp/r.xcresult /tmp/shots
             cap 600 xcodebuild test-without-building -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath /tmp/dd -only-testing:HephaestusUITests/SizeShots/$t -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | grep -E "error:|Test Case.*(passed|failed)" || true
             echo "$t over"; date

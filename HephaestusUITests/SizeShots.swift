@@ -22,7 +22,7 @@ final class SizeShots: XCTestCase {
     }
 
     @MainActor private func play(_ app: XCUIApplication) {
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: app.windows.firstMatch.frame.width > 700 ? 0.612 : 0.7)).tap()
         Thread.sleep(forTimeInterval: 2)
     }
 
