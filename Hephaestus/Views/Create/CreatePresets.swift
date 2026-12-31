@@ -70,7 +70,8 @@ enum CreatePresets {
 
     /// The set after `taps` taps. No two in a row play the same way, or are
     /// the same kind of adventure, as long as the creator left that open, and
-    /// a set comes back only after all the others. Nil when they decided everything themselves.
+    /// a set comes back only after all the others. Nil when they decided
+    /// everything themselves.
     static func lucky(taps: Int, seed: UInt64, pieces: [Piece], idea: String, own: TemplateSelection,
                       catalog: TemplateCatalog) -> CreatePreset? {
         var left = candidates(pieces: pieces, idea: idea, own: own, catalog: catalog)
@@ -84,8 +85,12 @@ enum CreatePresets {
             // then somewhere else, then another look.
             func rank(_ c: Candidate) -> Int {
                 let last = order.last
-                return (used[c.play] ?? 0) * 8 + (c.play == last?.play ? 100 : 0)
-                    + (!c.kind.isEmpty && c.kind == last?.kind ? 4 : 0) + (c.pack == last?.pack ? 2 : 0) + (c.style == last?.style ? 1 : 0)
+                var rank = (used[c.play] ?? 0) * 8
+                if c.play == last?.play { rank += 100 }
+                if !c.kind.isEmpty, c.kind == last?.kind { rank += 4 }
+                if c.pack == last?.pack { rank += 2 }
+                if c.style == last?.style { rank += 1 }
+                return rank
             }
             var at = 0, best = Int.max
             for (i, c) in left.enumerated() where rank(c) < best { (at, best) = (i, rank(c)) }
@@ -145,7 +150,8 @@ enum CreatePresets {
                     }
                     // Nobody ready-made suits it: their own thing plays.
                     let hasHero = preset.answers.isAnswered("hero")
-                    out.append(Candidate(preset: preset, score: howWell + world(pack) + 0.5 * (fit.score("style", style) + fit.score("adventure", kind)),
+                    let feel = 0.5 * (fit.score("style", style) + fit.score("adventure", kind))
+                    out.append(Candidate(preset: preset, score: howWell + world(pack) + feel,
                                          play: play.id, kind: kind, pack: pack, style: style, isSwapped: hasHero))
                 }
             }
