@@ -24,6 +24,8 @@ struct CreateRecommendedGame: View {
     let draft: CreateDraft
     let onOpen: (CreateSheet) -> Void
     let onReset: () -> Void
+    /// Brings what just opened at the end of the page into view.
+    let onReveal: (String) -> Void
 
     @State private var showsMore = false
     @State private var showsAdvanced = false
@@ -83,14 +85,20 @@ struct CreateRecommendedGame: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
                 } else {
-                    fold("Advanced", isOpen: showsAdvanced, id: "create.advanced") { showsAdvanced.toggle() }
+                    fold("Advanced", isOpen: showsAdvanced, id: "create.advanced") {
+                        showsAdvanced.toggle()
+                        if showsAdvanced { onReveal(Self.advancedList) }
+                    }
                         .accessibilityHint("Other ways to play, such as catching, tapping or running.")
                 }
-                if showsAdvanced || draft.isChanged("play") { list([question("play", "Play type")].compactMap { $0 }) }
+                if showsAdvanced || draft.isChanged("play") {
+                    list([question("play", "Play type")].compactMap { $0 }).id(Self.advancedList)
+                }
             }
         }
     }
 
+    private static let advancedList = "create.advanced.list"
     private var hasAdvanced: Bool { !game.catalog.advancedPlays.isEmpty }
 
     private func fold(_ title: String, isOpen: Bool, id: String, action: @escaping () -> Void) -> some View {
