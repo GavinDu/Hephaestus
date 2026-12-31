@@ -56,7 +56,7 @@ struct CreateRecommendationTests {
         #expect(game.selection.playID == "quest")
         #expect(game.selection.packID == "ocean")
         #expect(game.roles == [cat.id: .hero, dog.id: .friend, ball.id: .goodie, crab.id: .hazard, beach.id: .place])
-        #expect(game.reason == "5 pictures are enough for an adventure. Your photo of a place is the background.")
+        #expect(game.reason == "Your photo of a place is the background.")
     }
 
     @Test func aWorldSaysWhatItComesFrom() throws {
@@ -77,7 +77,9 @@ struct CreateRecommendationTests {
         }
         // A child in the picture means a gentler game.
         #expect(try recommend([kid]).selection.isAnswered("level"))
-        #expect(try !recommend([dad]).selection.isAnswered("level"))
+        var catching = TemplateSelection()
+        catching.pickPlay("dodge", in: try CreateCatalogFixture.catalog())
+        #expect(try !recommend([dad], own: catching).selection.isAnswered("level"))
     }
 
     @Test func aDrawingOrAPortraitIsNotAPlace() {
@@ -89,13 +91,15 @@ struct CreateRecommendationTests {
         #expect(!CreateAssetSignals().isPlace)
     }
 
-    @Test func anIdeaNamesTheCastAndTheWayToPlay() throws {
+    @Test func anIdeaNamesTheCastOfAnAdventure() throws {
         let catalog = try CreateCatalogFixture.catalog()
         let game = try recommend([], idea: "A cat who catches fish and dodges crabs")
-        #expect(game.selection.playID == "dodge")
+        // Words about another way to play leave the way to play alone.
+        #expect(game.selection.readyMadePlay(in: catalog)?.id == "quest")
+        #expect(try recommend([], idea: "a calm walk").selection.playID == "wander")
         #expect(game.selection.packID == "ocean")
         func picked(_ id: String) throws -> [String] {
-            game.selection.picked(try #require(catalog.question(id)), play: catalog.play("dodge"), in: catalog)
+            game.selection.picked(try #require(catalog.question(id)), play: catalog.play("quest"), in: catalog)
         }
         #expect(try picked("hero") == ["more/cat"])
         #expect(try picked("catch") == ["more/fish"])
@@ -121,13 +125,14 @@ struct CreateRecommendationTests {
 
     @Test func aLeaningDecidesOnlyWhatIsLeftOpen() throws {
         let leanings = [
-            TemplateCatalog.Leaning(question: "play", answer: "pop", weight: 1, because: "Popular this week"),
+            TemplateCatalog.Leaning(question: "play", answer: "wander", weight: 0.9, because: "Popular this week"),
+            TemplateCatalog.Leaning(question: "play", answer: "pop", weight: 1, because: "Popular this month"),
             TemplateCatalog.Leaning(question: "pack", answer: "garden", weight: 1),
             TemplateCatalog.Leaning(question: "level", answer: "tricky", weight: 0.2),
             TemplateCatalog.Leaning(question: "play", answer: "nothing we know", weight: 1),
         ]
         let open = try recommend([piece("toy")], leanings: leanings)
-        #expect(open.selection.playID == "pop" && open.selection.packID == "garden")
+        #expect(open.selection.playID == "wander" && open.selection.packID == "garden")
         #expect(open.selection.isAnswered("level"))
         #expect(open.reason == "Popular this week.")
         // The creator's own pictures and words come first.
@@ -185,11 +190,11 @@ struct CreateRecommendationTests {
     @Test func aFullPartMakesRoomForTheNewestPick() throws {
         let catalog = try CreateCatalogFixture.catalog()
         var draft = CreateDraft()
-        draft.pictures = try (0..<4).map { _ in try picture(["toy"]) }
+        draft.pictures = try (0..<5).map { _ in try picture(["toy"]) }
         let ids = draft.pictures.map(\.id)
         for id in ids.dropFirst() { draft.setRole(.hazard, for: id, in: catalog) }
         let roles = draft.recommendation(in: catalog).roles
-        #expect(roles[ids[2]] == .hazard && roles[ids[3]] == .hazard && roles[ids[1]] == .scenery)
+        #expect(ids.dropFirst(2).allSatisfy { roles[$0] == .hazard } && roles[ids[1]] == .scenery)
         draft.toggle(ids[3], for: "dodge", in: catalog)
         #expect(draft.recommendation(in: catalog).roles[ids[3]] == .scenery)
     }

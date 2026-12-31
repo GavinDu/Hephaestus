@@ -77,25 +77,28 @@ struct CreateDraft {
     mutating func feelLucky(in catalog: TemplateCatalog) -> Bool {
         let now = game(in: catalog), ideas = suggestions(in: catalog).map(\.game)
         let shown = ideas.map(\.selection), names = ([now] + ideas).compactMap(\.suggestedTitle)
-        var spare: CreatePreset?
+        var spare: (preset: CreatePreset, luck: Int, isRenamed: Bool)?
         for _ in 0..<8 {
             guard let next = CreatePresets.lucky(taps: luck + 1, seed: seed, pieces: pieces, idea: idea, own: own, catalog: catalog) else { break }
             luck += 1
             let game = game(in: catalog, preset: next)
-            guard own.playID == nil ? game.play != now.play : game.selection != now.selection else { continue }
+            guard game.selection != now.selection else { continue }
             // The suggested games are on the page already, and so are their
             // names.
-            if !names.contains(game.suggestedTitle ?? ""), !shown.contains(where: { $0.playID == game.selection.playID && $0.packID == game.selection.packID && $0.styleID == game.selection.styleID }) {
+            if !names.contains(game.suggestedTitle ?? ""), !shown.contains(where: { $0.playID == game.selection.playID && $0.packID == game.selection.packID && $0.styleID == game.selection.styleID && $0.answers["adventure"] == game.selection.answers["adventure"] }) {
                 preset = next
                 return true
             }
-            spare = spare ?? next
+            let isRenamed = game.suggestedTitle != now.suggestedTitle
+            if spare == nil || isRenamed && spare?.isRenamed == false { spare = (next, luck, isRenamed) }
         }
         guard let spare else {
             if preset == nil { luck = 0 }
             return false
         }
-        preset = spare
+        // The next tap goes on from there.
+        preset = spare.preset
+        luck = spare.luck
         return true
     }
 
@@ -126,6 +129,10 @@ struct CreateDraft {
         default: break
         }
         guard let asked = catalog.question(question) else { return }
+        if asked.mixes, let role = Self.castRoles[question], [.goodie, .hazard].contains(role) {
+            mix(answer, of: asked, as: role, in: catalog)
+            return
+        }
         if ["hero", "catch", "dodge"].contains(question), !pictures.isEmpty, let role = Self.castRoles[question] {
             // It takes the part from the creator's pictures, which find
             // another. Next to pictures, one ready-made thing fills a part.
@@ -143,18 +150,48 @@ struct CreateDraft {
         own.set(picks.picked(asked, play: play, in: catalog), of: asked, play: play, in: catalog)
     }
 
+    /// Puts one more ready-made thing in a part, next to the creator's
+    /// pictures, or takes it out again. Something always stays. One too many
+    /// takes the place of the first ready-made one, or else of the first
+    /// picture they put there.
+    private mutating func mix(_ answer: String, of asked: TemplateCatalog.Question, as role: CreateContentRole,
+                              in catalog: TemplateCatalog) {
+        let game = game(in: catalog)
+        guard catalog.choices(asked, for: game.play).contains(where: { $0.id == answer }) else { return }
+        let pictured = pictures.filter { game.recommendation.roles[$0.id] == role }
+        var picks = game.readyMadeIDs(asked.id)
+        if let at = picks.firstIndex(of: answer) {
+            if picks.count + pictured.count > 1 { picks.remove(at: at) }
+        } else {
+            picks.append(answer)
+            let chosen = pictured.filter { $0.role == role }
+            let room = asked.limit - chosen.count
+            if room < 1, let out = pictures.firstIndex(where: { $0.id == chosen.first?.id }) { pictures[out].role = .scenery }
+            picks = Array(picks.suffix(max(1, room)))
+        }
+        if picks.isEmpty { own.clear(asked.id) } else { own.set(picks, of: asked, play: game.play, in: catalog) }
+    }
+
     /// Gives a picture a part in the game. A full part makes room by letting
-    /// its first picture go. Nil lets the recommendation decide.
+    /// its first ready-made thing go, or else its first picture. Nil lets the
+    /// recommendation decide.
     mutating func setRole(_ role: CreateContentRole?, for id: UUID, in catalog: TemplateCatalog?) {
         guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
         pictures[index].role = role
         guard let role, let catalog else { return }
-        let others = recommendation(in: catalog).roles
+        let now = game(in: catalog), others = now.recommendation.roles
+        var picks: [String] = [], asked: TemplateCatalog.Question?
         for (question, part) in Self.castRoles where part == role && ["hero", "catch", "dodge"].contains(question) {
-            own.clear(question)
+            picks = CreateRecommender.ownPicks(question, play: now.play, own: own, catalog: catalog)
+            if picks.isEmpty { own.clear(question) } else { asked = catalog.question(question) }
         }
         let holding = pictures.filter { $0.id != id && ($0.role == role || others[$0.id] == role) }
-        guard holding.count >= CreateRecommender.most(role, in: catalog), let first = holding.first,
+        guard holding.count + picks.count >= CreateRecommender.most(role, in: catalog) else { return }
+        if let asked {
+            if picks.count == 1 { own.clear(asked.id) } else { own.set(Array(picks.dropFirst()), of: asked, play: now.play, in: catalog) }
+            return
+        }
+        guard let first = holding.first,
               let out = pictures.firstIndex(where: { $0.id == first.id }) else { return }
         pictures[out].role = role == .hero ? nil : .scenery
     }
@@ -162,8 +199,12 @@ struct CreateDraft {
     /// Taps a picture in a question's sheet: in, or out again.
     mutating func toggle(_ id: UUID, for question: String, in catalog: TemplateCatalog) {
         guard let role = Self.castRoles[question] else { return }
-        let has = recommendation(in: catalog).roles[id] == role
+        let now = game(in: catalog), has = now.recommendation.roles[id] == role
         if has, role == .hero { return }
+        if !has, let asked = catalog.question(question), asked.mixes, !own.isAnswered(question) {
+            // What is in the part already stays next to it.
+            own.set(now.readyMadeIDs(question), of: asked, play: now.play, in: catalog)
+        }
         setRole(has ? .scenery : role, for: id, in: catalog)
     }
 
@@ -268,7 +309,16 @@ struct CreateGame {
     }
 
     private func readyMade(_ question: String) -> [CreateCastMember] {
-        selection.cast(question, play: play, pack: pack, in: catalog).map(CreateCastMember.art)
+        guard let asked = catalog.question(question), asked.choices != nil else {
+            // An older backend asks nothing about its cast.
+            let usual = selection.cast(question, play: play, pack: pack, in: catalog).map(CreateCastMember.art)
+            return pictures.isEmpty ? usual : Array(usual.prefix(1))
+        }
+        let offered = catalog.choices(asked, for: play)
+        return readyMadeIDs(question).compactMap { id in
+            guard let choice = offered.first(where: { $0.id == id }), let art = choice.art else { return nil }
+            return CreateCastMember.art(TemplateCatalog.Item(name: choice.name, art: art))
+        }
     }
 
     /// Whether the creator's idea alone says who has a part: its words
@@ -278,19 +328,31 @@ struct CreateGame {
         return !catalog.choices(asked, for: play).isEmpty && selection.picked(asked, play: play, in: catalog).isEmpty
     }
 
-    /// Everyone in a part. Next to the creator's pictures, a part none of
-    /// them has is filled by one ready-made thing.
+    /// The ready-made answers that are in the game. Next to the creator's
+    /// pictures, a part none of them has gets what goes with them, or else
+    /// one thing of the world's own.
+    func readyMadeIDs(_ question: String) -> [String] {
+        guard let asked = catalog.question(question), !isFromIdea(question) else { return [] }
+        let picked = selection.picked(asked, play: play, in: catalog)
+        if let role = CreateDraft.castRoles[question], ["hero", "catch", "dodge"].contains(question) {
+            if !own(role).isEmpty { return asked.mixes ? picked : [] }
+            if !pictures.isEmpty, picked.isEmpty || !asked.mixes {
+                return Array(selection.shown(asked, play: play, pack: pack, in: catalog).prefix(1))
+            }
+        }
+        return selection.shown(asked, play: play, pack: pack, in: catalog)
+    }
+
+    /// Everyone in a part, the creator's pictures first.
     func members(_ role: CreateContentRole) -> [CreateCastMember] {
         let mine = own(role)
         switch role {
         case .place, .scenery: return mine
         case .friend: return mine + readyMade("meet")
         case .hero, .goodie, .hazard:
-            guard mine.isEmpty else { return mine }
             let question = role == .hero ? "hero" : role == .goodie ? "catch" : "dodge"
-            guard !isFromIdea(question) else { return [] }
-            let usual = readyMade(question)
-            return pictures.isEmpty ? usual : Array(usual.prefix(1))
+            guard mine.isEmpty || catalog.question(question)?.mixes == true else { return mine }
+            return isFromIdea(question) ? [] : mine + readyMade(question)
         }
     }
 
@@ -483,7 +545,8 @@ struct CreateGame {
             func isRoomy(_ id: String) -> Bool {
                 catalog.play(id).map { CreatePresets.keepsEverything($0, pieces: pieces, idea: idea, fit: fit, catalog: catalog) } ?? false
             }
-            let all = scored.map(\.id)
+            let main = catalog.mainPlays.map(\.id), best = scored.map(\.id)
+            let all = best.filter(main.contains) + best.filter { !main.contains($0) }
             return (all.filter { isRoomy($0) || shown.contains($0) }, all.filter { !isRoomy($0) && !shown.contains($0) })
         case "style": return (scored.map(\.id), [])
         default:
@@ -492,12 +555,13 @@ struct CreateGame {
         }
     }
 
-    /// The answers as they are sent. A part that pictures have is left out.
+    /// The answers as they are sent. A part that pictures have has only what
+    /// the creator picked next to them.
     func template(title: String?) -> BackendAPI.TemplatePick? {
         guard let play, let pack else { return nil }
         var pick = BackendAPI.TemplatePick(play: play.id, pack: pack.id, title: title) { id in
             guard let question = catalog.question(id) else { return [] }
-            if ["hero", "catch", "dodge"].contains(id), let role = CreateDraft.castRoles[id], !own(role).isEmpty { return [] }
+            if ["hero", "catch", "dodge"].contains(id), let role = CreateDraft.castRoles[id], !own(role).isEmpty, !question.mixes { return [] }
             return selection.picked(question, play: play, in: catalog)
         }
         pick.heroKind = shown(as: .hero)?.id

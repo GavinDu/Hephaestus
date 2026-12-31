@@ -66,13 +66,13 @@ enum CreateCatalogFixture {
     """
 
     private static let json = """
-    {"limits": {"pictures": 10, "pieces": 12, "goodies": 4, "hazards": 2, "friends": 3, "places": 4, "cutouts": true, "figures": true},
+    {"limits": {"pictures": 10, "pieces": 12, "goodies": 4, "hazards": 3, "friends": 3, "places": 4, "cutouts": true, "figures": true},
     "plays": [
-      {"id": "dodge", "name": "Catch and dodge", "summary": "Catch the good things and dodge the bad ones.", "genre": "falling", "styles": ["drawn", "sticker", "pixel"]},
-      {"id": "catch", "name": "Catch", "summary": "Slide to catch what falls. You can't lose.", "genre": "falling", "styles": ["drawn", "sticker", "pixel"]},
-      {"id": "survive", "name": "Dodge", "summary": "Dodge everything until time runs out.", "genre": "falling", "styles": ["drawn", "sticker", "pixel"]},
-      {"id": "pop", "name": "Tap", "summary": "Tap things before they drift away. You can't lose.", "genre": "tap", "styles": ["drawn", "sticker", "neon"]},
-      {"id": "whack", "name": "Tap with care", "summary": "Tap the good things, never the bad ones.", "genre": "tap", "styles": ["drawn", "sticker", "neon"]},
+      {"id": "dodge", "name": "Catch and dodge", "summary": "Catch the good things and dodge the bad ones.", "genre": "falling", "advanced": true, "styles": ["drawn", "sticker", "pixel"]},
+      {"id": "catch", "name": "Catch", "summary": "Slide to catch what falls. You can't lose.", "genre": "falling", "advanced": true, "styles": ["drawn", "sticker", "pixel"]},
+      {"id": "survive", "name": "Dodge", "summary": "Dodge everything until time runs out.", "genre": "falling", "advanced": true, "styles": ["drawn", "sticker", "pixel"]},
+      {"id": "pop", "name": "Tap", "summary": "Tap things before they drift away. You can't lose.", "genre": "tap", "advanced": true, "styles": ["drawn", "sticker", "neon"]},
+      {"id": "whack", "name": "Tap with care", "summary": "Tap the good things, never the bad ones.", "genre": "tap", "advanced": true, "styles": ["drawn", "sticker", "neon"]},
       {"id": "quest", "name": "Adventure", "summary": "Explore places, help friends and find the way.", "genre": "adventure", "styles": ["drawn", "sticker", "neon", "pixel"]},
       {"id": "wander", "name": "Gentle adventure", "summary": "Explore at your own pace. You can't lose.", "genre": "adventure", "styles": ["drawn", "sticker", "neon", "pixel"]}
     ],
@@ -88,7 +88,7 @@ enum CreateCatalogFixture {
       {"id": "neon", "name": "Neon", "summary": "glowing outlines on a dark night", "sky": "#0d0221"}
     ],
     "questions": [
-      {"id": "play", "prompt": "How do you play?", "options": ["dodge", "catch", "survive", "pop", "whack", "quest", "wander"], "default": "dodge", "step": "play", "max": 1, "choices": [
+      {"id": "play", "prompt": "How do you play?", "options": ["dodge", "catch", "survive", "pop", "whack", "quest", "wander"], "default": "quest", "step": "play", "max": 1, "choices": [
         {"id": "dodge", "name": "Catch and dodge", "summary": "Catch the good things and dodge the bad ones."},
         {"id": "catch", "name": "Catch", "summary": "Slide to catch what falls. You can't lose."},
         {"id": "survive", "name": "Dodge", "summary": "Dodge everything until time runs out."},
@@ -110,7 +110,7 @@ enum CreateCatalogFixture {
         {"id": "more/dog", "name": "puppy", "art": "/v1/templates/art/{style}/more/dog.png", "words": ["puppy", "dog", "doggy", "pup"]},
         {"id": "more/robot", "name": "robot", "art": "/v1/templates/art/{style}/more/robot.png", "words": ["robot", "android", "bot"]}
       ]},
-      {"id": "catch", "prompt": "What do you collect?", "options": ["space/star", "space/planet", "ocean/shell", "ocean/starfish", "garden/carrot", "garden/strawberry", "more/gem", "more/fish"], "default": "", "step": "cast", "plays": ["dodge", "catch", "pop", "whack", "quest", "wander"], "max": 2, "choices": [
+      {"id": "catch", "prompt": "What do you collect?", "options": ["space/star", "space/planet", "ocean/shell", "ocean/starfish", "garden/carrot", "garden/strawberry", "more/gem", "more/fish"], "default": "", "step": "cast", "plays": ["dodge", "catch", "pop", "whack", "quest", "wander"], "max": 2, "most": 4, "choices": [
         {"id": "space/star", "name": "star", "art": "/v1/templates/art/{style}/space/star.png", "words": ["star"]},
         {"id": "space/planet", "name": "planet", "art": "/v1/templates/art/{style}/space/planet.png", "words": ["planet"]},
         {"id": "ocean/shell", "name": "shell", "art": "/v1/templates/art/{style}/ocean/shell.png", "words": ["shell", "seashell"]},
@@ -120,7 +120,7 @@ enum CreateCatalogFixture {
         {"id": "more/gem", "name": "gem", "art": "/v1/templates/art/{style}/more/gem.png", "words": ["gem", "diamond", "jewel", "crystal", "treasure", "shard"]},
         {"id": "more/fish", "name": "fish", "art": "/v1/templates/art/{style}/more/fish.png", "words": ["fish", "tuna", "salmon", "goldfish"]}
       ]},
-      {"id": "dodge", "prompt": "What gets in the way?", "options": ["space/asteroid", "ocean/jellyfish", "garden/cloud", "more/crab"], "default": "", "step": "cast", "plays": ["dodge", "survive", "whack", "quest"], "max": 1, "choices": [
+      {"id": "dodge", "prompt": "What gets in the way?", "options": ["space/asteroid", "ocean/jellyfish", "garden/cloud", "more/crab"], "default": "", "step": "cast", "plays": ["dodge", "survive", "whack", "quest"], "max": 1, "most": 3, "choices": [
         {"id": "space/asteroid", "name": "asteroid", "art": "/v1/templates/art/{style}/space/asteroid.png", "words": ["asteroid", "meteor", "comet", "rock"]},
         {"id": "ocean/jellyfish", "name": "jellyfish", "art": "/v1/templates/art/{style}/ocean/jellyfish.png", "words": ["jellyfish"]},
         {"id": "garden/cloud", "name": "rain cloud", "art": "/v1/templates/art/{style}/garden/cloud.png", "words": ["rain cloud", "cloud", "rain"]},

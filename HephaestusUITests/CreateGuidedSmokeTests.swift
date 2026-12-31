@@ -94,11 +94,30 @@ final class CreateGuidedSmokeTests: XCTestCase {
         app.playNewCreateGame(shot: "create-guided-picked-game", in: self)
     }
 
+    /// An adventure with four things to collect and three to avoid.
+    @MainActor
+    func testSeveralThingsToCollectAndAvoid() throws {
+        let app = openPage()
+        let preview = app.descendants(matching: .any)["create.preview"].firstMatch
+        XCTAssertTrue(preview.label.contains("Adventure"), preview.label)
+        XCTAssertTrue(app.buttons["create.row.trail"].firstMatch.exists && app.buttons["create.row.meet"].firstMatch.exists)
+        app.pickCreateSeveral(["ocean/shell", "garden/carrot"], of: "catch", shot: "create-guided-11-collect", in: self)
+        app.pickCreateSeveral(["garden/cloud", "ocean/jellyfish"], of: "dodge", shot: "create-guided-12-avoid", in: self)
+        for thing in ["star", "planet", "shell", "carrot", "asteroid", "rain cloud", "jellyfish"] {
+            XCTAssertTrue(preview.label.contains("the \(thing)"), "\(thing): \(preview.label)")
+        }
+        keepCreateShot("create-guided-13-several", app)
+        app.buttons["create.make"].firstMatch.tap()
+        app.playNewCreateGame(shot: "create-guided-several-game", in: self)
+    }
+
     /// The look follows the way to play, and one tap brings the
     /// recommendation back.
     @MainActor
     func testChangesFitTogetherAndCanBeUndone() throws {
         let app = openPage()
+        XCTAssertFalse(app.buttons["create.row.play"].firstMatch.exists, "The game starts as an adventure, and other ways to play wait.")
+        app.openCreateAdvanced()
         let recommended = app.buttons["create.row.play"].firstMatch.value as? String
         app.pickCreate("whack", of: "play")
         app.tapCreate("create.row.style")
@@ -122,7 +141,7 @@ final class CreateGuidedSmokeTests: XCTestCase {
         let make = app.buttons["create.make"].firstMatch
         XCTAssertTrue(make.isEnabled && make.label.contains("Sign in"), make.label)
         XCTAssertTrue(app.buttons["create.pick.chooseDrawing"].firstMatch.exists)
-        app.pickCreate("quest", of: "play")
+        app.pickCreate("wander", of: "play")
         keepCreateShot("create-guided-signed-out", app)
     }
 }
