@@ -105,11 +105,11 @@ struct CreateSeveralPicksTests {
     @Test func aPictureJoinsWhatIsThereAlready() throws {
         let catalog = try catalog()
         var draft = CreateDraft(pictures: [picture("cat"), picture("ball", role: .scenery)])
-        #expect(names(draft, .goodie, in: catalog) == ["fish", "gem"])
+        #expect(names(draft, .goodie, in: catalog) == ["gem", "fish"])
         draft.toggle(draft.pictures[1].id, for: "catch", in: catalog)
-        #expect(names(draft, .goodie, in: catalog) == ["ball", "fish", "gem"])
+        #expect(names(draft, .goodie, in: catalog) == ["ball", "gem", "fish"])
         draft.toggle(draft.pictures[1].id, for: "catch", in: catalog)
-        #expect(names(draft, .goodie, in: catalog) == ["fish", "gem"])
+        #expect(names(draft, .goodie, in: catalog) == ["gem", "fish"])
     }
 
     @Test func picturesAndPicksNeverOverfillAPart() throws {

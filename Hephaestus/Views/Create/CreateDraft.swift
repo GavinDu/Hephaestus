@@ -50,8 +50,15 @@ struct CreateDraft {
         guard hasOwnThings, catalog.subjects?.isEmpty == false else { return [] }
         let ideas = CreatePresets.ideas(pieces: pieces, idea: idea, own: own, catalog: catalog)
         var out: [CreateSuggestion] = []
-        for (i, preset) in ideas.enumerated() {
-            let game = game(in: catalog, preset: i == 0 ? nil : preset)
+        for (i, idea) in ideas.enumerated() {
+            var preset = idea
+            var game = game(in: catalog, preset: i == 0 ? nil : preset)
+            // Two ideas go by the same name only when there is no other.
+            for _ in 0..<(game.play?.titles?.count ?? 0)
+            where i > 0 && out.contains(where: { $0.game.suggestedTitle == game.suggestedTitle }) {
+                preset.words += 1
+                game = self.game(in: catalog, preset: preset)
+            }
             guard !out.contains(where: { $0.game.selection == game.selection && $0.game.recommendation.roles == game.recommendation.roles }) else { continue }
             out.append(CreateSuggestion(id: i, preset: i == 0 ? nil : preset, game: game))
         }

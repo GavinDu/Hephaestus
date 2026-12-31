@@ -83,6 +83,14 @@ struct CreateFromPhotosTests {
                 "Who the hero is says how it begins, and the world the rest.")
     }
 
+    @Test func everyIdeaHasANameOfItsOwn() throws {
+        var catalog = try catalog()
+        let quest = try #require(catalog.plays.firstIndex { $0.id == "quest" })
+        catalog.plays[quest].titles?.append("{Hero} and the Lost {Catch}")
+        let names = draft(cat).suggestions(in: catalog).compactMap(\.game.suggestedTitle)
+        #expect(Set(names).count == 3, "\(names)")
+    }
+
     @Test func aPlaceIsCalledWhatItIsAndTheStoryHappensThere() throws {
         let catalog = try catalog()
         var draft = draft(picture(["outdoor", "sky", "beach"], subject: false))
