@@ -1,0 +1,46 @@
+name: Plot pictures (scratch)
+on:
+  push:
+    branches: [tmp/photo-plots-shots]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [after, before]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 50}
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.25.x"}
+      - name: Read and shoot
+        env:
+          TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
+          TEST_RUNNER_PHOTO_DIR: /tmp/sets
+        run: |
+          COND="DEBUG PLOTS"; export FLAGS="-DPLOTS"
+          if [ ${{ matrix.which }} = before ]; then git fetch -q --depth 1 origin main; rm -rf Hephaestus; git checkout -q FETCH_HEAD -- Hephaestus tools; export FLAGS=""; COND="DEBUG"; fi
+          mkdir -p Hephaestus/Scratch; cp scratch/SavedSet.swift Hephaestus/Scratch/
+          python3 - <<'P'
+          p='Hephaestus/Views/Create/CreateSamplePictures.swift'
+          s=open(p).read()
+          s=s.replace("    static func make() -> [CreatePicture] {\n","    static func make() -> [CreatePicture] {\n        if let set = ProcessInfo.processInfo.environment[\"HEPHAESTUS_PHOTO_SET\"] { return SavedPicture.load(URL(fileURLWithPath: set)) }\n",1)
+          open(p,'w').write(s)
+          P
+          bash scratch/photos.sh > /dev/null
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          (xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b) > /dev/null 2>&1 || true
+          tools/fake-backend/run.sh --simulator "$UDID" 2>&1 | tail -2
+          bash scratch/build.sh; curl -s http://localhost:8080/v1/templates > /tmp/catalog.json
+          (cd /tmp/p; /tmp/read /tmp/catalog.json /tmp/sets farm=person.jpg,horses.jpg porch=dog.jpg pets=beagles.jpg,bulldog.jpg breakfast=chelsea.png,coffee.png mixed=person.jpg,dog.jpg,coffee.png,kite.jpg film chase=chase.mp4) | grep "^==" ; ls /tmp/sets | head -50; date
+          perl -e 'alarm shift; exec @ARGV' 1500 xcodebuild build-for-testing -quiet -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath /tmp/dd SWIFT_ACTIVE_COMPILATION_CONDITIONS="$COND" > /tmp/b.log 2>&1 || grep -E "error" /tmp/b.log | sort -u | head; date
+          for t in testFarm testChase testPets testBreakfast testMixed; do
+            rm -rf /tmp/r.xcresult /tmp/shots
+            perl -e 'alarm shift; exec @ARGV' 420 xcodebuild test-without-building -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath /tmp/dd -only-testing:HephaestusUITests/PlotShots/$t -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | grep -E "error:|Test Case.*(passed|failed)" || true
+            xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots > /dev/null || continue
+            python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix plot- --limit 12 --max-px 1300
+          done
