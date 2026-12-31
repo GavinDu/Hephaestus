@@ -1,0 +1,27 @@
+name: Photo reading probe (scratch)
+on:
+  push:
+    branches: [tmp/photo-plots-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-latest, macos-26-intel]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string; xcodebuild -version
+          mkdir -p /tmp/p; cd /tmp/p; g=https://raw.githubusercontent.com
+          for n in dog person horses giraffe kite; do curl -sfo $n.jpg $g/pjreddie/darknet/master/data/$n.jpg; done
+          curl -sfo beagles.jpg $g/tensorflow/models/master/research/object_detection/test_images/image1.jpg
+          curl -sfo bulldog.jpg $g/facebookresearch/segment-anything/main/notebooks/images/dog.jpg
+          curl -sfo groceries.jpg $g/facebookresearch/segment-anything/main/notebooks/images/groceries.jpg
+          SDK=$(xcrun --sdk macosx --show-sdk-path); S=$SDK/System/iOSSupport
+          swiftc -O -target $(uname -m)-apple-ios17.0-macabi -sdk $SDK -Fsystem $S/System/Library/Frameworks -I $S/usr/lib/swift -L $S/usr/lib/swift $GITHUB_WORKSPACE/scratch/probe.swift -o probe 2>&1 | grep -E "error|warning: unre" | head -20
+          ./probe *.jpg
