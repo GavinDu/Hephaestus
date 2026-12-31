@@ -1,0 +1,41 @@
+name: Photos to plots (scratch)
+on:
+  push:
+    branches: [tmp/photo-plots]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [after, before]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 50}
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.25.x"}
+      - name: Read
+        run: |
+          [ ${{ matrix.which }} = before ] && { git fetch -q --depth 1 origin main; rm -rf Hephaestus; git checkout -q FETCH_HEAD -- Hephaestus; export FLAGS=""; } || export FLAGS="-DPLOTS"
+          mkdir -p Hephaestus/Scratch; cp scratch/SavedSet.swift Hephaestus/Scratch/
+          bash scratch/photos.sh | tail -14 &
+          tools/fake-backend/run.sh > /tmp/backend.log 2>&1 || tail -5 /tmp/backend.log
+          bash scratch/build.sh || exit 1
+          wait
+          curl -s http://localhost:8080/v1/templates > /tmp/catalog.json; head -c 200 /tmp/catalog.json; echo; grep -o '"limits":{[^}]*}' /tmp/catalog.json
+          cd /tmp/p; PLOTS_DEBUG=1 /tmp/read /tmp/catalog.json /tmp/sets farm=person.jpg,horses.jpg porch=dog.jpg pets=beagles.jpg,bulldog.jpg shopping=bulldog.jpg,groceries.jpg safari=giraffe.jpg,eagle.jpg seaside=dog.jpg,kite.jpg breakfast=chelsea.png,coffee.png street=street.mp4 film chase=chase.mp4 mixed=person.jpg,dog.jpg,coffee.png,street.mp4,kite.jpg
+  unit:
+    if: ${{ !contains(github.event.head_commit.message, 'no unit') }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusTests -parallel-testing-enabled NO > /tmp/u.log 2>&1 || echo UNITFAILED
+          grep -E "error:|✘|TEST |Test run|with [0-9]+ test" /tmp/u.log | sort -u | tail -80
+          grep -E "warning:" /tmp/u.log | grep -E "Create" | grep -v macro | sort -u | head -20
