@@ -58,6 +58,12 @@ struct CreatePlotsTests {
         #expect(CreateObjectFinder.signals(coat, isPerson: true, pet: nil).labels == ["people", "ball"], "Only what they have with them.")
     }
 
+    @Test func anAdultCatIsNobody() {
+        let cat = CreateAssetSignals(labels: ["adult_cat", "feline"], hasSubject: true)
+        #expect(cat.showsAnimal && !cat.showsPerson && cat.plainName == "cat")
+        #expect(CreateAssetSignals(labels: ["adult", "clothing"]).showsPerson)
+    }
+
     @Test func aSmallThingLeavesRoomForThePhoto() {
         let photo = UUID()
         var draft = CreateDraft()

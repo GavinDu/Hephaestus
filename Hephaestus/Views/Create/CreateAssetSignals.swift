@@ -32,8 +32,14 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
         var spread: Double { max(red, green, blue) - min(red, green, blue) }
     }
 
-    /// Separate words, so "night_sky" is a night and a sky.
-    var words: Set<String> { CreateWords.set(in: labels.joined(separator: " ")) }
+    /// Separate words, so "night_sky" is a night and a sky. An "adult_cat"
+    /// is a cat, and nobody.
+    var words: Set<String> {
+        labels.reduce(into: []) { all, label in
+            let words = CreateWords.set(in: label)
+            all.formUnion(words.isDisjoint(with: CreateWords.animals) ? words : words.subtracting(CreateWords.people).subtracting(CreateWords.children))
+        }
+    }
 
     var showsPerson: Bool { hasPeople || showsChild || !words.isDisjoint(with: CreateWords.people) }
     var showsChild: Bool { !words.isDisjoint(with: CreateWords.children) }

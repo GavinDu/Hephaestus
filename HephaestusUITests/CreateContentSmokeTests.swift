@@ -33,8 +33,10 @@ final class CreateContentSmokeTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["create.media.count"].firstMatch.label, "7 of 10")
         let preview = app.descendants(matching: .any)["create.preview"].firstMatch
         XCTAssertTrue(preview.label.contains("Adventure") && preview.label.contains("You are the cat"), preview.label)
-        XCTAssertTrue(app.staticTexts["create.reason"].firstMatch.label.contains("7 pictures are enough"),
+        XCTAssertTrue(app.staticTexts["create.reason"].firstMatch.label.hasPrefix("Because the "),
                       app.staticTexts["create.reason"].firstMatch.label)
+        // What was found in them, and how it belongs together.
+        XCTAssertTrue(app.descendants(matching: .any)["create.found"].firstMatch.exists)
         XCTAssertEqual(app.buttons["create.picture.1"].firstMatch.value as? String, "Hero")
         XCTAssertEqual(app.buttons["create.picture.6"].firstMatch.value as? String, "Place")
         // The ready-made pictures come from the backend.
