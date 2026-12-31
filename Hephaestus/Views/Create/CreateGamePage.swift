@@ -24,8 +24,11 @@ struct CreateRecommendedGame: View {
     let draft: CreateDraft
     let onOpen: (CreateSheet) -> Void
     let onReset: () -> Void
+    /// Brings what just opened at the end of the page into view.
+    let onReveal: (String) -> Void
 
     @State private var showsMore = false
+    @State private var showsAdvanced = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private struct Row: Identifiable {
@@ -71,20 +74,46 @@ struct CreateRecommendedGame: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("create.reason")
             list(mainRows)
-            Button { showsMore.toggle() } label: {
-                HStack {
-                    Text(showsMore ? "Fewer choices" : "More choices")
-                    Image(systemName: showsMore ? "chevron.up" : "chevron.down")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: ArcadePulseTheme.minimumTarget)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("create.more")
+            fold(showsMore ? "Fewer choices" : "More choices", isOpen: showsMore, id: "create.more") { showsMore.toggle() }
             if showsMore { list(moreRows) }
+            if hasAdvanced {
+                // Another way to play stays in sight once it is picked.
+                if draft.isChanged("play") {
+                    Text("Advanced")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityAddTraits(.isHeader)
+                } else {
+                    fold("Advanced", isOpen: showsAdvanced, id: "create.advanced") {
+                        showsAdvanced.toggle()
+                        if showsAdvanced { onReveal(Self.advancedList) }
+                    }
+                        .accessibilityHint("Other ways to play, such as catching, tapping or running.")
+                }
+                if showsAdvanced || draft.isChanged("play") {
+                    list([question("play", "Play type")].compactMap { $0 }).id(Self.advancedList)
+                }
+            }
         }
+    }
+
+    private static let advancedList = "create.advanced.list"
+    private var hasAdvanced: Bool { !game.catalog.advancedPlays.isEmpty }
+
+    private func fold(_ title: String, isOpen: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: ArcadePulseTheme.minimumTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private var title: String {
@@ -97,16 +126,15 @@ struct CreateRecommendedGame: View {
     // MARK: The lines
 
     private var mainRows: [Row] {
-        [question("play", "Play"), question("hero", "Hero"), question("catch", "Collect"),
-         question("dodge", "Avoid"), question("pack", "World"), question("level", "Difficulty"),
-         question("style", "Look")].compactMap { $0 }
+        [hasAdvanced ? nil : question("play", "Play type"), question("adventure", "Adventure"), question("hero", "Hero"),
+         question("catch", "Collect"), question("dodge", "Avoid"), question("pack", "World"), question("trail", "Places"),
+         question("meet", "Friends"), question("level", "Difficulty"), question("style", "Look")].compactMap { $0 }
     }
 
     private var moreRows: [Row] {
         let typed = CreateContentPolicy.cleaned(draft.story.title)
         let hasStory = CreateContentPolicy.hasStory(draft.story, hasPictures: !draft.pictures.isEmpty)
-        return [question("trail", "Places"), question("meet", "Friends"), question("length", "Length"),
-                question("surprise", "Surprise"), question("progress", "Progress")].compactMap { $0 } + [
+        return [question("length", "Length"), question("surprise", "Surprise"), question("progress", "Progress")].compactMap { $0 } + [
             Row(id: "title", title: "Name", icon: "textformat",
                 value: typed.isEmpty ? game.suggestedTitle ?? "We'll name it" : typed, sheet: .title, isChanged: !typed.isEmpty),
             Row(id: "story", title: "Your story", icon: "text.book.closed",
@@ -199,7 +227,7 @@ struct CreateRecommendedGame: View {
     /// Who or what a part has now, shown and named where there is room.
     private func value(of row: Row) -> some View {
         HStack(spacing: 8) {
-            ForEach(row.members.prefix(3)) { member in
+            ForEach(row.members.prefix(4)) { member in
                 CreateCastPicture(member: member, style: game.style, size: 32)
             }
             if row.members.count < 2 {
@@ -208,8 +236,8 @@ struct CreateRecommendedGame: View {
                     .foregroundStyle(row.isChanged ? ArcadePulseTheme.playOrange : ArcadePulseTheme.textSecondary)
                     .lineLimit(2)
                     .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-            } else if row.members.count > 3 {
-                Text("+\(row.members.count - 3)")
+            } else if row.members.count > 4 {
+                Text("+\(row.members.count - 4)")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(ArcadePulseTheme.textSecondary)
             }
@@ -281,7 +309,7 @@ struct CreateGamePreview: View {
         let along = game.members(.friend) + game.members(.scenery)
         ZStack {
             pieces(goodies, 48 * k, at: [(-112, -38), (62, -46), (-46, -58), (124, -14)], k)
-            pieces(hazards, 46 * k, at: goodies.isEmpty ? [(-100, -30), (96, -36)] : [(118, -62), (-134, 14)], k)
+            pieces(hazards, 46 * k, at: goodies.isEmpty ? [(-100, -30), (96, -36), (-8, -62)] : [(118, -62), (-134, 14), (150, 30)], k)
             pieces(along, 46 * k, at: [(-104, 66), (100, 66), (-152, 70), (148, 70), (-62, 74), (62, 74)], k)
             CreateCastPicture(member: game.members(.hero).first, style: game.style, size: 92 * k)
                 .offset(y: 44 * k)
@@ -374,6 +402,18 @@ struct CreateQuestionSheet: View {
                 if let question = catalog.question(id) {
                     if let role = CreateDraft.castRoles[id] {
                         castQuestion(question, role: role)
+                    } else if case let choices = catalog.choices(question, for: game.play), choices.count > 4 {
+                        // Too many to stand side by side.
+                        let now = game.selection.shown(question, play: game.play, pack: game.pack, in: catalog)
+                        let ids = game.sorted(id, choices.map(\.id), keeping: now)
+                        TemplateQuestion(prompt) {
+                            CreateFittingGrid(fitting: ids.fitting, others: ids.others, columns: columns(150)) { answer in
+                                if let choice = choices.first(where: { $0.id == answer }) {
+                                    TemplateAnswerCard(choice: choice, style: game.style, summary: game.summary(of: choice),
+                                                       isOn: now.contains(answer), id: "create.\(id).\(answer)") { onPick(answer) }
+                                }
+                            }
+                        }
                     } else {
                         TemplateQuestion(prompt) {
                             TemplateOptionRow(
@@ -402,23 +442,21 @@ struct CreateQuestionSheet: View {
     @ViewBuilder
     private func castQuestion(_ question: TemplateCatalog.Question, role: CreateContentRole) -> some View {
         let choices = game.catalog.choices(question, for: game.play)
-        let mine = game.members(role).contains { if case .picture = $0 { true } else { false } }
-        // Pictures that have the part have it alone, except among friends.
-        let shown: [String] = mine && !["meet", "trail"].contains(question.id) ? []
-            : game.isFromIdea(question.id) ? []
-            : game.selection.shown(question, play: game.play, pack: game.pack, in: game.catalog)
-        let first = game.pictures.isEmpty ? shown : Array(shown.prefix(question.id == "catch" ? 1 : shown.count))
+        let first = game.readyMadeIDs(question.id)
+        let together = "Pick up to \(question.limit), your pictures and ready-made ones together."
         if !game.pictures.isEmpty && CreateRecommender.offers(role, for: game.play, in: game.catalog) {
-            TemplateQuestion(prompt, detail: role == .hero ? nil : "Your pictures, up to \(CreateRecommender.most(role, in: game.catalog)).") {
+            TemplateQuestion(prompt, detail: role == .hero ? nil : question.mixes ? together
+                             : "Your pictures, up to \(CreateRecommender.most(role, in: game.catalog)).") {
                 pictureGrid(role)
             }
         }
         // The world's own cast comes first, unless their pictures say more.
         let ids = game.sorted(question.id, ownFirst(choices, question.id).map(\.id), keeping: first)
         TemplateQuestion(
-            game.pictures.isEmpty ? prompt : ids.others.isEmpty ? "Or something ready-made" : "Or something that goes with your photos",
-            detail: (question.max ?? 1) > 1 && (game.pictures.isEmpty || question.id != "catch")
-                ? "Pick up to \(question.max ?? 1)." : nil
+            game.pictures.isEmpty ? prompt
+                : (question.mixes ? "And " : "Or ") + (ids.others.isEmpty ? "something ready-made" : "something that goes with your photos"),
+            detail: question.limit > 1 && (game.pictures.isEmpty || ["meet", "trail"].contains(question.id))
+                ? "Pick up to \(question.limit)." : nil
         ) {
             CreateFittingGrid(fitting: ids.fitting, others: ids.others, columns: columns(92)) { id in
                 if let choice = choices.first(where: { $0.id == id }) {

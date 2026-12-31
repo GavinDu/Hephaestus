@@ -43,6 +43,9 @@ enum TemplateIcon {
         "golden": "star.fill", "heart": "heart.fill", "none": "circle.slash",
         "rainbow": "rainbow", "path": "figure.run",
         "quest": "map.fill", "wander": "leaf.fill",
+        "escape": "key.fill", "chase": "hare.fill", "treasure": "map.fill", "mystery": "magnifyingglass",
+        "night": "flame.fill", "course": "figure.run", "rescue": "lifepreserver.fill", "boss": "crown.fill",
+        "friends": "person.2.fill",
     ]
 
     static func name(for answer: String) -> String { names[answer] ?? "sparkles" }
@@ -279,6 +282,50 @@ struct TemplateCastCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(choice.name)
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// One of many answers that need a line each to tell apart.
+struct TemplateAnswerCard: View {
+    let choice: TemplateCatalog.Choice
+    let style: TemplateCatalog.Style?
+    let summary: String?
+    let isOn: Bool
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                if choice.art == nil {
+                    Image(systemName: TemplateIcon.name(for: choice.id))
+                        .font(.title3)
+                        .foregroundStyle(ArcadePulseTheme.playOrange)
+                } else {
+                    TemplateArt(art: choice.art, style: style, size: 56)
+                }
+                Text(choice.name)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                if let summary {
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(ArcadePulseTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+            .modifier(TemplateCardStyle(isOn: isOn))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(choice.name)
+        .accessibilityHint(summary ?? "")
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(id)
     }

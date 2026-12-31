@@ -49,7 +49,8 @@ enum CreateRecommender {
 
     private static let wordWeight = 3.0
     private static let pictureWeight = 2.0
-    /// So many pictures make an adventure: a round of catching shows fewer.
+    /// So many pictures make an adventure with something in the way, and a
+    /// longer round of anything else.
     static let adventureSize = 5
 
     /// `preset` is a set of ready-made answers to use where the creator
@@ -68,7 +69,7 @@ enum CreateRecommender {
         let given = preset?.answers ?? TemplateSelection()
 
         // How it plays.
-        let play = given.playID.map { (id: $0, why: nil as String?) } ?? choose("play", among: catalog.plays.map(\.id), catalog: catalog, fit: fit) { id in
+        let play = given.playID.map { (id: $0, why: nil as String?) } ?? choose("play", among: catalog.mainPlays.map(\.id), catalog: catalog, fit: fit) { id in
             playMatch(id, pieces: pieces, idea: words, catalog: catalog)
         }
         out.selection.pickPlay(play?.id, in: catalog)
@@ -83,9 +84,6 @@ enum CreateRecommender {
             cast.set(hero, of: q, play: playing, in: catalog)
         }
         out.roles = roles(for: plot.map { $0.casting(pieces, own: cast) } ?? pieces, play: playing, own: cast, catalog: catalog)
-        if let kinds = catalog.question("adventure") {
-            out.selection.set(given.picked(kinds, play: playing, in: catalog), of: kinds, play: playing, in: catalog)
-        }
 
         // Where it happens.
         let world = given.packID.map { (id: $0, why: nil as String?) } ?? choose("pack", among: catalog.packs.map(\.id), catalog: catalog, fit: fit) { id in
@@ -113,8 +111,8 @@ enum CreateRecommender {
             if picks.isEmpty { picks = given.picked(q, play: playing, in: catalog) }
             // With no pictures, who their words don't name is drawn from them.
             if picks.isEmpty, !pieces.isEmpty {
-                picks = fit.ranked(question, among: offered.map(\.id).filter { !hero.contains($0) })
-                if question != "catch" { picks = Array(picks.prefix(1)) }
+                picks = Array(fit.ranked(question, among: offered.map(\.id).filter { !hero.contains($0) })
+                    .prefix(question == "catch" ? q.max ?? 1 : 1))
             }
             if picks.isEmpty, question != "meet" {
                 picks = [lean(question, among: offered.map(\.id), catalog)?.answer].compactMap { $0 }
@@ -128,7 +126,12 @@ enum CreateRecommender {
             out.selection.set(picks, of: q, play: playing, in: catalog)
         }
         // How it feels and looks.
-        for question in catalog.questions where ["level", "length", "surprise", "progress"].contains(question.id) {
+        for question in catalog.questions where ["adventure", "level", "length", "surprise", "progress"].contains(question.id) {
+            let set = given.picked(question, play: playing, in: catalog)
+            guard set.isEmpty else {
+                out.selection.set(set, of: question, play: playing, in: catalog)
+                continue
+            }
             let picked = choose(question.id, among: catalog.choices(question, for: playing).map(\.id),
                                 catalog: catalog, fit: fit) { id in
                 switch (question.id, id) {
@@ -217,12 +220,19 @@ enum CreateRecommender {
     static func roles(for pieces: [Piece], play: TemplateCatalog.Play?, own: TemplateSelection,
                       catalog: TemplateCatalog) -> [UUID: CreateContentRole] {
         var out: [UUID: CreateContentRole] = [:]
+        // What a creator picked goes in, and their pictures next to it.
+        let picked: [CreateContentRole: Int] = [
+            .goodie: ownPicks("catch", play: play, own: own, catalog: catalog).count,
+            .hazard: ownPicks("dodge", play: play, own: own, catalog: catalog).count,
+        ]
         func room(_ role: CreateContentRole) -> Bool {
-            offers(role, for: play, in: catalog) && out.values.filter { $0 == role }.count < most(role, in: catalog)
+            offers(role, for: play, in: catalog)
+                && out.values.filter { $0 == role }.count + (picked[role] ?? 0) < most(role, in: catalog)
         }
-        // A creator who picked a ready-made one wants that one.
+        // A creator who picked a ready-made one wants that one, and where
+        // both can't be had, that one alone.
         func open(_ role: CreateContentRole, _ question: String) -> Bool {
-            !own.isAnswered(question) && room(role)
+            (!own.isAnswered(question) || catalog.question(question)?.mixes == true) && room(role)
         }
         for piece in pieces {
             if let role = piece.role, room(role) { out[piece.id] = role }
@@ -258,6 +268,14 @@ enum CreateRecommender {
             }
         }
         return out
+    }
+
+    /// The ready-made things a creator picked for a part that their pictures
+    /// can have too.
+    static func ownPicks(_ question: String, play: TemplateCatalog.Play?, own: TemplateSelection,
+                         catalog: TemplateCatalog) -> [String] {
+        guard let asked = catalog.question(question), asked.mixes else { return [] }
+        return own.picked(asked, play: play, in: catalog)
     }
 
     // MARK: Matching
@@ -336,7 +354,7 @@ enum CreateRecommender {
             return Match(score: pictureWeight, why: "Your photos of places make a good journey.")
         }
         if pieces.count >= adventureSize, catalog.allowed.friends > 0 {
-            return Match(score: pictureWeight, why: "\(pieces.count) pictures are enough for an adventure.")
+            return Match(score: pictureWeight)
         }
         return nil
     }
