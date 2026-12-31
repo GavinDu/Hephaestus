@@ -83,7 +83,7 @@ enum CreatePlots {
         let cast = Cast(pieces: pieces, fit: fit, links: links, trouble: others.isEmpty ? [] : Set(trouble.map(\.id)),
                         heroIsReadyMade: own.isAnswered("hero"))
         let words = CreateWords.set(in: idea)
-        let shapes: [(cues: [String], make: (Cast) -> CreatePlot?)] = [
+        let shapes: [(cues: [String], make: @MainActor (Cast) -> CreatePlot?)] = [
             (["chase", "run", "catch"], chase), (["find", "lost", "missing", "rescue", "search"], search),
             (["bring", "give", "deliver", "need"], errand), (["ride", "race", "drive", "trip", "sail", "fly"], ride),
             (["party", "birthday", "picnic", "celebrate"], party), (["journey", "travel", "visit", "walk"], journey),

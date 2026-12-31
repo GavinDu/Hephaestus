@@ -203,7 +203,8 @@ struct CreatePlotsTests {
         draft.seed = 7
         var last = draft.game(in: catalog).suggestedTitle
         for _ in 0..<5 {
-            #expect(draft.feelLucky(in: catalog))
+            let isNew = draft.feelLucky(in: catalog)
+            #expect(isNew)
             #expect(draft.game(in: catalog).suggestedTitle != last)
             last = draft.game(in: catalog).suggestedTitle
         }
