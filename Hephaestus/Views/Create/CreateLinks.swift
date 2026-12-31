@@ -69,7 +69,8 @@ enum CreateLinks {
         guard let one = a.signals.spot, let two = b.signals.spot, one.photo == two.photo, !a.isPlace, !b.isPlace else { return nil }
         func link(_ kind: CreateLink.Kind, _ x: Piece, _ y: Piece) -> CreateLink { CreateLink(kind: kind, from: x.id, to: y.id) }
 
-        if let after = chaser(one, two) { return after ? link(.chases, a, b) : link(.chases, b, a) }
+        // A ball that rolls behind a dog isn't after it.
+        if let after = chaser(one, two), isAlive(after ? a : b) { return after ? link(.chases, a, b) : link(.chases, b, a) }
         for (x, y, on, under) in [(a, b, one.box, two.box), (b, a, two.box, one.box)] where isAlive(x) {
             if canCarry(x, y, fit: fit), sitsOn(on, under) { return link(.rides, x, y) }
             if !isAlive(y), holds(on, under) { return link(.holds, x, y) }

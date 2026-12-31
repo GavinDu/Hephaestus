@@ -84,11 +84,11 @@ enum CreatePlots {
                         heroIsReadyMade: own.isAnswered("hero"))
         let words = CreateWords.set(in: idea)
         let shapes: [(cues: [String], make: @MainActor (Cast) -> CreatePlot?)] = [
-            (["chase", "run", "catch"], chase), (["find", "lost", "missing", "rescue", "search"], search),
-            (["bring", "give", "deliver", "need"], errand), (["ride", "race", "drive", "trip", "sail", "fly"], ride),
-            (["party", "birthday", "picnic", "celebrate"], party), (["journey", "travel", "visit", "walk"], journey),
-            (["friend", "together", "family", "team"], team), (["toy", "night", "sleep", "dream"], alive),
-            (["treasure", "map", "pirate", "gold"], map), (["home", "dark", "scared"], home),
+            (["chase", "run", "catch"], { chase($0) }), (["find", "lost", "missing", "rescue", "search"], { search($0) }),
+            (["bring", "give", "deliver", "need"], { errand($0) }), (["ride", "race", "drive", "trip", "sail", "fly"], { ride($0) }),
+            (["party", "birthday", "picnic", "celebrate"], { party($0) }), (["journey", "travel", "visit", "walk"], { journey($0) }),
+            (["friend", "together", "family", "team"], { team($0) }), (["toy", "night", "sleep", "dream"], { alive($0) }),
+            (["treasure", "map", "pirate", "gold"], { map($0) }), (["home", "dark", "scared"], { home($0) }),
         ]
         var out: [CreatePlot] = []
         for shape in shapes {
@@ -166,7 +166,9 @@ enum CreatePlots {
             beats: ["{hero} turned around, and {other} was gone!", "Fresh tracks! {other} came this way, {hero}.",
                     "Watch out for {dodge}! It can't be far now.", "There! {hero} found {other}, safe and sound."],
             roles: roles(cast, hero: hero, other: other), other: other.id, mood: .adventurous, kind: "rescue",
-            links: [link].compactMap { $0 }, score: 2.6 + (link?.weight ?? 0))
+            links: [link].compactMap { $0 },
+            // Whoever is right behind the other has lost nobody.
+            score: 2.6 + (link?.kind == .chases ? 0 : link?.weight ?? 0))
     }
 
     /// In the video one runs after the other, or one always would.

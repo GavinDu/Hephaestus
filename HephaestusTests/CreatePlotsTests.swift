@@ -193,8 +193,11 @@ struct CreatePlotsTests {
         for one in animals + things {
             for two in animals + things + [["beach", "ocean", "sky"], []] {
                 let photo = UUID()
-                let second = two.contains("beach") ? place(two) : thing(two, CGRect(x: 0.6, y: 0.3, width: 0.3, height: 0.3), photo: photo, people: two.isEmpty)
-                let draft = draft(thing(one, CGRect(x: 0.2, y: 0.3, width: 0.3, height: 0.3), photo: photo), second)
+                // Two animals run, one behind the other.
+                let went = animals.contains(one) && animals.contains(two) ? CGVector(dx: 0.2, dy: 0) : nil
+                let second = two.contains("beach") ? place(two)
+                    : thing(two, CGRect(x: 0.6, y: 0.3, width: 0.3, height: 0.3), photo: photo, people: two.isEmpty, heading: went)
+                let draft = draft(thing(one, CGRect(x: 0.2, y: 0.3, width: 0.3, height: 0.3), photo: photo, heading: went), second)
                 for plot in draft.plots(in: catalog) {
                     seen.insert(plot.id)
                     var chosen = draft
