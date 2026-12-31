@@ -1,7 +1,7 @@
 name: Adventure first (scratch)
 on:
   push:
-    branches: [tmp/adventure-first-after, tmp/adventure-first-before]
+    branches: [tmp/adventure-first-unit]
 permissions:
   contents: read
 concurrency:
@@ -9,44 +9,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   unit:
-    if: github.ref == 'refs/heads/tmp/adventure-first-after'
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-15-intel, macos-26-intel]
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - run: |
           UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
           xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusTests CODE_SIGNING_ALLOWED=NO > /tmp/unit.log 2>&1; s=$?
           grep -E "error:|✘|failed|Test run with|warning: .*Create" /tmp/unit.log | sort -u | head -80; exit $s
-  shots:
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        want: ['iPhone [0-9]+ Pro Max', 'iPad (Pro 11|Air 11|\()']
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25.x"
-      - name: Shoot
-        env:
-          TEST_RUNNER_HEPHAESTUS_BACKEND_URL: https://localhost:8443
-        run: |
-          want='${{ matrix.want }}'
-          kind=$(echo "$want" | cut -c1-6 | tr -d ' ')
-          UDID=$(xcrun simctl list devices available | grep -E "$want" | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
-          echo "$kind $UDID"; date
-          cap() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-          cap 2400 xcodebuild build-for-testing -quiet -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath /tmp/dd > /tmp/b.log 2>&1 || { grep error: /tmp/b.log | sort -u | head -40; exit 1; }
-          echo built; date
-          xcrun simctl boot "$UDID" || true; cap 900 xcrun simctl bootstatus "$UDID" -b > /dev/null; echo booted; date
-          tools/fake-backend/run.sh --simulator "$UDID" | tail -3
-          for t in testAPlain testBPhotos; do
-            rm -rf /tmp/r.xcresult /tmp/shots
-            cap 900 xcodebuild test-without-building -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath /tmp/dd -only-testing:HephaestusUITests/AdventureShots/$t -parallel-testing-enabled NO -resultBundlePath /tmp/r.xcresult 2>&1 | grep -E "error:|Test Case.*(passed|failed)" || true
-            echo "$t over"; date
-            xcrun xcresulttool export attachments --path /tmp/r.xcresult --output-path /tmp/shots > /dev/null || continue
-            python3 tools/test-feedback/print_review_images.py --input /tmp/shots --prefix shot- --limit 40 --max-px 1100
-          done
