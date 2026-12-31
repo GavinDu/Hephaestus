@@ -326,6 +326,7 @@ struct CreateView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("create.pick.selectionError")
                 }
+                if let game { CreateFindings(game: game, onOpen: { sheet = .picture($0) }) }
                 ideaField(game)
                 if let game {
                     if let catalog, case let suggestions = draft.suggestions(in: catalog), !suggestions.isEmpty {
@@ -619,8 +620,7 @@ struct CreateView: View {
     }
 
     private func removePicture(_ id: UUID) {
-        draft.pictures.removeAll { $0.id == id }
-        if !draft.hasOwnThings { draft.forgetSuggestion() }
+        draft.remove(id)
     }
 
     private func addPictures(_ items: [PhotosPickerItem]) {
@@ -628,7 +628,7 @@ struct CreateView: View {
         photoSelectionEpoch &+= 1
         let requestEpoch = photoSelectionEpoch
         photoSelectionError = nil
-        let adding = Array(items.prefix(mostPictures - draft.pictures.count))
+        let adding = Array(items.prefix(max(0, mostPictures - draft.photoCount)))
         loadingSources = adding.count
         photoLoadTask = Task {
             var unread = 0
@@ -645,11 +645,11 @@ struct CreateView: View {
                     hasBytes: loaded != nil,
                     hasDecodedPreview: loaded != nil,
                     wasCancelled: Task.isCancelled
-                ), let picture = loaded else {
+                ), let found = loaded else {
                     unread += 1
                     continue
                 }
-                draft.pictures.append(picture)
+                draft.add(found, most: mostPictures)
             }
             if unread > 0 {
                 photoSelectionError = unread == 1 ? "One of them couldn't be opened. Try another."
@@ -661,9 +661,9 @@ struct CreateView: View {
     }
 
     /// Reads one picked photo or video on the device: a bounded still, its
-    /// subject cut out when that helps, and what it shows. Nothing here
-    /// touches the network.
-    private func loadSource(_ item: PhotosPickerItem, kind: CreateSourceKind) async -> CreatePicture? {
+    /// subject cut out when that helps, the other things in it, and what they
+    /// all are. Nothing here touches the network.
+    private func loadSource(_ item: PhotosPickerItem, kind: CreateSourceKind) async -> [CreatePicture]? {
         let prepared: PreparedSource?
         switch kind {
         case .video:
@@ -679,7 +679,8 @@ struct CreateView: View {
                 CreateSourceImage.load(data).flatMap { PreparedSource.make(from: $0) }
             }.value
         }
-        return prepared.flatMap { CreatePicture($0, isVideo: kind == .video) }
+        let found = prepared.map { CreatePicture.all(in: $0, isVideo: kind == .video) } ?? []
+        return found.isEmpty ? nil : found
     }
 
     private func doneView(gameID: String, game: GameDetail?) -> some View {

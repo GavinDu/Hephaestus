@@ -105,11 +105,14 @@ nonisolated enum CreateFigure: String, CaseIterable, Sendable {
     /// Reads it from a photo whose subject was cut off at the bottom, at
     /// `edge` (0 at the top, 1 at the bottom). Nil for a group, since one
     /// body wouldn't do for them, and for somebody whose face doesn't show.
-    static func read(_ image: CGImage, edge: Double) -> CreateFigure? {
+    /// `within` is where they are, when others are in the photo too.
+    static func read(_ image: CGImage, edge: Double, within: CGRect? = nil) -> CreateFigure? {
         let request = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
         // Vision counts from the bottom.
-        return read(faces: (request.results ?? []).map {
+        return read(faces: (request.results ?? []).filter {
+            within?.contains(CGPoint(x: $0.boundingBox.midX, y: 1 - $0.boundingBox.midY)) ?? true
+        }.map {
             (chin: 1 - Double($0.boundingBox.minY), height: Double($0.boundingBox.height))
         }, edge: edge)
     }

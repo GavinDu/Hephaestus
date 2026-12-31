@@ -63,7 +63,7 @@ struct CreateSuggestionRow: View {
         }
         ForEach(suggestions) { suggestion in
             let isOn = !isLucky && suggestion.game.selection == current.selection
-                && suggestion.game.recommendation.roles == current.recommendation.roles
+                && suggestion.game.recommendation.roles == current.recommendation.roles && suggestion.game.plot?.id == current.plot?.id
             CreateSuggestionCard(game: suggestion.game, isOn: isOn, name: "\(suggestion.id + 1)") { onChoose(suggestion) }
                 .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : 212)
         }

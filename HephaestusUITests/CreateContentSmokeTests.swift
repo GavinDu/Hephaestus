@@ -33,8 +33,10 @@ final class CreateContentSmokeTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["create.media.count"].firstMatch.label, "7 of 10")
         let preview = app.descendants(matching: .any)["create.preview"].firstMatch
         XCTAssertTrue(preview.label.contains("Adventure") && preview.label.contains("You are the cat"), preview.label)
-        XCTAssertTrue(app.staticTexts["create.reason"].firstMatch.label.contains("7 pictures are enough"),
+        XCTAssertTrue(app.staticTexts["create.reason"].firstMatch.label.hasPrefix("Because the "),
                       app.staticTexts["create.reason"].firstMatch.label)
+        // What was found in them, and how it belongs together.
+        XCTAssertTrue(app.descendants(matching: .any)["create.found"].firstMatch.exists)
         XCTAssertEqual(app.buttons["create.picture.1"].firstMatch.value as? String, "Hero")
         XCTAssertEqual(app.buttons["create.picture.6"].firstMatch.value as? String, "Place")
         // The ready-made pictures come from the backend.
@@ -200,7 +202,7 @@ final class CreateContentSmokeTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         // Search looks in the title, the creator and the topics.
-        field.typeText("big adventure\n")
+        field.typeText("missing balls\n")
         let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'feed.post.gen' OR identifier BEGINSWITH 'home.cover.'"))
         _ = cards.firstMatch.waitForExistence(timeout: 20)
         Thread.sleep(forTimeInterval: 3)

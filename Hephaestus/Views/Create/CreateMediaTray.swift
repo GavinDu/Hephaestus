@@ -23,7 +23,7 @@ struct CreateMediaTray: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if !pictures.isEmpty {
-                    Text("\(pictures.count) of \(most)")
+                    Text("\(photos.count) of \(most)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(ArcadePulseTheme.textSecondary)
                         .accessibilityIdentifier("create.media.count")
@@ -36,7 +36,7 @@ struct CreateMediaTray: View {
                 // sight under a full set of pictures.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 140 : 76),
                                              spacing: 8, alignment: .top)], spacing: 8) {
-                    ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
+                    ForEach(Array(photos.enumerated()), id: \.element.id) { index, picture in
                         tile(picture, number: index + 1)
                     }
                     ForEach(0..<loading, id: \.self) { _ in
@@ -45,7 +45,7 @@ struct CreateMediaTray: View {
                             .frame(maxWidth: .infinity, minHeight: tileHeight)
                             .background(ArcadePulseTheme.surface, in: shape)
                     }
-                    if loading == 0, pictures.count < most { picker { smallAdd } }
+                    if loading == 0, photos.count < most { picker { smallAdd } }
                 }
                 if loading > 0 {
                     HStack {
@@ -64,11 +64,13 @@ struct CreateMediaTray: View {
         }
     }
 
+    /// What else is in them is shown apart (`CreateFindings`).
+    private var photos: [CreatePicture] { pictures.filter { !$0.isPart } }
     private var tileHeight: CGFloat { dynamicTypeSize.isAccessibilitySize ? 92 : 78 }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 14, style: .continuous) }
 
     private func picker<Content: View>(@ViewBuilder _ label: () -> Content) -> some View {
-        PhotosPicker(selection: $picks, maxSelectionCount: max(1, most - pictures.count),
+        PhotosPicker(selection: $picks, maxSelectionCount: max(1, most - photos.count),
                      selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), label: label)
             .buttonStyle(.plain)
             .accessibilityLabel(pictures.isEmpty ? "Add photos and videos" : "Add more photos and videos")
