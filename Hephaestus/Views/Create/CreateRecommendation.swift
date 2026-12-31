@@ -124,7 +124,12 @@ enum CreateRecommender {
         }
         // How it feels and looks.
         for question in catalog.questions where ["adventure", "level", "length", "surprise", "progress"].contains(question.id) {
-            let picked = given.picked(question, play: playing, in: catalog).first.map { (id: $0, why: nil as String?) } ?? choose(question.id, among: catalog.choices(question, for: playing).map(\.id),
+            let set = given.picked(question, play: playing, in: catalog)
+            guard set.isEmpty else {
+                out.selection.set(set, of: question, play: playing, in: catalog)
+                continue
+            }
+            let picked = choose(question.id, among: catalog.choices(question, for: playing).map(\.id),
                                 catalog: catalog, fit: fit) { id in
                 switch (question.id, id) {
                 case ("level", "easy") where pieces.contains(where: \.isChild): Match(score: 2)
