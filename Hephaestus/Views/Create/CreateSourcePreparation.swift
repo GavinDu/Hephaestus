@@ -366,7 +366,7 @@ nonisolated struct PreparedSource: Sendable {
                 if found[0].cut.missing == 0 { break }
             }
         }
-        if !others.isEmpty { found = CreateObjectFinder.follow(found, early: others.first, late: others.count > 1 ? others.last : nil) }
+        if !others.isEmpty { found = CreateObjectFinder.follow(found, still: still, early: others.first, late: others.count > 1 ? others.last : nil) }
 
         let sent = CreateSourceImage.redraw(UIImage(cgImage: largest), maxEdge: CreateSourceImage.sentEdge, onWhite: true)
         guard let jpeg = sent.jpegData(compressionQuality: 0.85),

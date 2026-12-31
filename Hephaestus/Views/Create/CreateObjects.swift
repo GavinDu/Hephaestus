@@ -275,20 +275,26 @@ nonisolated enum CreateObjectFinder {
     // MARK: Video
 
     /// What the other frames of a video add: things that come into it later,
-    /// and which way everything went between an early frame and a late one.
-    static func follow(_ main: [CreateObject], early: CGImage?, late: CGImage?, most: Int = CreateObjectPolicy.most) -> [CreateObject] {
+    /// and which way everything went between the first frame that shows it
+    /// and the last.
+    static func follow(_ main: [CreateObject], still: CGImage, early: CGImage?, late: CGImage?,
+                       most: Int = CreateObjectPolicy.most) -> [CreateObject] {
         var out = main
-        let before = early.map { find(in: $0, full: $0) } ?? [], after = late.map { find(in: $0, full: $0) } ?? []
-        let camera = early.flatMap { e in late.map { shift(from: e, to: $0) } } ?? .zero
-        for i in out.indices {
-            guard let a = match(out[i], in: before), let b = match(out[i], in: after) else { continue }
-            out[i].heading = CreateObjectPolicy.heading(from: a.box, to: b.box, camera: camera)
-        }
-        for object in before + after where out.count < most {
+        let frames = [early, still, late], seen = [early.map { find(in: $0, full: $0) } ?? [], main, late.map { find(in: $0, full: $0) } ?? []]
+        for object in seen[0] + seen[2] where out.count < most {
             // Whether somebody in another frame is the same one is not
             // looked at, so people come from the main frame alone.
             guard !object.isPerson, object.cut.missing == 0, object.signals.likelyName != nil, match(object, in: out) == nil else { continue }
             out.append(object)
+        }
+        var moved: [Int: CGVector] = [:]
+        for i in out.indices {
+            let sightings = seen.enumerated().compactMap { at, there in match(out[i], in: there).map { (at: at, box: $0.box) } }
+            guard let first = sightings.first, let last = sightings.last, first.at < last.at, let from = frames[first.at], let to = frames[last.at] else { continue }
+            let key = first.at * 3 + last.at, camera = moved[key] ?? shift(from: from, to: to)
+            moved[key] = camera
+            out[i].heading = CreateObjectPolicy.heading(from: first.box, to: last.box, camera: camera)
+            if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    \(out[i].signals.likelyName ?? "-") from \(first) to \(last), camera \(camera)") }
         }
         return out
     }
@@ -319,17 +325,10 @@ nonisolated enum CreateObjectFinder {
 
     /// Looks again at one part of a photo and cuts out what is there.
     private static func closeUp(_ box: CGRect, in full: CGImage) -> CreateObject? {
-        // What fills the view may pass for the ground, so it also gets one
-        // with more around it.
-        closeUp(box, margin: 0.25, in: full) ?? closeUp(box, margin: 0.8, in: full)
-    }
-
-    private static func closeUp(_ box: CGRect, margin: CGFloat, in full: CGImage) -> CreateObject? {
-        let area = CreateObjectPolicy.closeUp(box, margin: margin)
+        let area = CreateObjectPolicy.closeUp(box)
         guard let part = crop(full, to: area), part.width > 32, part.height > 32 else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest(), handler = VNImageRequestHandler(cgImage: part, orientation: .up)
         try? handler.perform([request])
-        if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    close-up \(margin) of \(box): \(request.results?.first?.allInstances.count ?? -1) things") }
         guard let seen = request.results?.first else { return nil }
         var best: (object: CreateObject, fits: Double)?
         for instance in seen.allInstances {
@@ -343,7 +342,6 @@ nonisolated enum CreateObjectFinder {
             let isHalf = area.minX > 0 && inPart.minX < 0.01 || area.minY > 0 && inPart.minY < 0.01
                 || area.maxX < 0.999 && inPart.maxX > 0.99 || area.maxY < 0.999 && inPart.maxY > 0.99
             let fits = CreateObjectPolicy.likeness(object.box, box)
-            if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    close-up \(margin) of \(box): \(object.box) half \(isHalf) fits \(fits)") }
             if !isHalf, fits > 0.35, fits > best?.fits ?? 0 { best = (object, fits) }
         }
         return best?.object
