@@ -112,7 +112,8 @@ nonisolated enum VideoKeyframePicker {
     }
 
     /// The sharpest frame of the video at `url`, upright and bounded, and
-    /// one from near each end, which help say what the video shows. `spares`
+    /// one from near each end, the early one first, which help say what the
+    /// video shows and which way things went. `spares`
     /// are other sharp ones, best first.
     static func pickFrames(from url: URL) async throws -> (best: CGImage, others: [CGImage], spares: [CGImage], taken: Date?)? {
         let asset = AVURLAsset(url: url)
@@ -147,7 +148,7 @@ nonisolated enum VideoKeyframePicker {
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         let full = try? await generator.image(at: times[best]).image
-        let ends = [frames.count / 5, frames.count * 4 / 5].filter { $0 != best && frames.indices.contains($0) }
+        let ends = frames.count > 1 ? [frames.count / 5, frames.count * 4 / 5] : []
         var taken: Date?
         if let made = try? await asset.load(.creationDate) { taken = (try? await made.load(.dateValue)) ?? nil }
         return (full ?? frames[best], ends.map { frames[$0] }, spareIndices(scores: scores, best: best).map { frames[$0] }, taken)
@@ -366,7 +367,7 @@ nonisolated struct PreparedSource: Sendable {
                 if found[0].cut.missing == 0 { break }
             }
         }
-        if !others.isEmpty { found = CreateObjectFinder.follow(found, still: still, early: others.first, late: others.count > 1 ? others.last : nil) }
+        if !others.isEmpty { found = CreateObjectFinder.follow(found, early: others.first, late: others.count > 1 ? others.last : nil) }
 
         let sent = CreateSourceImage.redraw(UIImage(cgImage: largest), maxEdge: CreateSourceImage.sentEdge, onWhite: true)
         guard let jpeg = sent.jpegData(compressionQuality: 0.85),

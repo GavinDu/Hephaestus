@@ -44,6 +44,12 @@ struct CreatePlotsTests {
         #expect(CreateObjectPolicy.isPasserby(height: 0.2, tallest: 0.7) && !CreateObjectPolicy.isPasserby(height: 0.5, tallest: 0.7))
     }
 
+    @Test func theCameraIsReadNextToWhatMoves() {
+        let things = [CGRect(x: 0.1, y: 0.5, width: 0.3, height: 0.4), CGRect(x: 0.6, y: 0.4, width: 0.3, height: 0.5)]
+        #expect(CreateObjectPolicy.ground(around: things) == CGRect(x: 0, y: 0, width: 1, height: 0.4))
+        #expect(CreateObjectPolicy.ground(around: [CGRect(x: 0.05, y: 0.05, width: 0.9, height: 0.9)]) == nil)
+    }
+
     @Test func aHorseIsNoDog() {
         // Vision's pets are only cats and dogs.
         var horse = CreateObjectFinder.Look()

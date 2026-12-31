@@ -103,6 +103,16 @@ nonisolated enum CreateObjectPolicy {
             .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
+    /// The largest strip along an edge with nothing in it, to see how the
+    /// camera moved. Nil when there is hardly one.
+    static func ground(around things: [CGRect]) -> CGRect? {
+        let all = things.reduce(CGRect.null) { $0.union($1) }
+        guard !all.isNull else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        return [CGRect(x: 0, y: 0, width: 1, height: all.minY), CGRect(x: 0, y: all.maxY, width: 1, height: 1 - all.maxY),
+                CGRect(x: 0, y: 0, width: all.minX, height: 1), CGRect(x: all.maxX, y: 0, width: 1 - all.maxX, height: 1)]
+            .filter { min($0.width, $0.height) >= 0.15 }.max { area($0) < area($1) }
+    }
+
     /// How far something went between two frames, once the camera's own way
     /// is taken off. Nil when it stood still.
     static func heading(from early: CGRect, to late: CGRect, camera: CGVector) -> CGVector? {
@@ -275,26 +285,21 @@ nonisolated enum CreateObjectFinder {
     // MARK: Video
 
     /// What the other frames of a video add: things that come into it later,
-    /// and which way everything went between the first frame that shows it
-    /// and the last.
-    static func follow(_ main: [CreateObject], still: CGImage, early: CGImage?, late: CGImage?,
-                       most: Int = CreateObjectPolicy.most) -> [CreateObject] {
+    /// and which way everything went between an early frame and a late one.
+    static func follow(_ main: [CreateObject], early: CGImage?, late: CGImage?, most: Int = CreateObjectPolicy.most) -> [CreateObject] {
         var out = main
-        let frames = [early, still, late], seen = [early.map { find(in: $0, full: $0) } ?? [], main, late.map { find(in: $0, full: $0) } ?? []]
-        for object in seen[0] + seen[2] where out.count < most {
+        let before = early.map { find(in: $0, full: $0) } ?? [], after = late.map { find(in: $0, full: $0) } ?? []
+        for object in before + after where out.count < most {
             // Whether somebody in another frame is the same one is not
             // looked at, so people come from the main frame alone.
             guard !object.isPerson, object.cut.missing == 0, object.signals.likelyName != nil, match(object, in: out) == nil else { continue }
             out.append(object)
         }
-        var moved: [Int: CGVector] = [:]
+        guard let early, let late, let camera = shift(from: early, to: late, around: (before + after).map(\.box)) else { return out }
         for i in out.indices {
-            let sightings = seen.enumerated().compactMap { at, there in match(out[i], in: there).map { (at: at, box: $0.box) } }
-            guard let first = sightings.first, let last = sightings.last, first.at < last.at, let from = frames[first.at], let to = frames[last.at] else { continue }
-            let key = first.at * 3 + last.at, camera = moved[key] ?? shift(from: from, to: to)
-            moved[key] = camera
-            out[i].heading = CreateObjectPolicy.heading(from: first.box, to: last.box, camera: camera)
-            if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    \(out[i].signals.likelyName ?? "-") from \(first) to \(last), camera \(camera)") }
+            guard let a = match(out[i], in: before), let b = match(out[i], in: after) else { continue }
+            out[i].heading = CreateObjectPolicy.heading(from: a.box, to: b.box, camera: camera)
+            if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    \(out[i].signals.likelyName ?? "-") from \(a.box) to \(b.box), camera \(camera)") }
         }
         return out
     }
@@ -312,11 +317,15 @@ nonisolated enum CreateObjectFinder {
         }.min { $0.1 < $1.1 }?.0
     }
 
-    /// How far the whole view moved, as a part of the frame.
-    private static func shift(from early: CGImage, to late: CGImage) -> CGVector {
-        let request = VNTranslationalImageRegistrationRequest(targetedCGImage: early)
-        try? VNImageRequestHandler(cgImage: late, orientation: .up).perform([request])
-        guard let moved = request.results?.first?.alignmentTransform else { return .zero }
+    /// How far the whole view moved, as a part of the frame: read next to
+    /// the things in it, since something large that moves would pass for the
+    /// camera. Nil when they leave too little room to tell.
+    private static func shift(from early: CGImage, to late: CGImage, around things: [CGRect]) -> CGVector? {
+        guard let ground = CreateObjectPolicy.ground(around: things),
+              let a = crop(early, to: ground), let b = crop(late, to: ground) else { return nil }
+        let request = VNTranslationalImageRegistrationRequest(targetedCGImage: a)
+        try? VNImageRequestHandler(cgImage: b, orientation: .up).perform([request])
+        guard let moved = request.results?.first?.alignmentTransform else { return nil }
         // It moves the early frame onto the late one, counted from the bottom.
         return CGVector(dx: moved.tx / CGFloat(max(1, early.width)), dy: -moved.ty / CGFloat(max(1, early.height)))
     }
