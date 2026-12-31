@@ -101,9 +101,9 @@ final class CreateGuidedSmokeTests: XCTestCase {
         let preview = app.descendants(matching: .any)["create.preview"].firstMatch
         XCTAssertTrue(preview.label.contains("Adventure"), preview.label)
         XCTAssertTrue(app.buttons["create.row.trail"].firstMatch.exists && app.buttons["create.row.meet"].firstMatch.exists)
-        app.pickCreateSeveral(["ocean/shell", "garden/carrot"], of: "catch", shot: "create-guided-11-collect", in: self)
-        app.pickCreateSeveral(["garden/cloud", "ocean/jellyfish"], of: "dodge", shot: "create-guided-12-avoid", in: self)
-        for thing in ["star", "planet", "shell", "carrot", "asteroid", "rain cloud", "jellyfish"] {
+        app.pickCreateSeveral(["ocean/shell", "space/star"], of: "catch", shot: "create-guided-11-collect", in: self)
+        app.pickCreateSeveral(["space/asteroid", "ocean/jellyfish"], of: "dodge", shot: "create-guided-12-avoid", in: self)
+        for thing in ["carrot", "strawberry", "shell", "star", "rain cloud", "asteroid", "jellyfish"] {
             XCTAssertTrue(preview.label.contains("the \(thing)"), "\(thing): \(preview.label)")
         }
         keepCreateShot("create-guided-13-several", app)
