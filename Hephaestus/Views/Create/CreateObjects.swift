@@ -165,8 +165,11 @@ nonisolated enum CreateObjectFinder {
         }
         for i in found.indices {
             let box = found[i].box
-            found[i].isPerson = bodies.contains { CreateObjectPolicy.share(of: $0, in: box) > 0.6 && CreateObjectPolicy.likeness($0, box) > 0.25 }
-                || heads.contains { CreateObjectPolicy.share(of: $0, in: box) > 0.7 && $0.height > box.height * 0.08 }
+            // A cat looking into the camera has a face too.
+            let animals = pets.map(\.box).filter { CreateObjectPolicy.share(of: $0, in: box) > 0.6 }
+            func isAnimals(_ seen: CGRect) -> Bool { animals.contains { CreateObjectPolicy.share(of: seen, in: $0) > 0.6 } }
+            found[i].isPerson = bodies.contains { CreateObjectPolicy.share(of: $0, in: box) > 0.6 && CreateObjectPolicy.likeness($0, box) > 0.25 && !isAnimals($0) }
+                || heads.contains { CreateObjectPolicy.share(of: $0, in: box) > 0.7 && $0.height > box.height * 0.08 && !isAnimals($0) }
         }
         let tallest = found.filter(\.isPerson).map { Double($0.box.height) }.max() ?? 0
         found.removeAll { $0.isPerson && CreateObjectPolicy.isPasserby(height: Double($0.box.height), tallest: tallest) }
@@ -184,7 +187,10 @@ nonisolated enum CreateObjectFinder {
         }
         found.sort { weight($0) > weight($1) }
         // The main thing stays, whatever it is. The others need a name.
-        found = found.enumerated().filter { $0.offset == 0 || $0.element.isPerson || $0.element.signals.likelyName != nil }.map(\.element)
+        found = found.enumerated().filter { at, object in
+            // Legs alone, with the head outside the photo, are nobody to play with.
+            at == 0 || (object.isPerson ? !object.cut.sides.contains(.top) : object.signals.likelyName != nil)
+        }.map(\.element)
         return Array(found.prefix(most))
     }
 
@@ -313,10 +319,17 @@ nonisolated enum CreateObjectFinder {
 
     /// Looks again at one part of a photo and cuts out what is there.
     private static func closeUp(_ box: CGRect, in full: CGImage) -> CreateObject? {
-        let area = CreateObjectPolicy.closeUp(box)
+        // What fills the view may pass for the ground, so it also gets one
+        // with more around it.
+        closeUp(box, margin: 0.25, in: full) ?? closeUp(box, margin: 0.8, in: full)
+    }
+
+    private static func closeUp(_ box: CGRect, margin: CGFloat, in full: CGImage) -> CreateObject? {
+        let area = CreateObjectPolicy.closeUp(box, margin: margin)
         guard let part = crop(full, to: area), part.width > 32, part.height > 32 else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest(), handler = VNImageRequestHandler(cgImage: part, orientation: .up)
         try? handler.perform([request])
+        if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    close-up \(margin) of \(box): \(request.results?.first?.allInstances.count ?? -1) things") }
         guard let seen = request.results?.first else { return nil }
         var best: (object: CreateObject, fits: Double)?
         for instance in seen.allInstances {
@@ -330,6 +343,7 @@ nonisolated enum CreateObjectFinder {
             let isHalf = area.minX > 0 && inPart.minX < 0.01 || area.minY > 0 && inPart.minY < 0.01
                 || area.maxX < 0.999 && inPart.maxX > 0.99 || area.maxY < 0.999 && inPart.maxY > 0.99
             let fits = CreateObjectPolicy.likeness(object.box, box)
+            if ProcessInfo.processInfo.environment["PLOTS_DEBUG"] != nil { print("    close-up \(margin) of \(box): \(object.box) half \(isHalf) fits \(fits)") }
             if !isHalf, fits > 0.35, fits > best?.fits ?? 0 { best = (object, fits) }
         }
         return best?.object

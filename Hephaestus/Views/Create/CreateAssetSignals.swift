@@ -238,6 +238,9 @@ nonisolated enum CreateAssetReader {
     static func read(_ image: CGImage, others: [CGImage] = [], main: CreateObject?, parts: [CreateObject] = []) -> CreateAssetSignals {
         var signals = main?.signals ?? CreateAssetSignals()
         signals.color = averageColor(image)
+        // What the cut-out alone is likely to be goes before what else the
+        // photo shows.
+        if signals.labels.isEmpty, let name = signals.likelyName { signals.labels = [name] }
         let isAlive = main.map { $0.isPerson || $0.signals.showsAnimal } ?? false
         var claimed = Set<String>()
         for part in parts { claimed.formUnion(CreateWords.set(in: (part.signals.labels + part.signals.maybe).joined(separator: " "))) }
@@ -269,7 +272,7 @@ nonisolated enum CreateAssetReader {
         let pets = (animals.results ?? []).flatMap { $0.labels }.map { $0.identifier.lowercased() }
         let seen = (classify.results ?? []).sorted { $0.confidence > $1.confidence }
         let sure = seen.filter { $0.hasMinimumPrecision(0.8, forRecall: 0.01) }.prefix(12).map { $0.identifier.lowercased() }
-        let maybe = seen.filter { $0.confidence > 0.1 }.prefix(8).map { $0.identifier.lowercased() }
+        let maybe = seen.filter { $0.confidence > 0.1 }.prefix(12).map { $0.identifier.lowercased() }
         return (pets + sure, maybe, !(faces.results ?? []).isEmpty)
     }
 

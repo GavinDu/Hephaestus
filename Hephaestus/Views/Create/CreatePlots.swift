@@ -131,7 +131,7 @@ enum CreatePlots {
     /// shows most of, and the main one of a photo before the others in it.
     private static func hero(_ cast: Cast, among: [Piece]) -> Piece? {
         func suits(_ p: Piece) -> Double {
-            (CreateLinks.isAlive(p) ? 4 : 0) + (p.caption.isEmpty ? 0 : 2) + (p.signals.hasSubject ? 1 : 0)
+            (p.isPerson ? 4.6 : p.isAnimal ? 4 : 0) + (p.caption.isEmpty ? 0 : 2) + (p.signals.hasSubject ? 1 : 0)
                 - min(1.5, p.signals.cut.missing) - (p.isPart ? 0.4 : 0)
         }
         var best: Piece?
@@ -256,7 +256,7 @@ enum CreatePlots {
             premise: other == nil ? "It's party day, and {hero} needs {catch} before the guests arrive."
                 : "{hero} is planning a surprise party for {other}, and needs {catch} before anyone notices.",
             beats: [other == nil ? "It's party day! {hero} checks the list twice." : "Shh! {hero} is planning a surprise for {other}.",
-                    "A party needs {many}. Lots of them!", "{dodge} was not on the guest list, {hero}!",
+                    "A party needs {many}. Lots of them!", "Nobody invited {dodge}, {hero}!",
                     other == nil ? "The music starts. Come in, everyone!" : "Surprise! This is all for {other}!"],
             roles: roles(cast, hero: hero, other: other), other: other?.id, mood: .playful, kind: "friends",
             links: [cast.link(hero, treats.first)].compactMap { $0 },
@@ -265,8 +265,9 @@ enum CreatePlots {
 
     /// From one of their places to another, or out and back.
     private static func journey(_ cast: Cast) -> CreatePlot? {
-        guard !cast.places.isEmpty else { return nil }
-        let hero = hero(cast, among: cast.alive.isEmpty ? cast.things : cast.alive), isLong = cast.places.count > 1
+        // A place without a name is a fine background, and no goal.
+        guard cast.places.first.map({ !$0.caption.isEmpty || $0.signals.placeName != nil }) == true else { return nil }
+        let hero = hero(cast, among: cast.alive.isEmpty ? cast.things : cast.alive), isLong = cast.places.count > 1 && cast.places.dropFirst().first.map { !$0.caption.isEmpty || $0.signals.placeName != nil } == true
         return CreatePlot(
             id: "journey", titles: isLong ? ["From {TheSpot} to {TheSpot2}", "The Long Way"] : ["The Way Back to {TheSpot}", "The Long Way"],
             premise: isLong ? "{hero} sets out from {spot} and wants to reach {spot2} before the sun goes down."

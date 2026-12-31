@@ -95,7 +95,7 @@ struct CreateDraft {
         var out: [CreateSuggestion] = []
         for (i, preset) in ideas.enumerated() {
             let game = game(in: catalog, preset: i == 0 ? nil : preset)
-            guard !out.contains(where: { $0.game.selection == game.selection && $0.game.recommendation.roles == game.recommendation.roles }) else { continue }
+            guard !out.contains(where: { $0.game.selection == game.selection && $0.game.recommendation.roles == game.recommendation.roles && $0.game.plot?.id == game.plot?.id }) else { continue }
             out.append(CreateSuggestion(id: i, preset: i == 0 ? nil : preset, game: game))
         }
         return out
@@ -533,6 +533,7 @@ struct CreateGame {
         let own = CreateWording.name(in: picture.caption)
         if !own.isEmpty { return (own.first?.isUppercase == true ? own : "the \(own)", CreateWording.titled(own)) }
         let role = recommendation.roles[id]
+        if let plain = picture.plainName(as: role), "the \(plain)" == heroWords.spoken { return ("the other \(plain)", CreateWording.titled("the other \(plain)")) }
         guard let plain = picture.plainName(as: role) else {
             return (CreateRecommender.Piece(picture).isPerson ? "our friend" : "a new friend", nil)
         }
@@ -544,7 +545,7 @@ struct CreateGame {
         out["many"] = out["Catch"].flatMap { $0 }.map { _ in things(.goodie)?.many ?? "treasures" }
         let other = plot?.other.map(spoken)
         out["other"] = other?.spoken
-        out["Other"] = other?.title
+        out["Other"] = other.map { other in other.title.map { _ in CreateWording.titled(other.spoken) } }
         let places = members(.place).compactMap { UUID(uuidString: $0.id) }.map(spoken)
         for (n, number) in ["", "2"].enumerated() {
             let place = places.indices.contains(n) ? places[n] : nil
