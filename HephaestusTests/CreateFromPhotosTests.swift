@@ -66,34 +66,39 @@ struct CreateFromPhotosTests {
         let draft = draft(cat)
         let ideas = draft.suggestions(in: catalog)
         #expect(ideas.count == 3)
-        #expect(Set(ideas.map { $0.game.play?.id }).count == 3, "Each plays another way.")
+        #expect(ideas.allSatisfy { ["quest", "wander"].contains($0.game.play?.id) }, "Every idea is an adventure.")
+        let each = ideas.map { "\($0.game.play?.id ?? "") \($0.game.pack?.id ?? "")" }
+        #expect(Set(each).count == 3, "\(each)")
         let first = try #require(ideas.first?.game)
         #expect(first.selection == draft.game(in: catalog).selection, "The first is the recommended one.")
         #expect(first.members(.hero).map(\.name) == ["cat"])
-        #expect(first.members(.goodie).map(\.name) == ["fish"])
+        #expect(first.members(.goodie).map(\.name) == ["fish", "shell"])
         #expect(first.members(.hazard).map(\.name) == ["rain cloud"])
-        #expect(first.suggestedTitle == "Cat and the Falling Fish")
-        #expect(first.pitch == "The cat catches fish and dodges rain clouds in the garden.")
+        #expect(first.suggestedTitle == "Cat's Big Adventure")
+        #expect(first.pitch == "The cat sets off on an adventure in the garden, finds fish and shells and helps friends on the way.")
         #expect(first.recommendation.reason == "Picked to go with the cat in your photo.")
-        #expect(first.told == ["Fish! Run, cat!", "The basket is almost full!"],
+        var falling = draft
+        falling.pick("dodge", of: "play", in: catalog)
+        #expect(falling.game(in: catalog).told == ["Fish! Run, cat!", "The basket is almost full!"],
                 "Who the hero is says how it begins, and the world the rest.")
     }
 
     @Test func aPlaceIsCalledWhatItIsAndTheStoryHappensThere() throws {
         let catalog = try catalog()
-        let draft = draft(picture(["outdoor", "sky", "beach"], subject: false))
+        var draft = draft(picture(["outdoor", "sky", "beach"], subject: false))
         let game = draft.game(in: catalog)
         #expect(game.members(.place).map(\.name) == ["beach"])
         #expect(game.suggestedTitle == "The Way Back to the Beach")
         #expect(draft.request(in: catalog)?.content?.assets.first?.caption == "beach")
         #expect(draft.request(in: catalog)?.template?.placeKind == "beach")
-        let ideas = draft.suggestions(in: catalog)
-        #expect(ideas.contains { $0.game.told.first == "What a beach! The turtle picks up shells." }, "\(ideas.map(\.game.told))")
+        draft.pick("catch", of: "play", in: catalog)
+        #expect(draft.game(in: catalog).told.first == "What a beach! The turtle picks up shells.")
     }
 
     @Test func theStoryKnowsWhoIsInThePicture() throws {
         let catalog = try catalog()
-        let named = draft(picture(["cat"], caption: "Mochi"))
+        var named = draft(picture(["cat"], caption: "Mochi"))
+        named.pick("dodge", of: "play", in: catalog)
         #expect(named.game(in: catalog).told.first == "Fish! Run, Mochi!")
         #expect(named.request(in: catalog)?.template?.heroKind == "cat")
         // Whatever somebody holds, a person plays, and nobody is named.
@@ -134,8 +139,8 @@ struct CreateFromPhotosTests {
     @Test func aNameTheCreatorGaveIsInEverySentence() throws {
         let catalog = try catalog()
         let game = draft(picture(["cat"], caption: "my cat Mochi")).game(in: catalog)
-        #expect(game.suggestedTitle == "Mochi and the Falling Fish")
-        #expect(game.pitch?.hasPrefix("Mochi catches fish") == true)
+        #expect(game.suggestedTitle == "Mochi's Big Adventure")
+        #expect(game.pitch?.hasPrefix("Mochi sets off") == true)
         #expect(CreateWording.name(in: "Mochi the cat") == "Mochi" && CreateWording.name(in: "my old boat") == "old boat")
     }
 
@@ -174,23 +179,24 @@ struct CreateFromPhotosTests {
     @Test func everyTapIsAnotherWholeGameThatFits() throws {
         let catalog = try catalog()
         var draft = draft(cat)
-        var plays = [draft.game(in: catalog).play?.id]
+        let first = draft.game(in: catalog).selection
+        var seen: [TemplateSelection] = []
         for _ in 0..<12 {
             let before = draft.game(in: catalog)
             let hasAnother = draft.feelLucky(in: catalog)
             #expect(hasAnother)
             #expect(draft.isLucky)
             let game = draft.game(in: catalog)
-            #expect(game.play != before.play && game.selection != before.selection)
+            #expect(game.selection != before.selection && ["quest", "wander"].contains(game.play?.id))
             #expect(game.suggestedTitle != before.suggestedTitle)
             #expect(["garden", "space"].contains(game.pack?.id ?? ""), "A cat is at home in \(game.pack?.id ?? "")")
             #expect(game.suggestedTitle != nil && game.pitch != nil)
             #expect(game.members(.hero).map(\.name) == ["cat"])
-            plays.append(game.play?.id)
+            if !seen.contains(game.selection) { seen.append(game.selection) }
         }
-        #expect(Set(plays).count >= 5)
+        #expect(seen.count >= 4, "\(seen.count) games")
         draft.useRecommendation()
-        #expect(!draft.isLucky && !draft.isChanged && draft.game(in: catalog).play?.id == plays[0])
+        #expect(!draft.isLucky && !draft.isChanged && draft.game(in: catalog).selection == first)
     }
 
     @Test func luckNeverTouchesWhatIsTheirs() throws {
@@ -215,7 +221,7 @@ struct CreateFromPhotosTests {
     @Test func luckIsTheSameForTheSameSeedOnly() throws {
         let catalog = try catalog()
         func plays(_ seed: UInt64) -> [TemplateSelection] {
-            var draft = draft(cat)
+            var draft = draft(picture(["ice_cream"]))
             draft.seed = seed
             return (0..<6).map { _ in
                 draft.feelLucky(in: catalog)
@@ -259,7 +265,7 @@ struct CreateFromPhotosTests {
     @Test func whatThePageCallsItIsWhatIsSent() throws {
         let catalog = try catalog()
         var draft = draft(cat)
-        #expect(draft.request(in: catalog)?.content?.title == "Cat and the Falling Fish")
+        #expect(draft.request(in: catalog)?.content?.title == "Cat's Big Adventure")
         #expect(draft.request(in: catalog)?.content?.story == nil, "The world's own words are never passed off as theirs.")
         draft.choose(draft.suggestions(in: catalog)[1])
         let game = draft.game(in: catalog)
@@ -271,7 +277,7 @@ struct CreateFromPhotosTests {
     @Test func whatSomebodyPlaysWithIsInTheirGame() throws {
         let catalog = try catalog()
         let game = draft(picture(["people", "soccer", "ball"], people: true)).game(in: catalog)
-        #expect(game.members(.goodie).map(\.name) == ["gem"], "What goes with a ball, not only with a person.")
+        #expect(game.members(.goodie).first?.name == "gem", "What goes with a ball, not only with a person.")
         #expect(game.pitch?.contains("ur hero") == true && game.members(.hero).first?.name == "picture 1")
     }
 
@@ -292,13 +298,20 @@ struct CreateFromPhotosTests {
         #expect(draft.game(in: catalog).selection.answers["level"] == ["tricky"])
     }
 
-    @Test func nobodyEatsADrawing() throws {
-        // The way to play where the hero eats what it finds.
+    /// A backend without adventures, and a way to play where the hero eats
+    /// what it finds.
+    private func eating() throws -> TemplateCatalog {
         var catalog = try catalog()
+        catalog.plays.removeAll { ["quest", "wander"].contains($0.id) }
         let from = try #require(catalog.plays.firstIndex { $0.id == "catch" })
         catalog.plays[from].id = "grow"
         let asked = try #require(catalog.questions.firstIndex { $0.id == "catch" })
         catalog.questions[asked].plays?.append("grow")
+        return catalog
+    }
+
+    @Test func nobodyEatsADrawing() throws {
+        let catalog = try eating()
         for (label, isFood) in [("illustrations", false), ("motorcycle", false), ("cake", true)] {
             var draft = draft(picture([label]))
             var games = draft.suggestions(in: catalog).map(\.game)
@@ -309,11 +322,7 @@ struct CreateFromPhotosTests {
     }
 
     @Test func aCatEatsFishAndNotAShell() throws {
-        var catalog = try catalog()
-        let from = try #require(catalog.plays.firstIndex { $0.id == "catch" })
-        catalog.plays[from].id = "grow"
-        let asked = try #require(catalog.questions.firstIndex { $0.id == "catch" })
-        catalog.questions[asked].plays?.append("grow")
+        let catalog = try eating()
         var draft = draft(cat), food: Set<String> = []
         for _ in 0..<40 where draft.feelLucky(in: catalog) {
             let game = draft.game(in: catalog)

@@ -119,6 +119,7 @@ final class CreateContentSmokeTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         keepCreateShot("create-content-13-worlds", app)
         app.closeCreateSheet()
+        app.openCreateAdvanced()
         app.tapCreate("create.row.play")
         XCTAssertTrue(app.buttons["create.sheet.done"].firstMatch.waitForExistence(timeout: 5))
         keepCreateShot("create-content-14-ways-to-play", app)
@@ -313,7 +314,7 @@ extension XCUIApplication {
         }
         open()
         // The first request on a freshly booted simulator can fail.
-        let row = buttons["create.row.play"].firstMatch
+        let row = buttons["create.row.hero"].firstMatch
         for attempt in 1...2 where !row.waitForExistence(timeout: 25) {
             print("CREATE: no recommended game yet, reopening (attempt \(attempt))")
             terminate()
@@ -358,6 +359,27 @@ extension XCUIApplication {
         }
     }
 
+    /// Opens a line that takes several answers, and taps some of them.
+    @MainActor
+    func pickCreateSeveral(_ answers: [String], of question: String, shot: String, in test: XCTestCase) {
+        tapCreate("create.row.\(question)")
+        for answer in answers {
+            let choice = buttons["create.\(question).\(answer)"].firstMatch
+            if !choice.waitForExistence(timeout: 2) {
+                let others = buttons["create.sheet.others"].firstMatch
+                for _ in 0..<4 where others.exists && !others.isHittable { swipeUp() }
+                if others.exists { others.tap() }
+            }
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(answer) should be offered for \(question).")
+            for _ in 0..<4 where !choice.isHittable { swipeUp() }
+            choice.tap()
+            XCTAssertTrue(choice.isSelected, "\(answer) should be picked, and the sheet stay open for more.")
+        }
+        Thread.sleep(forTimeInterval: 2)
+        test.keepCreateShot(shot, self)
+        closeCreateSheet()
+    }
+
     @MainActor
     func closeCreateSheet() {
         let done = buttons["create.sheet.done"].firstMatch
@@ -366,9 +388,18 @@ extension XCUIApplication {
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done should close the sheet.")
     }
 
+    /// Other ways to play wait under Advanced.
+    @MainActor
+    func openCreateAdvanced() {
+        guard !buttons["create.row.play"].firstMatch.exists else { return }
+        tapCreate("create.advanced")
+        XCTAssertTrue(buttons["create.row.play"].firstMatch.waitForExistence(timeout: 5), "Advanced should hold the play type.")
+    }
+
     /// Opens a line, picks one answer, and is back on the page.
     @MainActor
     func pickCreate(_ answer: String, of question: String, shot: String? = nil, in test: XCTestCase? = nil) {
+        if question == "play" { openCreateAdvanced() }
         tapCreate("create.row.\(question)")
         let names = ["pack": "world", "style": "look"]
         let choice = buttons["create.\(names[question] ?? question).\(answer)"].firstMatch

@@ -544,7 +544,7 @@ struct CreateView: View {
                     CreateQuestionSheet(id: id, game: draft.game(in: catalog), onPick: { answer in
                         draft.pick(answer, of: id, in: catalog)
                         // One answer is all these take, so back to the game.
-                        if (catalog.question(id)?.max ?? 1) == 1 { self.sheet = nil }
+                        if (catalog.question(id)?.limit ?? 1) == 1 { self.sheet = nil }
                     }, onToggle: { picture in
                         if id == "pack" { draft.toggle(picture, for: "trail", in: catalog) }
                         else { draft.toggle(picture, for: id, in: catalog) }

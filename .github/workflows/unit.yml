@@ -1,0 +1,19 @@
+name: Unit tests of plots (scratch)
+on:
+  push:
+    branches: [tmp/photo-plots-comb]
+permissions:
+  contents: read
+jobs:
+  unit:
+    if: ${{ !contains(github.event.head_commit.message, 'no unit') }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]' | head -n 1 | grep -Eo '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          xcodebuild test -project Hephaestus.xcodeproj -scheme Hephaestus -destination "platform=iOS Simulator,id=$UDID" -only-testing:HephaestusTests -parallel-testing-enabled NO > /tmp/u.log 2>&1 || echo UNITFAILED
+          grep -E "error:|✘|TEST |Test run|with [0-9]+ test" /tmp/u.log | sort -u | tail -80
+          grep -E "warning:" /tmp/u.log | grep -E "Create" | grep -v macro | sort -u | head -20
