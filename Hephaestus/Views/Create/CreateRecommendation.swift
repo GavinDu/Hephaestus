@@ -23,18 +23,21 @@ enum CreateRecommender {
         var caption = ""
         /// The role the creator chose for it.
         var role: CreateContentRole?
+        /// Found in a photo that shows something else first.
+        var isPart = false
         var signals = CreateAssetSignals()
 
-        init(id: UUID = UUID(), caption: String = "", role: CreateContentRole? = nil,
+        init(id: UUID = UUID(), caption: String = "", role: CreateContentRole? = nil, isPart: Bool = false,
              signals: CreateAssetSignals = CreateAssetSignals()) {
             self.id = id
             self.caption = caption
             self.role = role
+            self.isPart = isPart
             self.signals = signals
         }
 
         init(_ picture: CreatePicture) {
-            self.init(id: picture.id, caption: picture.caption, role: picture.role, signals: picture.signals)
+            self.init(id: picture.id, caption: picture.caption, role: picture.role, isPart: picture.isPart, signals: picture.signals)
         }
 
         var captionWords: Set<String> { CreateWords.set(in: caption) }
@@ -58,7 +61,7 @@ enum CreateRecommender {
     }
 
     static func recommend(pieces: [Piece], idea: String, own: TemplateSelection, catalog: TemplateCatalog,
-                          preset: CreatePreset?, fit: CreateFit) -> CreateRecommendation {
+                          preset: CreatePreset?, fit: CreateFit, plot: CreatePlot? = nil) -> CreateRecommendation {
         var out = CreateRecommendation()
         var reasons: [String] = []
         let words = CreateWords.set(in: idea)
@@ -79,7 +82,10 @@ enum CreateRecommender {
            let q = catalog.question("hero"), case let hero = given.picked(q, play: playing, in: catalog), !hero.isEmpty {
             cast.set(hero, of: q, play: playing, in: catalog)
         }
-        out.roles = roles(for: pieces, play: playing, own: cast, catalog: catalog)
+        out.roles = roles(for: plot.map { $0.casting(pieces, own: cast) } ?? pieces, play: playing, own: cast, catalog: catalog)
+        if let kinds = catalog.question("adventure") {
+            out.selection.set(given.picked(kinds, play: playing, in: catalog), of: kinds, play: playing, in: catalog)
+        }
 
         // Where it happens.
         let world = given.packID.map { (id: $0, why: nil as String?) } ?? choose("pack", among: catalog.packs.map(\.id), catalog: catalog, fit: fit) { id in

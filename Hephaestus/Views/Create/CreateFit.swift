@@ -21,12 +21,15 @@ struct CreateFit {
 
     /// Everything found, picture by picture, the main thing of each first.
     let found: [Found]
+    /// What everybody in a picture is, and nothing more.
+    let person: TemplateCatalog.Subject?
     /// The best answer of one thing counts this much; the ones after it
     /// less. An outside leaning is at most 1, so it never beats a match.
     private static let ranks = [2.0, 1.6, 1.3, 1.1]
 
     init(pieces: [CreateRecommender.Piece], idea: String, catalog: TemplateCatalog) {
         let subjects = catalog.subjects ?? []
+        person = subjects.first { $0.id == "person" }
         guard !subjects.isEmpty else {
             found = []
             return

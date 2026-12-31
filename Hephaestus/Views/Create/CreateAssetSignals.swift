@@ -20,6 +20,8 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     var figure: CreateFigure?
     /// The average color, 0 to 1. Nil when it couldn't be read.
     var color: RGB?
+    /// Where it was in its photo or video. Never sent.
+    var spot: CreateSpot?
 
     struct RGB: Equatable, Sendable {
         var red: Double
@@ -230,16 +232,27 @@ nonisolated enum CreateWords {
 /// Reads the signals with Vision. A device or simulator that can't leaves
 /// them empty, and the recommendation goes by how many pictures there are.
 nonisolated enum CreateAssetReader {
-    /// `others` are more frames of a video, and `subject` is what was cut
-    /// out of the picture. Read alone it says what the picture is of, and
-    /// the whole picture where that is: a dog first, then a beach.
-    static func read(_ image: CGImage, others: [CGImage] = [], subject: CGImage? = nil) -> CreateAssetSignals {
-        var signals = CreateAssetSignals(hasSubject: subject != nil, color: averageColor(image))
-        for frame in [subject, image].compactMap({ $0 }) + others {
+    /// What the whole photo or video is about: its main thing first, then
+    /// where that is. `others` are more frames of a video, and `parts` the
+    /// other things found, which speak for themselves.
+    static func read(_ image: CGImage, others: [CGImage] = [], main: CreateObject?, parts: [CreateObject] = []) -> CreateAssetSignals {
+        var signals = main?.signals ?? CreateAssetSignals()
+        signals.color = averageColor(image)
+        let isAlive = main.map { $0.isPerson || $0.signals.showsAnimal } ?? false
+        var claimed = Set<String>()
+        for part in parts { claimed.formUnion(CreateWords.set(in: (part.signals.labels + part.signals.maybe).joined(separator: " "))) }
+        /// A bicycle that nobody could cut out is still in the photo. What
+        /// has a cut-out of its own speaks for itself, and an animal in
+        /// front is not two kinds of animal.
+        func isNews(_ label: String) -> Bool {
+            let words = Set(CreateWords.list(in: label).map(CreateWords.singular))
+            return words.isDisjoint(with: claimed) && !(isAlive && !words.isDisjoint(with: CreateWords.animals))
+        }
+        for frame in [image] + others {
             let seen = look(at: frame)
-            signals.labels += seen.sure.filter { !signals.labels.contains($0) }
-            signals.maybe += seen.maybe.filter { !signals.maybe.contains($0) }
-            signals.hasPeople = signals.hasPeople || seen.people
+            signals.labels += seen.sure.filter { isNews($0) && !signals.labels.contains($0) }
+            signals.maybe += seen.maybe.filter { isNews($0) && !signals.maybe.contains($0) }
+            if main == nil { signals.hasPeople = signals.hasPeople || seen.people }
         }
         signals.maybe.removeAll { signals.labels.contains($0) }
         return signals
