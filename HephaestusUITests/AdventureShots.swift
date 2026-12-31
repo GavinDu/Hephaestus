@@ -29,8 +29,8 @@ final class AdventureShots: XCTestCase {
             keepCreateShot("\(n)-4-play-types", app)
             app.closeCreateSheet()
         }
-        pick(["ocean/shell", "garden/carrot"], of: "catch", app, "\(n)-5-collect")
-        pick(["garden/cloud", "ocean/jellyfish"], of: "dodge", app, "\(n)-6-avoid")
+        pick(["ocean/shell", "space/star"], of: "catch", app, "\(n)-5-collect")
+        pick(["space/asteroid", "ocean/jellyfish"], of: "dodge", app, "\(n)-6-avoid")
         Thread.sleep(forTimeInterval: 2)
         keepCreateShot("\(n)-7-picked", app)
         app.buttons["create.make"].firstMatch.tap()
