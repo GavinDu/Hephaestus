@@ -391,7 +391,10 @@ extension XCUIApplication {
     func openCreateAdvanced() {
         guard !buttons["create.row.play"].firstMatch.exists else { return }
         tapCreate("create.advanced")
-        XCTAssertTrue(buttons["create.row.play"].firstMatch.waitForExistence(timeout: 5), "Advanced should hold the play type.")
+        let row = buttons["create.row.play"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Advanced should hold the play type.")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThanOrEqual(row.frame.maxY, buttons["create.make"].firstMatch.frame.minY, "It should come into view by itself.")
     }
 
     /// Opens a line, picks one answer, and is back on the page.
