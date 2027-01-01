@@ -304,6 +304,10 @@ struct CreateView: View {
     /// One page: the creator's photos and videos, the game recommended from
     /// them, and a line to change each part. Make is always in reach.
     private var pickView: some View {
+        ScrollViewReader { pickPage($0) }
+    }
+
+    private func pickPage(_ page: ScrollViewProxy) -> some View {
         let game = catalog.map { draft.game(in: $0) }
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -335,7 +339,11 @@ struct CreateView: View {
                             .sensoryFeedback(.selection, trigger: draft.luck)
                     }
                     CreateRecommendedGame(game: game, draft: draft, onOpen: { sheet = $0 },
-                                          onReset: { draft.useRecommendation() })
+                                          onReset: { draft.useRecommendation() },
+                                          onReveal: { id in
+                                              // Once it is there to scroll to.
+                                              Task { withAnimation(.snappy) { page.scrollTo(id, anchor: .bottom) } }
+                                          })
                 } else if isLoadingCatalog {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 120)
@@ -543,7 +551,7 @@ struct CreateView: View {
                     CreateQuestionSheet(id: id, game: draft.game(in: catalog), onPick: { answer in
                         draft.pick(answer, of: id, in: catalog)
                         // One answer is all these take, so back to the game.
-                        if (catalog.question(id)?.max ?? 1) == 1 { self.sheet = nil }
+                        if (catalog.question(id)?.limit ?? 1) == 1 { self.sheet = nil }
                     }, onToggle: { picture in
                         if id == "pack" { draft.toggle(picture, for: "trail", in: catalog) }
                         else { draft.toggle(picture, for: id, in: catalog) }

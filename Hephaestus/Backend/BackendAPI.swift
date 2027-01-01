@@ -1400,6 +1400,20 @@ final class BackendAPI: ObservableObject {
         var allow_remixes = true
     }
 
+    /// One answer as plain text, as every backend takes it, and several as a
+    /// list.
+    struct OneOrMore: Encodable, Equatable, ExpressibleByStringLiteral {
+        var ids: [String]
+
+        init(ids: [String]) { self.ids = ids }
+        init(stringLiteral value: String) { ids = [value] }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            if ids.count == 1 { try container.encode(ids[0]) } else { try container.encode(ids) }
+        }
+    }
+
     /// Answers from `TemplateCatalog`. They go with any game; a world with
     /// nothing of the creator's own is a whole ready-made game.
     struct TemplatePick: Encodable, Equatable {
@@ -1408,7 +1422,9 @@ final class BackendAPI: ObservableObject {
         var title: String? = nil
         var hero: String? = nil
         var `catch`: [String]? = nil
-        var dodge: String? = nil
+        var dodge: OneOrMore? = nil
+        /// Which kind of adventure ("treasure").
+        var adventure: String? = nil
         /// An adventure's places, in order, and who is met on the way.
         var trail: [String]? = nil
         var meet: [String]? = nil
@@ -1422,7 +1438,7 @@ final class BackendAPI: ObservableObject {
         var placeKind: String? = nil
 
         enum CodingKeys: String, CodingKey {
-            case play, pack, title, hero, `catch`, dodge, trail, meet, level, length, surprise, progress
+            case play, pack, title, adventure, hero, `catch`, dodge, trail, meet, level, length, surprise, progress
             case heroKind = "hero_kind", placeKind = "place_kind"
         }
 
@@ -1441,7 +1457,8 @@ final class BackendAPI: ObservableObject {
             `catch` = several("catch")
             trail = several("trail")
             meet = several("meet")
-            dodge = answers("dodge").first
+            dodge = several("dodge").map(OneOrMore.init(ids:))
+            adventure = answers("adventure").first
             level = answers("level").first
             length = answers("length").first
             surprise = answers("surprise").first

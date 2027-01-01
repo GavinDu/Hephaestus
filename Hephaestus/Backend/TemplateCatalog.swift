@@ -21,9 +21,17 @@ struct TemplateCatalog: Decodable, Equatable {
         var step: String?
         /// The ways to play it is asked for; absent, all.
         var plays: [String]?
-        /// How many answers can be picked; absent, one.
+        /// How many answers go in a game that nobody changes; absent, one.
         var max: Int?
+        /// How many a creator can pick, their own pictures in the same part
+        /// counted. An older backend sends none: there `max` is the limit,
+        /// and a pick and a picture never share a part.
+        var most: Int?
         var choices: [Choice]?
+
+        var limit: Int { most ?? max ?? 1 }
+        /// Whether picks go next to the creator's pictures.
+        var mixes: Bool { most != nil }
     }
 
     /// One answer.
@@ -104,6 +112,10 @@ struct TemplateCatalog: Decodable, Equatable {
         /// Names for one, with the same slots capitalized, and `{Thing}` for
         /// one of what is collected.
         var titles: [String]?
+        /// "adventure" for a journey.
+        var genre: String?
+        /// Kept apart from the game that is recommended.
+        var advanced: Bool?
     }
 
     struct Item: Decodable, Equatable {
@@ -169,8 +181,23 @@ struct TemplateCatalog: Decodable, Equatable {
 
     /// The questions this app can ask besides the way to play, the world,
     /// the look and the name. One it doesn't know is left to its default.
-    static let extraQuestions = ["hero", "catch", "dodge", "trail", "meet",
+    static let extraQuestions = ["adventure", "hero", "catch", "dodge", "trail", "meet",
                                  "level", "length", "surprise", "progress"]
+
+    /// The ways to play that are recommended: adventures. The others wait
+    /// under Advanced. An older backend doesn't say which those are, and one
+    /// without adventures recommends any.
+    var mainPlays: [Play] {
+        let main = plays.contains { $0.advanced != nil } ? plays.filter { $0.advanced != true }
+            : plays.filter { $0.genre == "adventure" }
+        return main.isEmpty ? plays : main
+    }
+
+    /// The ways to play that a creator finds under Advanced.
+    var advancedPlays: [Play] {
+        let main = mainPlays
+        return plays.filter { !main.contains($0) }
+    }
 
     func question(_ id: String) -> Question? { questions.first { $0.id == id } }
 
@@ -274,7 +301,7 @@ struct TemplateSelection: Equatable {
             return
         }
         guard catalog.choices(question, for: play).contains(where: { $0.id == answer }) else { return }
-        let most = question.max ?? 1
+        let most = question.limit
         guard most > 1 else {
             answers[question.id] = [answer]
             return
@@ -293,7 +320,7 @@ struct TemplateSelection: Equatable {
     mutating func set(_ ids: [String], of question: TemplateCatalog.Question,
                       play: TemplateCatalog.Play?, in catalog: TemplateCatalog) {
         let offered = catalog.choices(question, for: play)
-        let known = ids.filter { id in offered.contains { $0.id == id } }.prefix(question.max ?? 1)
+        let known = ids.filter { id in offered.contains { $0.id == id } }.prefix(question.limit)
         answers[question.id] = known.isEmpty ? nil : Array(known)
     }
 
@@ -380,10 +407,10 @@ struct TemplateSelection: Equatable {
         }
     }
 
-    /// The way to play and the world of a ready-made game: the first of
-    /// each until the creator picks.
+    /// The way to play and the world of a ready-made game: an adventure in
+    /// the first world until the creator picks.
     func readyMadePlay(in catalog: TemplateCatalog) -> TemplateCatalog.Play? {
-        catalog.play(playID) ?? catalog.plays.first
+        catalog.play(playID) ?? catalog.mainPlays.first
     }
 
     func readyMadePack(in catalog: TemplateCatalog) -> TemplateCatalog.Pack? {

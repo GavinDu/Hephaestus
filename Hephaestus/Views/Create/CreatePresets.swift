@@ -1,6 +1,6 @@
 import Foundation
 
-/// One whole set of ready-made answers: a way to play, a world, a look and
+/// One whole set of ready-made answers: an adventure, a world, a look and
 /// a cast. What the creator chose, wrote or added always comes on top.
 struct CreatePreset: Equatable {
     var answers = TemplateSelection()
@@ -17,6 +17,8 @@ enum CreatePresets {
         var preset: CreatePreset
         var score: Double
         var play: String
+        /// The kind of adventure.
+        var kind: String
         var pack: String
         var style: String
         /// Their own thing is collected, and somebody ready-made plays.
@@ -27,14 +29,19 @@ enum CreatePresets {
     static func ideas(pieces: [Piece], idea: String, own: TemplateSelection, catalog: TemplateCatalog,
                       most: Int = 3) -> [CreatePreset] {
         let best = CreateRecommender.recommend(pieces: pieces, idea: idea, own: own, catalog: catalog).selection
-        var plays = [best.playID ?? ""], packs = [best.packID ?? ""], styles = [best.styleID ?? ""]
+        let play = best.readyMadePlay(in: catalog)
+        let kind = catalog.question("adventure").flatMap { q in best.picked(q, play: play, in: catalog).first ?? q.default }
+        var plays = [play?.id ?? ""], kinds = [kind ?? ""]
+        var packs = [best.readyMadePack(in: catalog)?.id ?? ""], styles = [best.style(for: play, in: catalog)?.id ?? ""]
         var out = [CreatePreset()]
         var left = candidates(pieces: pieces, idea: idea, own: own, catalog: catalog)
         while out.count < most {
-            // A different way to play each, and somewhere else when more
+            // Another kind of adventure each, and somewhere else when more
             // than one world fits.
             func worth(_ c: Candidate) -> Double {
                 var worth = c.score
+                if !kinds.contains(c.kind) { worth += 1.6 }
+                if !plays.contains(c.play) { worth += 0.8 }
                 if !packs.contains(c.pack) { worth += 1.6 }
                 if !styles.contains(c.style) { worth += 0.4 }
                 // Their own thing plays first. In the last idea somebody
@@ -42,14 +49,18 @@ enum CreatePresets {
                 if c.isSwapped { worth += out.count == most - 1 ? 1 : -3 }
                 return worth
             }
+            func isShown(_ c: Candidate) -> Bool {
+                plays.indices.contains { plays[$0] == c.play && kinds[$0] == c.kind && packs[$0] == c.pack && styles[$0] == c.style }
+            }
             var pick: Int?
-            for (i, c) in left.enumerated() where own.playID != nil || !plays.contains(c.play) {
+            for (i, c) in left.enumerated() where !isShown(c) {
                 if let best = pick, worth(left[best]) >= worth(c) { continue }
                 pick = i
             }
             guard let pick else { break }
             let next = left.remove(at: pick)
             plays.append(next.play)
+            kinds.append(next.kind)
             packs.append(next.pack)
             styles.append(next.style)
             out.append(next.preset)
@@ -57,9 +68,10 @@ enum CreatePresets {
         return out
     }
 
-    /// The set after `taps` taps. No two in a row play the same way, as long
-    /// as the creator left that open, and a set comes back only after all
-    /// the others. Nil when they decided everything themselves.
+    /// The set after `taps` taps. No two in a row play the same way, or are
+    /// the same kind of adventure, as long as the creator left that open, and
+    /// a set comes back only after all the others. Nil when they decided
+    /// everything themselves.
     static func lucky(taps: Int, seed: UInt64, pieces: [Piece], idea: String, own: TemplateSelection,
                       catalog: TemplateCatalog) -> CreatePreset? {
         var left = candidates(pieces: pieces, idea: idea, own: own, catalog: catalog)
@@ -73,8 +85,12 @@ enum CreatePresets {
             // then somewhere else, then another look.
             func rank(_ c: Candidate) -> Int {
                 let last = order.last
-                return (used[c.play] ?? 0) * 8 + (c.play == last?.play ? 100 : 0)
-                    + (c.pack == last?.pack ? 2 : 0) + (c.style == last?.style ? 1 : 0)
+                var rank = (used[c.play] ?? 0) * 8
+                if c.play == last?.play { rank += 100 }
+                if !c.kind.isEmpty, c.kind == last?.kind { rank += 4 }
+                if c.pack == last?.pack { rank += 2 }
+                if c.style == last?.style { rank += 1 }
+                return rank
             }
             var at = 0, best = Int.max
             for (i, c) in left.enumerated() where rank(c) < best { (at, best) = (i, rank(c)) }
@@ -90,7 +106,8 @@ enum CreatePresets {
                                    catalog: TemplateCatalog) -> [Candidate] {
         let fit = CreateFit(pieces: pieces, idea: idea, catalog: catalog)
         let words = CreateWords.set(in: idea)
-        let plays = catalog.plays.filter { own.playID == nil || own.playID == $0.id }
+        // Another kind of game only for a creator who picked one.
+        let plays = own.playID == nil ? catalog.mainPlays : catalog.plays.filter { own.playID == $0.id }
         let roomy = plays.filter { play in
             keepsEverything(play, pieces: pieces, idea: idea, fit: fit, catalog: catalog)
                 && (!isEating(play) || hasFood(play, own: own, fit: fit, catalog: catalog))
@@ -112,6 +129,12 @@ enum CreatePresets {
                 + (CreateRecommender.playMatch(play.id, pieces: pieces, idea: words, catalog: catalog)?.score ?? 0)
             let offered = catalog.styles(for: play).map(\.id).filter { own.styleID == nil || own.styleID == $0 }
             let suited = offered.filter { fit.score("style", $0) > 0 || $0 == "neon" && isDark }
+            // The most popular kinds come first, after those that fit.
+            let asked = catalog.question("adventure")
+            var kinds = asked.map { own.picked($0, play: play, in: catalog) } ?? []
+            if kinds.isEmpty, let asked {
+                kinds = CreateFit.bestFirst(catalog.choices(asked, for: play).map(\.id)) { fit.score(asked.id, $0) }.map(\.id)
+            }
             for pack in fitting.isEmpty ? packs : fitting {
                 for style in suited.isEmpty ? offered : suited {
                     let n = out.count
@@ -119,14 +142,17 @@ enum CreatePresets {
                     preset.answers.pickPlay(play.id, in: catalog)
                     preset.answers.pickPack(pack, in: catalog)
                     preset.answers.pickStyle(style, for: play, in: catalog)
+                    let kind = kinds.isEmpty ? "" : kinds[n % kinds.count]
+                    if let asked, !kind.isEmpty { preset.answers.set([kind], of: asked, play: play, in: catalog) }
                     let isSwapped = n % 2 == 1 && canSwap(play, pieces: pieces, own: own, fit: fit, catalog: catalog)
                     if !pieces.isEmpty {
                         cast(&preset.answers, for: play, turn: n, withHero: isSwapped, fit: fit, catalog: catalog)
                     }
                     // Nobody ready-made suits it: their own thing plays.
                     let hasHero = preset.answers.isAnswered("hero")
-                    out.append(Candidate(preset: preset, score: howWell + world(pack) + 0.5 * fit.score("style", style),
-                                         play: play.id, pack: pack, style: style, isSwapped: hasHero))
+                    let feel = 0.5 * (fit.score("style", style) + fit.score("adventure", kind))
+                    out.append(Candidate(preset: preset, score: howWell + world(pack) + feel,
+                                         play: play.id, kind: kind, pack: pack, style: style, isSwapped: hasHero))
                 }
             }
         }
