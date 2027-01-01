@@ -1474,6 +1474,8 @@ final class BackendAPI: ObservableObject {
         var story: [String]? = nil
         var title: String? = nil
         var mood: String? = nil
+        /// "suggested" for lines the app wrote and the creator let stand.
+        var story_from: String? = nil
     }
 
     /// A picture (with an optional caption) or a note, never both.
@@ -1497,6 +1499,8 @@ final class BackendAPI: ObservableObject {
         var role: String? = nil
         /// How much of a cut-off person shows (`CreateFigure`).
         var figure: String? = nil
+        /// "end" for a friend who is found last.
+        var at: String? = nil
     }
 
     /// Makes a game. With `post` in the request the backend posts it too,

@@ -36,6 +36,13 @@ enum CreateCatalogFixture {
         return catalog
     }
 
+    /// And one that takes a plot the app made.
+    static func forPlots() throws -> TemplateCatalog {
+        var catalog = try forPhotos()
+        catalog.limits?.plots = true
+        return catalog
+    }
+
     private static let photoJSON = """
     {"plays": {
       "dodge": {"id": "", "name": "", "summary": "", "styles": [], "pitch": "{hero} catches {catch} and dodges {dodge} {place}.", "titles": ["{Hero} and the Falling {Catch}", "{Catch}, Not {Dodge}!"]},
@@ -57,6 +64,9 @@ enum CreateCatalogFixture {
       {"id": "sweets", "handy": true, "words": ["cake", "ice cream"], "goes": {"play": ["catch", "pop"], "pack": ["garden"], "catch": ["garden/strawberry"], "dodge": ["garden/cloud"], "hero": ["garden/bunny"]}},
       {"id": "ball", "handy": true, "words": ["ball"], "goes": {"play": ["catch"], "pack": ["garden"], "catch": ["more/gem"], "dodge": ["garden/cloud"], "hero": ["more/dog"]}},
       {"id": "car", "handy": true, "words": ["car", "automobile"], "goes": {"play": ["dodge"], "pack": ["space"], "catch": ["space/star"], "dodge": ["space/asteroid"], "hero": ["more/robot"]}},
+      {"id": "bike", "handy": true, "words": ["bicycle", "bike"], "goes": {"play": ["dodge"], "pack": ["garden"], "catch": ["space/star"], "dodge": ["garden/cloud"]}},
+      {"id": "horse", "alive": true, "words": ["horse", "pony"], "goes": {"play": ["quest"], "pack": ["garden"], "catch": ["garden/carrot"], "dodge": ["garden/cloud"]}},
+      {"id": "city", "place": "in the city", "words": ["tower", "city", "building"], "goes": {"pack": ["space"]}},
       {"id": "clothes", "handy": true, "words": ["clothing", "hat"], "goes": {"pack": ["space"]}},
       {"id": "snow", "place": "in the snow", "words": ["snow", "ice"], "goes": {"pack": ["space"]}},
       {"id": "sky", "broad": true, "place": "up in the sky", "words": ["sky"], "goes": {"pack": ["space"]}},

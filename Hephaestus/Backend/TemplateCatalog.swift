@@ -83,6 +83,10 @@ struct TemplateCatalog: Decodable, Equatable {
         /// Whether it draws the rest of a person whom a photo cuts off.
         var figures: Bool?
 
+        /// Whether it takes a plot the app made: lines marked as suggested,
+        /// and somebody who waits at the end.
+        var plots: Bool?
+
         /// What a backend that doesn't say takes.
         static let older = Limits(pictures: 4, goodies: 3, hazards: 2, friends: 0, places: 0, cutouts: false)
     }

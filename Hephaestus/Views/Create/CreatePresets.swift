@@ -6,6 +6,8 @@ struct CreatePreset: Equatable {
     var answers = TemplateSelection()
     /// Which of the names for its way to play it uses.
     var words = 0
+    /// The plot it tells (`CreatePlot.id`).
+    var plot: String?
 }
 
 /// Whole games that fit what a creator added: a few to begin with, and a

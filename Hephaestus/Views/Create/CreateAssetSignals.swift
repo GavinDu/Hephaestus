@@ -20,6 +20,8 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
     var figure: CreateFigure?
     /// The average color, 0 to 1. Nil when it couldn't be read.
     var color: RGB?
+    /// Where it was in its photo or video. Never sent.
+    var spot: CreateSpot?
 
     struct RGB: Equatable, Sendable {
         var red: Double
@@ -30,8 +32,14 @@ nonisolated struct CreateAssetSignals: Equatable, Sendable {
         var spread: Double { max(red, green, blue) - min(red, green, blue) }
     }
 
-    /// Separate words, so "night_sky" is a night and a sky.
-    var words: Set<String> { CreateWords.set(in: labels.joined(separator: " ")) }
+    /// Separate words, so "night_sky" is a night and a sky. An "adult_cat"
+    /// is a cat, and nobody.
+    var words: Set<String> {
+        labels.reduce(into: []) { all, label in
+            let words = CreateWords.set(in: label)
+            all.formUnion(words.isDisjoint(with: CreateWords.animals) ? words : words.subtracting(CreateWords.people).subtracting(CreateWords.children))
+        }
+    }
 
     var showsPerson: Bool { hasPeople || showsChild || !words.isDisjoint(with: CreateWords.people) }
     var showsChild: Bool { !words.isDisjoint(with: CreateWords.children) }
@@ -230,16 +238,30 @@ nonisolated enum CreateWords {
 /// Reads the signals with Vision. A device or simulator that can't leaves
 /// them empty, and the recommendation goes by how many pictures there are.
 nonisolated enum CreateAssetReader {
-    /// `others` are more frames of a video, and `subject` is what was cut
-    /// out of the picture. Read alone it says what the picture is of, and
-    /// the whole picture where that is: a dog first, then a beach.
-    static func read(_ image: CGImage, others: [CGImage] = [], subject: CGImage? = nil) -> CreateAssetSignals {
-        var signals = CreateAssetSignals(hasSubject: subject != nil, color: averageColor(image))
-        for frame in [subject, image].compactMap({ $0 }) + others {
+    /// What the whole photo or video is about: its main thing first, then
+    /// where that is. `others` are more frames of a video, and `parts` the
+    /// other things found, which speak for themselves.
+    static func read(_ image: CGImage, others: [CGImage] = [], main: CreateObject?, parts: [CreateObject] = []) -> CreateAssetSignals {
+        var signals = main?.signals ?? CreateAssetSignals()
+        signals.color = averageColor(image)
+        // What the cut-out alone is likely to be goes before what else the
+        // photo shows.
+        if signals.labels.isEmpty, let name = signals.likelyName { signals.labels = [name] }
+        let isAlive = main.map { $0.isPerson || $0.signals.showsAnimal } ?? false
+        var claimed = Set<String>()
+        for part in parts { claimed.formUnion(CreateWords.set(in: (part.signals.labels + part.signals.maybe).joined(separator: " "))) }
+        /// A bicycle that nobody could cut out is still in the photo. What
+        /// has a cut-out of its own speaks for itself, and an animal in
+        /// front is not two kinds of animal.
+        func isNews(_ label: String) -> Bool {
+            let words = Set(CreateWords.list(in: label).map(CreateWords.singular))
+            return words.isDisjoint(with: claimed) && !(isAlive && !words.isDisjoint(with: CreateWords.animals))
+        }
+        for frame in [image] + others {
             let seen = look(at: frame)
-            signals.labels += seen.sure.filter { !signals.labels.contains($0) }
-            signals.maybe += seen.maybe.filter { !signals.maybe.contains($0) }
-            signals.hasPeople = signals.hasPeople || seen.people
+            signals.labels += seen.sure.filter { isNews($0) && !signals.labels.contains($0) }
+            signals.maybe += seen.maybe.filter { isNews($0) && !signals.maybe.contains($0) }
+            if main == nil { signals.hasPeople = signals.hasPeople || seen.people }
         }
         signals.maybe.removeAll { signals.labels.contains($0) }
         return signals
@@ -256,7 +278,7 @@ nonisolated enum CreateAssetReader {
         let pets = (animals.results ?? []).flatMap { $0.labels }.map { $0.identifier.lowercased() }
         let seen = (classify.results ?? []).sorted { $0.confidence > $1.confidence }
         let sure = seen.filter { $0.hasMinimumPrecision(0.8, forRecall: 0.01) }.prefix(12).map { $0.identifier.lowercased() }
-        let maybe = seen.filter { $0.confidence > 0.1 }.prefix(8).map { $0.identifier.lowercased() }
+        let maybe = seen.filter { $0.confidence > 0.1 }.prefix(12).map { $0.identifier.lowercased() }
         return (pets + sure, maybe, !(faces.results ?? []).isEmpty)
     }
 

@@ -112,8 +112,8 @@ nonisolated enum VideoKeyframePicker {
     }
 
     /// The sharpest frame of the video at `url`, upright and bounded, and
-    /// one from near each end, which help say what the video shows. `spares`
-    /// are other sharp ones, best first.
+    /// one from near each end, the early one first, which help say what the
+    /// video shows and which way things went. `spares` are other sharp ones, best first.
     static func pickFrames(from url: URL) async throws -> (best: CGImage, others: [CGImage], spares: [CGImage])? {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
@@ -147,7 +147,7 @@ nonisolated enum VideoKeyframePicker {
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         let full = try? await generator.image(at: times[best]).image
-        let ends = [frames.count / 5, frames.count * 4 / 5].filter { $0 != best && frames.indices.contains($0) }
+        let ends = frames.count > 1 ? [frames.count / 5, frames.count * 4 / 5] : []
         return (full ?? frames[best], ends.map { frames[$0] }, spareIndices(scores: scores, best: best).map { frames[$0] })
     }
 }
@@ -215,27 +215,15 @@ nonisolated struct SubjectCutout {
     var jpeg: Data? { CreateSourceImage.redraw(image, maxEdge: Self.maxEdge, onWhite: true).jpegData(compressionQuality: 0.9) }
 }
 
+/// Cuts a masked subject out of its picture. `CreateObjectFinder` says what
+/// there is to cut.
 nonisolated enum SubjectLifter {
-    /// Lifts the foreground subject with Vision. Returns nil when there is
-    /// no subject, when the policy says it would not help, or when the
-    /// device cannot run subject lifting (for example the simulator). `crop`
-    /// is where in the picture it was, from the top left.
-    static func lift(from image: CGImage) -> (image: CGImage, fraction: Double, crop: CGRect)? {
-        let request = VNGenerateForegroundInstanceMaskRequest()
-        let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
-        do {
-            try handler.perform([request])
-        } catch {
-            return nil
-        }
-        guard let observation = request.results?.first, !observation.allInstances.isEmpty,
-              let mask = try? observation.generateScaledMaskForImage(
-                forInstances: observation.allInstances, from: handler)
-        else { return nil }
+    private static let context = CIContext()
 
-        guard let stats = measure(mask), SubjectCutoutPolicy.shouldOffer(subjectFraction: stats.fraction)
-        else { return nil }
-
+    /// The subject alone, see-through around it, and where in the picture
+    /// it was, from the top left. A margin is kept wherever the picture has
+    /// one.
+    static func cut(_ image: CGImage, mask: CVPixelBuffer, stats: MaskStats) -> (image: CGImage, crop: CGRect)? {
         let source = CIImage(cgImage: image)
         let extent = source.extent
         let clear = CIImage(color: .clear).cropped(to: extent)
@@ -248,12 +236,10 @@ nonisolated enum SubjectLifter {
         let crop = SubjectCutoutPolicy.paddedCrop(
             stats.box, in: CGRect(x: 0, y: 0, width: extent.width, height: extent.height))
         let ciCrop = CGRect(x: crop.minX, y: extent.height - crop.maxY, width: crop.width, height: crop.height)
-        let context = CIContext()
-        guard let out = context.createCGImage(blended, from: ciCrop) else { return nil }
-        return (out, stats.fraction, crop)
+        return context.createCGImage(blended, from: ciCrop).map { ($0, crop) }
     }
 
-    private static func measure(_ buffer: CVPixelBuffer) -> MaskStats? {
+    static func measure(_ buffer: CVPixelBuffer) -> MaskStats? {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
@@ -324,6 +310,16 @@ nonisolated enum CreateSourceImage {
 /// Everything Create keeps of one picked photo or video, made on the
 /// device and away from the main thread.
 nonisolated struct PreparedSource: Sendable {
+    /// Something else that is in it, cut out on its own.
+    struct Part: Sendable {
+        var jpeg: Data
+        var preview: CGImage
+        var cutout: CGImage
+        var fraction: Double
+        var tile: CGImage?
+        var signals: CreateAssetSignals
+    }
+
     var jpeg: Data
     /// A larger one for a place, when there is more to keep.
     var placeJPEG: Data?
@@ -332,42 +328,73 @@ nonisolated struct PreparedSource: Sendable {
     var cutoutFraction = 0.0
     var tile: CGImage?
     var signals: CreateAssetSignals
+    /// What is in it besides its main subject, the most telling first.
+    var parts: [Part] = []
 
-    /// `others` are more frames of the same video. When its best frame cuts
-    /// the subject off and another shows more of it, that one is used.
+    /// `others` are an early and a late frame of the same video. When its
+    /// best frame cuts the subject off and a spare one shows more of it, that
+    /// one is used.
     static func make(from full: CGImage, others: [CGImage] = [], spares: [CGImage] = []) -> PreparedSource? {
         // Everything is read in a smaller copy; only what is sent is `full`.
         let best = CreateSourceImage.redraw(UIImage(cgImage: full), maxEdge: CreateSourceImage.maxEdge, onWhite: true).cgImage ?? full
-        var still = best, lifted = SubjectLifter.lift(from: best)
-        var cut = lifted.map { CreateCut.measure($0.image) } ?? .none
-        if lifted != nil, cut.missing > 0 {
+        var still = best, largest = full, found = offered(CreateObjectFinder.find(in: best, full: full))
+        if let main = found.first, main.cut.missing > 0 {
             for spare in spares {
-                guard let other = SubjectLifter.lift(from: spare) else { continue }
-                let found = CreateCut.measure(other.image)
-                if found.missing < cut.missing { (still, lifted, cut) = (spare, other, found) }
-                if cut.missing == 0 { break }
+                let other = offered(CreateObjectFinder.find(in: spare, full: spare))
+                guard let better = other.first, better.isPerson == main.isPerson else { continue }
+                if better.cut.missing < found[0].cut.missing { (still, largest, found) = (spare, spare, other) }
+                if found[0].cut.missing == 0 { break }
             }
         }
-        let whole = UIImage(cgImage: still)
-        let largest = still === best ? UIImage(cgImage: full) : whole
-        let sent = CreateSourceImage.redraw(largest, maxEdge: CreateSourceImage.sentEdge, onWhite: true)
+        if !others.isEmpty { found = CreateObjectFinder.follow(found, early: others.first, late: others.count > 1 ? others.last : nil) }
+
+        let sent = CreateSourceImage.redraw(UIImage(cgImage: largest), maxEdge: CreateSourceImage.sentEdge, onWhite: true)
         guard let jpeg = sent.jpegData(compressionQuality: 0.85),
-              let preview = CreateSourceImage.redraw(whole, maxEdge: CreateSourceImage.previewEdge, onWhite: true).cgImage
+              let preview = CreateSourceImage.redraw(UIImage(cgImage: still), maxEdge: CreateSourceImage.previewEdge, onWhite: true).cgImage
         else { return nil }
-        let cutout = lifted.flatMap {
-            CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: false).cgImage
+
+        let photo = UUID(), size = CGSize(width: still.width, height: still.height)
+        func spot(_ object: CreateObject) -> CreateSpot {
+            // The longer side is 1, so that near is as near down as across.
+            let unit = max(size.width, size.height, 1)
+            let box = CGRect(x: object.box.minX * size.width / unit, y: object.box.minY * size.height / unit,
+                             width: object.box.width * size.width / unit, height: object.box.height * size.height / unit)
+            return CreateSpot(photo: photo, box: box,
+                              heading: object.heading.map { CGVector(dx: $0.dx * size.width / unit, dy: $0.dy * size.height / unit) },
+                              likeness: object.likeness)
         }
-        var signals = CreateAssetReader.read(still, others: others, subject: lifted.flatMap {
-            // On white, as it is cut out: Vision reads see-through as black.
-            CreateSourceImage.redraw(UIImage(cgImage: $0.image), maxEdge: SubjectCutout.maxEdge, onWhite: true).cgImage
-        })
-        signals.cut = cut
-        if let lifted, cut.goesOnBelow, signals.showsPerson {
-            signals.figure = CreateFigure.read(still, edge: lifted.crop.maxY / CGFloat(still.height))
+        var signals = CreateAssetReader.read(still, others: others, main: found.first, parts: Array(found.dropFirst()))
+        signals.spot = found.first.map(spot) ?? CreateSpot(photo: photo, box: CGRect(x: 0, y: 0, width: 1, height: 1))
+        if let main = found.first, main.cut.goesOnBelow, main.isPerson {
+            signals.figure = CreateFigure.read(still, edge: main.box.maxY)
         }
-        let isLarger = max(largest.size.width, largest.size.height) > CreateSourceImage.sentEdge
+        let cutout = found.first.map { small($0.image) }
+        let isLarger = max(largest.width, largest.height) > Int(CreateSourceImage.sentEdge)
         return PreparedSource(
-            jpeg: jpeg, placeJPEG: isLarger ? largest.jpegData(compressionQuality: 0.85) : nil, preview: preview, cutout: cutout, cutoutFraction: lifted?.fraction ?? 0,
-            tile: cutout.flatMap { SubjectCutout.tile(of: UIImage(cgImage: $0), cut: cut)?.cgImage }, signals: signals)
+            jpeg: jpeg, placeJPEG: isLarger ? UIImage(cgImage: largest).jpegData(compressionQuality: 0.85) : nil, preview: preview,
+            cutout: cutout, cutoutFraction: found.first?.fraction ?? 0,
+            tile: cutout.flatMap { SubjectCutout.tile(of: UIImage(cgImage: $0), cut: found[0].cut)?.cgImage }, signals: signals,
+            parts: found.dropFirst().compactMap { object in
+                let image = small(object.image)
+                guard let around = object.around, let jpeg = UIImage(cgImage: around).jpegData(compressionQuality: 0.85) else { return nil }
+                var signals = object.signals
+                signals.spot = spot(object)
+                if object.isPerson, object.cut.goesOnBelow { signals.figure = CreateFigure.read(still, edge: object.box.maxY, within: object.box) }
+                return Part(jpeg: jpeg, preview: around, cutout: image, fraction: object.fraction,
+                            tile: SubjectCutout.tile(of: UIImage(cgImage: image), cut: object.cut)?.cgImage, signals: signals)
+            })
+    }
+
+    private static func small(_ image: CGImage) -> CGImage {
+        CreateSourceImage.redraw(UIImage(cgImage: image), maxEdge: SubjectCutout.maxEdge, onWhite: false).cgImage ?? image
+    }
+
+    /// Nothing is cut out of a photo that is nearly all one thing: a drawing
+    /// that fills the paper gains nothing from it. Next to other things a
+    /// smaller one counts too.
+    private static func offered(_ found: [CreateObject]) -> [CreateObject] {
+        guard let main = found.first else { return [] }
+        if found.count == 1 { return SubjectCutoutPolicy.shouldOffer(subjectFraction: main.fraction) ? found : [] }
+        return main.fraction <= 0.85 ? found : Array(found.dropFirst())
     }
 }

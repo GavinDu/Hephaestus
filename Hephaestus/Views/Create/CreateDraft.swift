@@ -22,21 +22,60 @@ struct CreateDraft {
         "hero": .hero, "catch": .goodie, "dodge": .hazard, "meet": .friend, "trail": .place,
     ]
 
+    /// How many photos and videos there are, whatever was found in them.
+    var photoCount: Int { pictures.count { !$0.isPart } }
+
+    /// Adds everything found in a photo or a video. There is room for `most`
+    /// pictures in a game, and a photo goes before one more thing found in
+    /// another.
+    mutating func add(_ found: [CreatePicture], most: Int) {
+        pictures += found
+        while pictures.count > most {
+            var parts: [UUID: Int] = [:]
+            for p in pictures where p.isPart { if let photo = p.signals.spot?.photo { parts[photo, default: 0] += 1 } }
+            let crowded = parts.values.max() ?? 0
+            guard let last = pictures.lastIndex(where: { p in
+                p.isPart && p.role == nil && p.caption.isEmpty && (p.signals.spot.map { parts[$0.photo] == crowded } ?? true)
+            }) ?? pictures.lastIndex(where: \.isPart) else { break }
+            pictures.remove(at: last)
+        }
+    }
+
+    /// Takes a picture out, and with a photo everything found in it.
+    mutating func remove(_ id: UUID) {
+        guard let gone = pictures.first(where: { $0.id == id }) else { return }
+        let photo = gone.isPart ? nil : gone.signals.spot?.photo
+        pictures.removeAll { $0.id == id || photo != nil && $0.isPart && $0.signals.spot?.photo == photo }
+        if !hasOwnThings { forgetSuggestion() }
+    }
+
     private var pieces: [CreateRecommender.Piece] { pictures.map { CreateRecommender.Piece($0) } }
 
-    func recommendation(in catalog: TemplateCatalog) -> CreateRecommendation {
-        CreateRecommender.recommend(pieces: pieces, idea: idea, own: own, catalog: catalog, preset: hasOwnThings ? preset : nil)
+    func recommendation(in catalog: TemplateCatalog) -> CreateRecommendation { game(in: catalog).recommendation }
+
+    /// The plots their pictures make, best first.
+    func plots(in catalog: TemplateCatalog) -> [CreatePlot] {
+        CreatePlots.find(pieces: pieces, idea: idea, own: own, catalog: catalog, fit: CreateFit(pieces: pieces, idea: idea, catalog: catalog))
     }
 
     func game(in catalog: TemplateCatalog) -> CreateGame { game(in: catalog, preset: hasOwnThings ? preset : nil) }
 
     private func game(in catalog: TemplateCatalog, preset: CreatePreset?) -> CreateGame {
         let fit = CreateFit(pieces: pieces, idea: idea, catalog: catalog)
-        return CreateGame(
+        // The best plot is the recommended game, unless their own idea is
+        // about something else. A plot that a change left without its cast
+        // makes room for the best one.
+        let plots = CreatePlots.find(pieces: pieces, idea: idea, own: own, catalog: catalog, fit: fit)
+        let best = plots.first.flatMap { CreatePlots.suits($0, idea: idea) ? $0 : nil }
+        let plot = preset?.plot.flatMap { id in plots.first { $0.id == id } } ?? (preset == nil || preset?.plot != nil ? best : nil)
+        let given = preset ?? plot.map { CreatePlots.preset(for: $0, in: catalog) }
+        var game = CreateGame(
             catalog: catalog, pictures: pictures, hasIdea: !typedIdea.isEmpty,
             recommendation: CreateRecommender.recommend(
-                pieces: pieces, idea: idea, own: own, catalog: catalog, preset: preset, fit: fit),
-            fit: fit, words: preset?.words ?? 0, idea: idea)
+                pieces: pieces, idea: idea, own: own, catalog: catalog, preset: given, fit: fit, plot: plot),
+            fit: fit, words: preset?.words ?? 0, idea: idea, plot: plot)
+        if let why = game.plotReason { game.recommendation.reason = why }
+        return game
     }
 
     // MARK: Suggestions
@@ -48,7 +87,11 @@ struct CreateDraft {
     /// backend that doesn't say what goes with what has none.
     func suggestions(in catalog: TemplateCatalog) -> [CreateSuggestion] {
         guard hasOwnThings, catalog.subjects?.isEmpty == false else { return [] }
-        let ideas = CreatePresets.ideas(pieces: pieces, idea: idea, own: own, catalog: catalog)
+        let plots = plots(in: catalog)
+        // With an idea of their own that no plot is about, theirs goes first.
+        let first: [CreatePreset] = plots.first.map { CreatePlots.suits($0, idea: idea) } == true ? [] : [CreatePreset()]
+        let ideas = plots.isEmpty ? CreatePresets.ideas(pieces: pieces, idea: idea, own: own, catalog: catalog)
+            : Array((first + plots.map { CreatePlots.preset(for: $0, in: catalog) }).prefix(3))
         var out: [CreateSuggestion] = []
         for (i, idea) in ideas.enumerated() {
             var preset = idea
@@ -59,7 +102,7 @@ struct CreateDraft {
                 preset.words += 1
                 game = self.game(in: catalog, preset: preset)
             }
-            guard !out.contains(where: { $0.game.selection == game.selection && $0.game.recommendation.roles == game.recommendation.roles }) else { continue }
+            guard !out.contains(where: { $0.game.selection == game.selection && $0.game.recommendation.roles == game.recommendation.roles && $0.game.plot?.id == game.plot?.id }) else { continue }
             out.append(CreateSuggestion(id: i, preset: i == 0 ? nil : preset, game: game))
         }
         return out
@@ -84,10 +127,12 @@ struct CreateDraft {
     mutating func feelLucky(in catalog: TemplateCatalog) -> Bool {
         let now = game(in: catalog), ideas = suggestions(in: catalog).map(\.game)
         let shown = ideas.map(\.selection), names = ([now] + ideas).compactMap(\.suggestedTitle)
+        let plots = plots(in: catalog)
         var spare: (preset: CreatePreset, luck: Int, isRenamed: Bool)?
         for _ in 0..<8 {
-            guard let next = CreatePresets.lucky(taps: luck + 1, seed: seed, pieces: pieces, idea: idea, own: own, catalog: catalog) else { break }
+            guard var next = CreatePresets.lucky(taps: luck + 1, seed: seed, pieces: pieces, idea: idea, own: own, catalog: catalog) else { break }
             luck += 1
+            if !plots.isEmpty { next.plot = plots[luck % plots.count].id }
             let game = game(in: catalog, preset: next)
             guard game.selection != now.selection else { continue }
             // The suggested games are on the page already, and so are their
@@ -241,12 +286,28 @@ struct CreateDraft {
         let title = CreateContentPolicy.bounded(typed.isEmpty ? game?.suggestedTitle ?? "" : typed, max: CreateContentPolicy.maxTitle)
         var story = story
         story.title = title
+        // The plot's own lines go along as suggested, and never as theirs.
+        let hasBeats = story.beats.contains { !CreateContentPolicy.cleaned($0.text).isEmpty }
+        let plot = hasBeats ? nil : game?.plot
+        let isTold = plot != nil && game?.plotBeats != nil
+        if isTold { story.beats = game?.plotBeats?.map { CreateStoryBeat(text: $0) } ?? [] }
+        if let plot, story.mood == nil { story.mood = plot.mood }
         let usesKit = CreateContentPolicy.usesKit(pictures: pictures, draft: story)
-        let content = usesKit ? CreateContentPolicy.kit(
+        var content = usesKit ? CreateContentPolicy.kit(
             pictures: pictures, roles: game?.recommendation.roles ?? [:], draft: story,
             hero: game?.members(.hero).first?.name ?? (typedIdea.isEmpty ? "a little hero" : typedIdea),
             keepsCutouts: catalog?.allowed.cutouts ?? false,
             drawsFigures: catalog?.allowed.figures ?? false) : nil
+        if isTold {
+            content?.story_from = "suggested"
+            for i in content?.assets.indices ?? 0..<0 where content?.assets[i].role == CreateContentRole.friend.rawValue && content?.assets[i].caption == nil {
+                content?.assets[i].caption = "friend"
+            }
+        }
+        if game?.plot != nil, let last = game?.plot?.other, let at = pictures.firstIndex(where: { $0.id == last }),
+           content?.assets[at].role == CreateContentRole.friend.rawValue {
+            content?.assets[at].at = "end"
+        }
         return Request(
             content: content, intent: typedIdea, style: game?.style?.id,
             template: game?.template(title: usesKit || title.isEmpty ? nil : title))
@@ -292,11 +353,13 @@ struct CreateGame {
     let catalog: TemplateCatalog
     let pictures: [CreatePicture]
     let hasIdea: Bool
-    let recommendation: CreateRecommendation
+    var recommendation: CreateRecommendation
     let fit: CreateFit
     /// Which of the names for its way to play it uses.
     var words = 0
     var idea = ""
+    /// The story that links their pictures.
+    var plot: CreatePlot?
 
     var selection: TemplateSelection { recommendation.selection }
     var play: TemplateCatalog.Play? { selection.readyMadePlay(in: catalog) }
@@ -453,10 +516,11 @@ struct CreateGame {
     }
 
     /// What happens in it, in a sentence with their own cast.
-    var pitch: String? { play?.pitch.flatMap { CreateWording.fill($0, with: slots) } }
+    var pitch: String? { plot.flatMap { CreateWording.fill($0.premise, with: plotSlots) } ?? play?.pitch.flatMap { CreateWording.fill($0, with: slots) } }
 
     /// What it would be called, once there is something of theirs in it.
     var suggestedTitle: String? {
+        if let plotTitle { return plotTitle }
         guard !pictures.isEmpty || hasIdea, let titles = play?.titles, !titles.isEmpty else { return nil }
         let slots = slots
         // A name with something of theirs in it goes before one without.
@@ -488,6 +552,7 @@ struct CreateGame {
     /// What the world says when they write no story. An adventure's places
     /// have words of their own.
     var told: [String] {
+        if let plotBeats { return plotBeats }
         guard !pictures.isEmpty, let play, !catalog.asks("trail", for: play) else { return [] }
         let who = heroWords.spoken
         // Who the hero is goes before where it is, and that before the world.
@@ -526,6 +591,97 @@ struct CreateGame {
                                 catalog: catalog, preset: nil, fit: fit),
                               fit: fit)
         return CreateWording.fill(line, with: game.slots) ?? other.summary
+    }
+
+    // MARK: The plot
+
+    /// What a picture is called in a sentence. Somebody the creator didn't
+    /// name is a friend, and nothing else is said about them.
+    private func spoken(_ id: UUID) -> (spoken: String, title: String?) {
+        guard let picture = pictures.first(where: { $0.id == id }) else { return ("our friend", nil) }
+        let own = CreateWording.name(in: picture.caption)
+        if !own.isEmpty { return (own.first?.isUppercase == true ? own : "the \(own)", CreateWording.titled(own)) }
+        let role = recommendation.roles[id]
+        if let plain = picture.plainName(as: role), "the \(plain)" == heroWords.spoken { return ("the other \(plain)", CreateWording.titled("the other \(plain)")) }
+        guard let plain = picture.plainName(as: role) else {
+            return (CreateRecommender.Piece(picture).isPerson ? "our friend" : "a new friend", nil)
+        }
+        return ("the \(plain)", CreateWording.titled(plain))
+    }
+
+    private var plotSlots: [String: String?] {
+        var out = slots
+        out["many"] = out["Catch"].flatMap { $0 }.map { _ in things(.goodie)?.many ?? "treasures" }
+        let other = plot?.other.map(spoken)
+        out["other"] = other?.spoken
+        out["Other"] = other.map { other in other.title.map { _ in CreateWording.titled(other.spoken) } }
+        let places = members(.place).compactMap { UUID(uuidString: $0.id) }.map(spoken)
+        for (n, number) in ["", "2"].enumerated() {
+            let place = places.indices.contains(n) ? places[n] : nil
+            let isNamed = place?.title != nil
+            out["spot" + number] = place.map { isNamed ? $0.spoken : "that place" }
+            out["TheSpot" + number] = isNamed ? place.map { CreateWording.titled($0.spoken) } : .some(nil)
+        }
+        return out
+    }
+
+    var plotTitle: String? {
+        guard let plot else { return nil }
+        let slots = plotSlots
+        return plot.titles.lazy.compactMap { CreateWording.fill($0, with: slots) }
+            .first { $0.unicodeScalars.count <= CreateContentPolicy.maxTitle }
+    }
+
+    /// What happens in it, line by line. Nil unless every line has all it
+    /// needs.
+    var plotBeats: [String]? {
+        guard let plot else { return nil }
+        let slots = plotSlots, who = heroWords.spoken
+        let lines = plot.beats.compactMap { CreateWording.fill(CreateWording.addressed($0, to: who), with: slots) }
+        guard lines.count == plot.beats.count, lines.allSatisfy({ $0.unicodeScalars.count <= CreateContentPolicy.maxBeat }) else { return nil }
+        return lines
+    }
+
+    /// What in their pictures it comes from.
+    var plotReason: String? {
+        guard let link = plot?.links.first(where: { $0.kind != .same }) else { return nil }
+        return "Because " + words(for: link)
+    }
+
+    /// How their things belong together, the closest first: what a plot can
+    /// be made of.
+    var linkLines: [String] {
+        guard catalog.allowed.plots == true else { return [] }
+        let links = CreateLinks.find(pictures.map { CreateRecommender.Piece($0) }, fit: fit, catalog: catalog)
+            .sorted { $0.weight > $1.weight }
+        var out: [String] = []
+        for link in links {
+            let line = CreateWording.sentences(words(for: link))
+            if !out.contains(line) { out.append(line) }
+        }
+        return Array(out.prefix(3))
+    }
+
+    private func words(for link: CreateLink) -> String {
+        func name(_ id: UUID) -> String { recommendation.roles[id] == .hero ? heroWords.spoken : spoken(id).spoken }
+        let a = name(link.from), b = name(link.to)
+        let source = pictures.contains { $0.id == link.from && $0.isVideo } ? "video" : "photo"
+        return switch link.kind {
+        case .holds: "\(a) has \(b) in your \(source)."
+        case .rides: "\(a) is on \(b) in your \(source)."
+        case .chases: "\(a) goes after \(b) in your \(source)."
+        case .beside: "\(a) and \(b) are side by side in your \(source)."
+        case .together: "\(a) and \(b) are in the same \(source)."
+        case .likes: "\(b) is just the thing for \(a)."
+        case .same: "\(a) is in two of your pictures."
+        }
+    }
+
+    /// What a picture is called on the page: "Mochi", "Dog", "Our hero".
+    func shortName(_ id: UUID) -> String {
+        let name = recommendation.roles[id] == .hero ? heroWords : spoken(id)
+        let short = name.title ?? CreateWording.sentences(name.spoken)
+        return short.hasPrefix("the ") ? CreateWording.sentences(String(name.spoken.dropFirst(4))) : short
     }
 
     // MARK: Which answers fit

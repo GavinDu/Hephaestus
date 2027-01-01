@@ -65,6 +65,8 @@ struct CreatePicture: Identifiable {
     var caption = ""
     /// The role the creator chose. Left open, the recommendation decides.
     var role: CreateContentRole?
+    /// Found in a photo that shows something else first.
+    var isPart = false
     var signals = CreateAssetSignals()
 
     /// What the game calls it: the creator's name for it, else a plain one
@@ -118,6 +120,19 @@ extension CreatePicture {
                                     tile: source.tile.map { UIImage(cgImage: $0) })
                   },
                   signals: source.signals)
+    }
+
+    /// Everything in one photo or video: the photo itself with its main
+    /// subject, then each of the other things as a picture of its own.
+    static func all(in source: PreparedSource, isVideo: Bool) -> [CreatePicture] {
+        guard let photo = CreatePicture(source, isVideo: isVideo) else { return [] }
+        return [photo] + source.parts.map { part in
+            CreatePicture(
+                data: part.jpeg, preview: UIImage(cgImage: part.preview), isVideo: isVideo,
+                cutout: SubjectCutout(image: UIImage(cgImage: part.cutout), subjectFraction: part.fraction,
+                                      tile: part.tile.map { UIImage(cgImage: $0) }),
+                isPart: true, signals: part.signals)
+        }
     }
 }
 
