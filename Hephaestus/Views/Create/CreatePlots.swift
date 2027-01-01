@@ -179,12 +179,14 @@ enum CreatePlots {
         for link in pairs {
             guard let hero = cast.alive.first(where: { $0.id == link.from }), canBeHero(hero, cast),
                   let other = cast.pieces.first(where: { $0.id == link.to }), canBeOther(other), !cast.trouble.contains(other.id) else { continue }
+            // The server's own chase has something big after the hero. Here the
+            // hero is the one who runs after somebody, so it is a race.
             return CreatePlot(
                 id: "chase", titles: ["Catch Me, {Hero}!", "The Great Chase"],
                 premise: "{other} is off like the wind, and {hero} is right behind, past {dodge} and over every hill.",
                 beats: ["Ready, set, go! {other} is off, and {hero} is right behind.", "So fast! {hero} takes a shortcut.",
                         "Jump, {hero}! Mind {dodge}!", "Caught up at last! What a race, {hero}!"],
-                roles: roles(cast, hero: hero, other: other), other: other.id, mood: .playful, kind: "chase",
+                roles: roles(cast, hero: hero, other: other), other: other.id, mood: .playful, kind: "course",
                 links: [link], score: 2.4 + link.weight)
         }
         return nil

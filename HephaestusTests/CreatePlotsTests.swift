@@ -105,6 +105,7 @@ struct CreatePlotsTests {
         #expect(link.kind == .chases && link.from == dog.id && link.to == cat.id)
         let game = draft.game(in: catalog)
         #expect(game.plot?.id == "chase" && game.recommendation.roles[dog.id] == .hero && game.plot?.other == cat.id)
+        #expect(game.plot?.kind == "course", "The dog runs after the cat, and nothing big runs after the dog.")
         let camera = CreateObjectPolicy.heading(from: CGRect(x: 0.5, y: 0.5, width: 0.1, height: 0.1),
                                                 to: CGRect(x: 0.2, y: 0.5, width: 0.1, height: 0.1), camera: CGVector(dx: -0.3, dy: 0))
         #expect(camera == nil, "The camera moved, not the dog.")
